@@ -95,4 +95,17 @@ describe('buildPlayerHistory', () => {
     expect(history).toHaveLength(1);
     expect(history[0]).toMatchObject({ goals: 2, matchVote: 7.6 });
   });
+
+  it('esclude dalle statistiche chi era confermato ma non ha giocato', () => {
+    const match = {
+      ...completedMatch,
+      attendance: { in: ['player-1', 'player-2'], maybe: [], out: [] },
+      selectedPlayerIds: ['player-1'],
+      playedPlayerIds: ['player-1'],
+      goalsByUser: { 'player-1': 2, 'player-2': 5 },
+      finalMatchVotes: { 'player-1': 7.6, 'player-2': 10 },
+    };
+    expect(buildPlayerHistory('player-2', [match])).toEqual([]);
+    expect(buildPlayerHistory('player-1', [match])).toHaveLength(1);
+  });
 });

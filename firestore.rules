@@ -46,6 +46,10 @@ service cloud.firestore {
         && attendance.out is list && attendance.out.size() <= 50;
     }
 
+    function memberCapacity(data) {
+      return data.mode == '8v8' ? 8 : 10 - data.guestCount;
+    }
+
     function validScore(score) {
       return score is map
         && score.keys().hasOnly(['teamA', 'teamB'])
@@ -75,9 +79,13 @@ service cloud.firestore {
         && data.status in ['scheduled', 'voting', 'completed']
         && validAttendance(data.attendance)
         && (!('playedPlayerIds' in data)
-          || (data.playedPlayerIds is list && data.playedPlayerIds.size() <= 16))
+          || (data.playedPlayerIds is list
+            && data.playedPlayerIds.size() <= 16
+            && data.playedPlayerIds.size() <= memberCapacity(data)))
         && (!('selectedPlayerIds' in data)
-          || (data.selectedPlayerIds is list && data.selectedPlayerIds.size() <= 16))
+          || (data.selectedPlayerIds is list
+            && data.selectedPlayerIds.size() <= 16
+            && data.selectedPlayerIds.size() <= memberCapacity(data)))
         && data.guestCount is int
         && data.guestCount >= 0 && data.guestCount <= 5
         && validScore(data.score)
@@ -122,6 +130,7 @@ service cloud.firestore {
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.status == 'scheduled'
         && request.resource.data.attendance.in == [request.auth.uid]
+        && request.resource.data.selectedPlayerIds == [request.auth.uid]
         && request.resource.data.attendance.maybe.size() == 0
         && request.resource.data.attendance.out.size() == 0
         && request.resource.data.guestCount == 0
@@ -140,11 +149,24 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;
 
-      // Pagelle: si vota solo a proprio nome, solo compagni presenti,
+      // Pagelle: si vota solo a proprio nome, solo tra chi ha giocato
+      // (fallback selected/attendance per vecchie partite),
       // voto tra 4.0 e 10.0. L'id documento è voterUid_targetUid.
       match /votes/{voteId} {
         function parentMatch() {
           return get(/databases/$(database)/documents/matches/$(matchId)).data;
+        }
+
+        function votingPlayerIds(matchData) {
+          return ('playedPlayerIds' in matchData
+              && matchData.playedPlayerIds is list
+              && matchData.playedPlayerIds.size() > 0)
+            ? matchData.playedPlayerIds
+            : (('selectedPlayerIds' in matchData
+                && matchData.selectedPlayerIds is list
+                && matchData.selectedPlayerIds.size() > 0)
+              ? matchData.selectedPlayerIds
+              : matchData.attendance.in);
         }
 
         function validVote(data) {
@@ -160,8 +182,8 @@ service cloud.firestore {
             && data.createdAt is timestamp
             && data.updatedAt is timestamp
             && parentMatch().status in ['voting', 'completed']
-            && request.auth.uid in parentMatch().attendance.in
-            && data.targetUid in parentMatch().attendance.in;
+            && request.auth.uid in votingPlayerIds(parentMatch())
+            && data.targetUid in votingPlayerIds(parentMatch());
         }
 
         allow read: if signedIn();

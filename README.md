@@ -31,7 +31,11 @@ npm run lint       # lint
 L'app usa dati reali: login Email/Password con sessione persistente,
 onboarding al primo accesso, profili e partite Firestore in tempo reale,
 presenze, esterni temporanei, risultato/marcatori, pagelle e statistiche
-derivate dalle partite completate. Non ci sono giocatori, partite o voti
+derivate dalle partite completate. Il gruppo è di circa 12 membri:
+giocano i primi che confermano fino a capienza (5v5: 10 meno gli
+esterni temporanei; 8v8: 8), gli altri restano in lista d'attesa.
+Solo chi ha effettivamente giocato può votare, essere votato, ricevere
+la push pagelle e accumulare presenze/gol/media voto. Non ci sono giocatori, partite o voti
 di esempio nel runtime.
 
 Per lo sviluppo locale copia `.env.example` in `.env.local` e compila le
@@ -77,6 +81,7 @@ storage.rules      Storage non usato: accesso negato
 - [x] Schermata inserimento risultato e tabellino gol
 - [x] Deploy su Vercel
 - [x] Notifiche Web Push: solo nuova partita e pagelle aperte
+- [x] Convocati ai primi che confermano, con lista d’attesa
 - [ ] Pubblicazione delle regole Firestore aggiornate in Firebase Console
 - [ ] Creazione degli account dei membri in Firebase Authentication
 

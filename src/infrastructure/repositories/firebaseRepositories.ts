@@ -20,6 +20,12 @@ import {
   type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { AVATAR_GRADIENTS, ROLES } from '../../domain/constants';
+import {
+  getMemberCapacity,
+  getPlayedPlayerIds,
+  nextAttendance,
+  selectedFromAttendance,
+} from '../../domain/selection';
 import type {
   MatchAttendance,
   MatchMode,
@@ -138,8 +144,12 @@ function mapMatch(snapshot: QueryDocumentSnapshot<DocumentData>): MatchRecord {
     createdByName: stringValue(data.createdByName),
     status,
     attendance: mapAttendance(data.attendance),
-    playedPlayerIds: stringArray(data.playedPlayerIds),
-    selectedPlayerIds: stringArray(data.selectedPlayerIds),
+    playedPlayerIds: Array.isArray(data.playedPlayerIds)
+      ? stringArray(data.playedPlayerIds)
+      : undefined,
+    selectedPlayerIds: Array.isArray(data.selectedPlayerIds)
+      ? stringArray(data.selectedPlayerIds)
+      : undefined,
     guestCount: Math.min(5, Math.max(0, numberValue(data.guestCount))),
     score: { teamA: numberValue(score.teamA), teamB: numberValue(score.teamB) },
     goalsByUser: numberRecord(data.goalsByUser),
@@ -293,6 +303,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           createdByName: match.createdByName,
           status: 'scheduled',
           attendance: { in: [match.createdBy], maybe: [], out: [] },
+          selectedPlayerIds: [match.createdBy],
           guestCount: 0,
           score: { teamA: 0, teamB: 0 },
           goalsByUser: {},
@@ -309,21 +320,34 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         await runTransaction(db, async (transaction) => {
           const snapshot = await transaction.get(ref);
           if (!snapshot.exists()) throw new Error('Partita non trovata.');
-          const attendance = mapAttendance(snapshot.data().attendance);
-          const next: MatchAttendance = {
-            in: attendance.in.filter((id) => id !== playerId),
-            maybe: attendance.maybe.filter((id) => id !== playerId),
-            out: attendance.out.filter((id) => id !== playerId),
-          };
-          next[status] = [...next[status], playerId];
-          transaction.update(ref, { attendance: next, updatedAt: serverTimestamp() });
+          const data = snapshot.data();
+          const attendance = mapAttendance(data.attendance);
+          const next = nextAttendance(attendance, playerId, status);
+          const mode: MatchMode = data.mode === '8v8' ? '8v8' : '5v5';
+          const guestCount = Math.min(5, Math.max(0, numberValue(data.guestCount)));
+          transaction.update(ref, {
+            attendance: next,
+            selectedPlayerIds: selectedFromAttendance(mode, guestCount, next),
+            updatedAt: serverTimestamp(),
+          });
         });
       },
 
       async setGuestCount(matchId, guestCount) {
-        await updateDoc(doc(getFirebaseDb(), 'matches', matchId), {
-          guestCount: Math.min(5, Math.max(0, guestCount)),
-          updatedAt: serverTimestamp(),
+        const db = getFirebaseDb();
+        const ref = doc(db, 'matches', matchId);
+        const safeGuestCount = Math.min(5, Math.max(0, guestCount));
+        await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists()) throw new Error('Partita non trovata.');
+          const data = snapshot.data();
+          const mode: MatchMode = data.mode === '8v8' ? '8v8' : '5v5';
+          const attendance = mapAttendance(data.attendance);
+          transaction.update(ref, {
+            guestCount: safeGuestCount,
+            selectedPlayerIds: selectedFromAttendance(mode, safeGuestCount, attendance),
+            updatedAt: serverTimestamp(),
+          });
         });
       },
 
@@ -333,17 +357,28 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         await runTransaction(db, async (transaction) => {
           const snapshot = await transaction.get(ref);
           if (!snapshot.exists()) throw new Error('Partita non trovata.');
-          const attendance = mapAttendance(snapshot.data().attendance);
-          const present = [...new Set(result.presentPlayerIds)];
+          const data = snapshot.data();
+          const mode: MatchMode = data.mode === '8v8' ? '8v8' : '5v5';
+          const guestCount = Math.min(5, Math.max(0, numberValue(data.guestCount)));
+          const attendance = mapAttendance(data.attendance);
+          const playedPlayerIds = [...new Set(result.playedPlayerIds)].filter((id) =>
+            attendance.in.includes(id),
+          );
+          if (playedPlayerIds.length === 0) {
+            throw new Error('Seleziona almeno un giocatore che ha giocato.');
+          }
+          if (playedPlayerIds.length > getMemberCapacity(mode, guestCount)) {
+            throw new Error('Troppi giocanti selezionati per il formato della partita.');
+          }
+          const goalsByUser = Object.fromEntries(
+            playedPlayerIds.map((id) => [id, Math.max(0, result.goalsByUser[id] ?? 0)]),
+          );
           transaction.update(ref, {
             status: 'voting',
             score: result.score,
-            goalsByUser: result.goalsByUser,
-            attendance: {
-              in: present,
-              maybe: attendance.maybe.filter((id) => !present.includes(id)),
-              out: attendance.out.filter((id) => !present.includes(id)),
-            },
+            goalsByUser,
+            selectedPlayerIds: selectedFromAttendance(mode, guestCount, attendance),
+            playedPlayerIds,
             updatedAt: serverTimestamp(),
           });
         });
@@ -359,7 +394,20 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         await runTransaction(db, async (transaction) => {
           const matchSnapshot = await transaction.get(matchRef);
           if (!matchSnapshot.exists()) throw new Error('Partita non trovata.');
-          const attendance = mapAttendance(matchSnapshot.data().attendance);
+          const matchData = matchSnapshot.data();
+          const attendance = mapAttendance(matchData.attendance);
+          const playedPlayerIds = getPlayedPlayerIds({
+            attendance,
+            playedPlayerIds: Array.isArray(matchData.playedPlayerIds)
+              ? stringArray(matchData.playedPlayerIds)
+              : undefined,
+            selectedPlayerIds: Array.isArray(matchData.selectedPlayerIds)
+              ? stringArray(matchData.selectedPlayerIds)
+              : undefined,
+          });
+          if (!playedPlayerIds.includes(voterId)) {
+            throw new Error('Non hai giocato questa partita, quindi non puoi votare.');
+          }
 
           const allVotes = new Map<string, { voterUid: string; targetUid: string; vote: number }>();
           votesSnapshot.docs.forEach((voteDoc) => {
@@ -372,7 +420,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           });
 
           Object.entries(votes).forEach(([targetUid, vote]) => {
-            if (targetUid === voterId || !attendance.in.includes(targetUid)) return;
+            if (targetUid === voterId || !playedPlayerIds.includes(targetUid)) return;
             const safeVote = Math.min(10, Math.max(4, vote));
             const voteId = `${voterId}_${targetUid}`;
             allVotes.set(voteId, { voterUid: voterId, targetUid, vote: safeVote });
@@ -392,7 +440,8 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           });
 
           const totals = new Map<string, { sum: number; count: number }>();
-          allVotes.forEach(({ targetUid, vote }) => {
+          allVotes.forEach(({ voterUid, targetUid, vote }) => {
+            if (!playedPlayerIds.includes(voterUid) || !playedPlayerIds.includes(targetUid)) return;
             const current = totals.get(targetUid) ?? { sum: 0, count: 0 };
             totals.set(targetUid, { sum: current.sum + vote, count: current.count + 1 });
           });
@@ -402,9 +451,18 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
               Number((total.sum / total.count).toFixed(2)),
             ]),
           );
-          const submittedVoters = new Set([...allVotes.values()].map((vote) => vote.voterUid));
+          const submittedVoters = new Set(
+            [...allVotes.values()]
+              .filter(
+                (vote) =>
+                  playedPlayerIds.includes(vote.voterUid) &&
+                  playedPlayerIds.includes(vote.targetUid),
+              )
+              .map((vote) => vote.voterUid),
+          );
           const everyoneVoted =
-            attendance.in.length > 0 && attendance.in.every((id) => submittedVoters.has(id));
+            playedPlayerIds.length > 0 &&
+            playedPlayerIds.every((id) => submittedVoters.has(id));
 
           transaction.update(matchRef, {
             finalMatchVotes,

@@ -10,6 +10,7 @@ export function VotingScreen() {
     setScreenMode,
     votingMatch,
     votingTargets,
+    canVote,
     draftVotes,
     setDraftVotes,
     handleConfirmAllRatings,
@@ -47,21 +48,28 @@ export function VotingScreen() {
           <div className="liquid-glass-subtle rounded-2xl p-3.5 text-xs text-slate-300">
             Assegna un voto da <strong className="text-white">4.0</strong> a{' '}
             <strong className="text-white">10.0</strong> ai compagni di{' '}
-            <strong className="text-emerald-300">Brotherhood</strong> presenti (gli
-            esterni sono esclusi). La media dei voti ricevuti formerà il voto ufficiale
+            <strong className="text-emerald-300">Brotherhood</strong> che hanno giocato (esterni ed esclusi sono fuori). La media dei voti ricevuti formerà il voto ufficiale
             di giornata.
           </div>
 
           {!votingMatch && (
             <div className="liquid-glass rounded-[24px] p-6 text-center">
               <h3 className="text-sm font-bold text-white">Nessuna pagella in attesa</h3>
-              <p className="text-xs text-slate-300 mt-1">Quando verrà inserito il risultato di una partita, qui potrai votare i compagni presenti.</p>
+              <p className="text-xs text-slate-300 mt-1">Quando verrà inserito il risultato di una partita, qui potrai votare i compagni che hanno giocato.</p>
             </div>
           )}
-          {votingMatch && votingTargets.length === 0 && (
+          {votingMatch && !canVote && (
+            <div className="liquid-glass rounded-[24px] p-6 text-center">
+              <h3 className="text-sm font-bold text-white">Pagelle non disponibili per te</h3>
+              <p className="text-xs text-slate-300 mt-1">
+                Non hai giocato questa partita, quindi non puoi votare.
+              </p>
+            </div>
+          )}
+          {votingMatch && canVote && votingTargets.length === 0 && (
             <div className="liquid-glass rounded-[24px] p-6 text-center">
               <h3 className="text-sm font-bold text-white">Nessun compagno da votare</h3>
-              <p className="text-xs text-slate-300 mt-1">Risulti l’unico membro presente: puoi completare la partita.</p>
+              <p className="text-xs text-slate-300 mt-1">Risulti l’unico membro che ha giocato: puoi completare la partita.</p>
               <button type="button" onClick={() => void handleCloseVoting()} className="liquid-btn-emerald mt-4 px-4 py-2.5 rounded-2xl text-xs font-bold text-white">Completa partita</button>
             </div>
           )}
@@ -145,7 +153,8 @@ export function VotingScreen() {
             })}
         </main>
 
-        {/* Footer Fisso Conferma Voti */}
+        {/* Footer Fisso Conferma Voti: assente per chi non ha giocato. */}
+        {canVote && (
         <div className="absolute bottom-0 inset-x-0 p-5 bg-gradient-to-t from-[#070C16] via-[#070C16]/95 to-transparent">
           <button
             type="button"
@@ -157,6 +166,7 @@ export function VotingScreen() {
             <span>Invia Pagelle e Calcola Medie</span>
           </button>
         </div>
+        )}
       </div>
   );
 }

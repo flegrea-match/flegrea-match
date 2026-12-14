@@ -83,10 +83,18 @@ preset sono file statici e le foto caricate vengono compresse lato client
 - Solo login, nessun "Registrati": le credenziali le crea l'admin in
   Firebase Auth e le consegna ai membri. Se il profilo Firestore è assente
   o incompleto parte l'onboarding; la sessione è persistente sul device.
-- Flusso partita: `scheduled` → inserimento risultato/marcatori →
-  `voting` → pagelle di tutti i presenti (o chiusura manuale) →
-  `completed`. Presenze, gol e media voto in classifica derivano solo
-  dalle partite `completed`.
+- Convocati: gruppo di circa 12 membri, giocano i primi che
+  confermano. `attendance.in` è la coda ordinata delle conferme;
+  `selectedPlayerIds` sono i primi fino a capienza (5v5: 10 meno
+  `guestCount`; 8v8: 8), gli altri sono lista d'attesa. RSVP e cambio
+  esterni aggiornano `selectedPlayerIds` in transazione Firestore;
+  chi esce libera il posto al primo in attesa, chi rientra va in fondo.
+- Flusso partita: `scheduled` → inserimento risultato/marcatori con
+  conferma di `playedPlayerIds` (default convocati, correzioni last
+  minute entro capienza) → `voting` → pagelle solo dei giocanti (o
+  chiusura manuale) → `completed`. Presenze, gol e media voto in
+  classifica derivano solo da `playedPlayerIds` delle partite
+  `completed` (fallback selected/attendance per vecchie partite).
 - Gli esterni temporanei compaiono in formazione ma non vengono votati
   né salvati nelle statistiche: solo i membri fissi sono `Player`.
 - Le icone PWA sono per ora un unico SVG (`public/icon.svg`); prima del
@@ -105,9 +113,7 @@ valida evento/destinatari da Firestore, registra
 subscription con la chiave privata server e invia con `web-push`.
 Eventi ammessi: solo `newMatch` e `votingOpen`. Per le pagelle i
 destinatari sono calcolati da `getVotingPlayerIds` in
-`src/domain/push.ts`: se in futuro la partita avrà `playedPlayerIds` o
-`selectedPlayerIds` (gruppo di circa 12 membri, 10 in campo nel 5v5),
-solo quei giocatori riceveranno la push; finché la lista esplicita non
-esiste, il fallback è `attendance.in`. La scelta del sistema convocati
-(primi che confermano oppure scelta dell'organizzatore) resta da
-definire con Domenico e non è implementata qui.
+`src/domain/push.ts`, che usa `getPlayedPlayerIds` in
+`src/domain/selection.ts`: solo chi ha effettivamente giocato riceve
+la push; confermati esclusi/lista d'attesa sono fuori. Il salvataggio
+risultato popola `playedPlayerIds` prima della chiamata all'endpoint.

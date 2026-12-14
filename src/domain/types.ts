@@ -83,9 +83,9 @@ export interface MatchRecord {
   status: MatchStatus;
   attendance: MatchAttendance;
   /**
-   * Lista esplicita di chi ha giocato, quando il sistema convocati sarà
-   * definito (gruppo ~12, 5v5 con 10 in campo). Finché è assente, le
-   * pagelle usano attendance.in come fallback storico.
+   * Convocati: primi confermati fino a capienza. playedPlayerIds è
+   * chi ha effettivamente giocato, confermato al salvataggio risultato.
+   * Assenti solo nelle vecchie partite: fallback selected/attendance.
    */
   playedPlayerIds?: string[];
   selectedPlayerIds?: string[];
@@ -111,7 +111,7 @@ export interface CreateMatchInput {
 export interface MatchResultInput {
   score: MatchScore;
   goalsByUser: Record<string, number>;
-  presentPlayerIds: string[];
+  playedPlayerIds: string[];
 }
 
 export interface MatchVote {

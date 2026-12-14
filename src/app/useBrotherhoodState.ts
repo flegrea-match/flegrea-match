@@ -10,6 +10,13 @@ import {
 import { AVATAR_PRESETS, type AvatarPreset } from '../data/avatarPresets';
 import { AVATAR_GRADIENTS } from '../domain/constants';
 import type { PushNotificationType, PushStatus } from '../domain/push';
+import {
+  getMemberCapacity,
+  getPlayedPlayerIds,
+  getSelectedPlayerIds,
+  getSelectionStatus,
+  getWaitlistPlayerIds,
+} from '../domain/selection';
 import { computePlayerStats, rankPlayers, withPlayerHistories } from '../domain/stats';
 import type {
   AppTab,
@@ -339,12 +346,16 @@ export function useBrotherhoodState() {
       ? votingVotesSnapshot.votes
       : EMPTY_VOTES;
 
+  const votingPlayerIds = useMemo(
+    () => (votingMatch ? getPlayedPlayerIds(votingMatch) : []),
+    [votingMatch],
+  );
+  const canVote = Boolean(authUser && votingPlayerIds.includes(authUser.uid));
   const votingTargets = useMemo(() => {
-    if (!votingMatch || !authUser) return [];
-    return friends.filter(
-      (player) => player.id !== authUser.uid && votingMatch.attendance.in.includes(player.id),
-    );
-  }, [authUser, friends, votingMatch]);
+    if (!votingMatch || !authUser || !canVote) return [];
+    const played = new Set(votingPlayerIds);
+    return friends.filter((player) => player.id !== authUser.uid && played.has(player.id));
+  }, [authUser, canVote, friends, votingMatch, votingPlayerIds]);
 
   const draftVotes = useMemo(() => {
     const overrides =
@@ -364,12 +375,12 @@ export function useBrotherhoodState() {
     () => new Set(votingVotes.map((vote) => vote.voterUid)),
     [votingVotes],
   );
-  const hasVotedLastMatch = Boolean(authUser && submittedVoterIds.has(authUser.uid));
+  const hasVotedLastMatch = Boolean(
+    authUser && canVote && submittedVoterIds.has(authUser.uid),
+  );
   const votingProgress = {
-    submitted: votingMatch
-      ? votingMatch.attendance.in.filter((id) => submittedVoterIds.has(id)).length
-      : 0,
-    total: votingMatch?.attendance.in.length ?? 0,
+    submitted: votingPlayerIds.filter((id) => submittedVoterIds.has(id)).length,
+    total: votingPlayerIds.length,
   };
 
   const myRsvp: RsvpStatus | null = useMemo(() => {
@@ -381,9 +392,26 @@ export function useBrotherhoodState() {
   }, [authUser, upcomingMatch]);
   const guestCount = upcomingMatch?.guestCount ?? 0;
   const coreConfirmed = upcomingMatch?.attendance.in.length ?? 0;
+  const memberCapacity = upcomingMatch
+    ? getMemberCapacity(upcomingMatch.mode, upcomingMatch.guestCount)
+    : 10;
+  const selectedPlayerIds = useMemo(
+    () => (upcomingMatch ? getSelectedPlayerIds(upcomingMatch) : []),
+    [upcomingMatch],
+  );
+  const waitlistPlayerIds = useMemo(
+    () => (upcomingMatch ? getWaitlistPlayerIds(upcomingMatch) : []),
+    [upcomingMatch],
+  );
+  const mySelectionStatus =
+    upcomingMatch && authUser
+      ? getSelectionStatus(upcomingMatch, authUser.uid)
+      : { kind: 'not-confirmed' as const };
   const maxPlayersMatch = upcomingMatch?.mode === '8v8' ? 8 : 10;
   const totalReadyMatch =
-    upcomingMatch?.mode === '5v5' ? coreConfirmed + guestCount : coreConfirmed;
+    upcomingMatch?.mode === '5v5'
+      ? selectedPlayerIds.length + guestCount
+      : selectedPlayerIds.length;
 
   const handleAuthSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -612,7 +640,7 @@ export function useBrotherhoodState() {
     try {
       await repositories.matches.setRsvp(upcomingMatch.id, authUser.uid, status);
       const labels: Record<RsvpStatus, string> = {
-        in: 'Presenza confermata!',
+        in: 'Presenza confermata: controlla se sei convocato o in lista d’attesa.',
         maybe: 'Segnato in dubbio.',
         out: 'Assenza registrata.',
       };
@@ -633,6 +661,10 @@ export function useBrotherhoodState() {
 
   const handleConfirmAllRatings = async () => {
     if (!votingMatch || !authUser) return;
+    if (!canVote) {
+      triggerToast('Non hai giocato questa partita, quindi non puoi votare.');
+      return;
+    }
     if (votingTargets.length === 0) {
       await handleCloseVoting();
       return;
@@ -800,6 +832,8 @@ export function useBrotherhoodState() {
     draftVotes,
     setDraftVotes,
     votingTargets,
+    votingPlayerIds,
+    canVote,
     votingProgress,
     hasVotedLastMatch,
     pitchMode,
@@ -835,6 +869,10 @@ export function useBrotherhoodState() {
     openResultEntry,
     handleSaveResult,
     coreConfirmed,
+    memberCapacity,
+    selectedPlayerIds,
+    waitlistPlayerIds,
+    mySelectionStatus,
     totalReadyMatch,
     maxPlayersMatch,
     rankedFriends,

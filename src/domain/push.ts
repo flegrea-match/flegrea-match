@@ -1,3 +1,4 @@
+import { getPlayedPlayerIds } from './selection.js';
 import type { MatchRecord } from './types.js';
 
 /** Eventi push scelti per Brotherhood: nessun promemoria o spam. */
@@ -23,22 +24,13 @@ export interface PushNotificationContent {
 }
 
 /**
- * Unico punto da aggiornare quando Domenico sceglierà come vengono
- * definiti i 10 giocanti del 5v5 in un gruppo di circa 12 membri.
- * Se esiste una lista esplicita dei giocanti/selezionati, le pagelle
- * riguardano solo loro; attendance.in resta solo fallback per le
- * partite create prima del sistema convocati.
+ * Pagelle e push riguardano solo chi ha giocato. La logica di
+ * fallback per le vecchie partite vive in domain/selection.
  */
 export function getVotingPlayerIds(
   match: Pick<MatchRecord, 'attendance' | 'playedPlayerIds' | 'selectedPlayerIds'>,
 ): string[] {
-  if (match.playedPlayerIds && match.playedPlayerIds.length > 0) {
-    return [...new Set(match.playedPlayerIds)];
-  }
-  if (match.selectedPlayerIds && match.selectedPlayerIds.length > 0) {
-    return [...new Set(match.selectedPlayerIds)];
-  }
-  return [...new Set(match.attendance.in)];
+  return getPlayedPlayerIds(match);
 }
 
 export function selectPushRecipients<T extends PushSubscriptionOwner>(

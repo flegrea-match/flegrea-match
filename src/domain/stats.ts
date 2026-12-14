@@ -6,6 +6,7 @@ import type {
   RankedPlayer,
   StatSortKey,
 } from './types';
+import { getPlayedPlayerIds } from './selection';
 
 /**
  * Logica pura delle statistiche: nessuna dipendenza da React o Firebase.
@@ -18,7 +19,7 @@ export function buildPlayerHistory(
   matches: MatchRecord[],
 ): PlayerMatchHistory[] {
   return matches
-    .filter((match) => match.status === 'completed' && match.attendance.in.includes(playerId))
+    .filter((match) => match.status === 'completed' && getPlayedPlayerIds(match).includes(playerId))
     .sort((a, b) => `${b.isoDate}T${b.time}`.localeCompare(`${a.isoDate}T${a.time}`))
     .map((match) => ({
       matchId: match.id,

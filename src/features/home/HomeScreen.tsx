@@ -35,15 +35,24 @@ export function HomeScreen() {
     handleCloseVoting,
     openResultEntry,
     coreConfirmed,
+    memberCapacity,
+    selectedPlayerIds,
+    waitlistPlayerIds,
+    mySelectionStatus,
+    canVote,
     totalReadyMatch,
     maxPlayersMatch,
     myStats,
     dataError,
   } = useBrotherhood();
 
-  const confirmedPlayers = upcomingMatch
-    ? friends.filter((player) => upcomingMatch.attendance.in.includes(player.id))
-    : [];
+  const playerById = new Map(friends.map((player) => [player.id, player]));
+  const selectedPlayers = selectedPlayerIds
+    .map((id) => playerById.get(id))
+    .filter((player): player is NonNullable<typeof player> => Boolean(player));
+  const waitlistPlayers = waitlistPlayerIds
+    .map((id) => playerById.get(id))
+    .filter((player): player is NonNullable<typeof player> => Boolean(player));
   const votingLabels =
     votingMatch?.mode === '8v8'
       ? { teamA: 'Brotherhood', teamB: 'Esterni' }
@@ -89,7 +98,7 @@ export function HomeScreen() {
                 {votingLabels.teamB}
               </h3>
               <p className="text-xs text-slate-300/80 mt-0.5">
-                {votingMatch.dateLabel} • Vota i compagni presenti
+                {votingMatch.dateLabel} • Vota i compagni che hanno giocato
               </p>
             </div>
             <div className="text-right shrink-0">
@@ -109,14 +118,18 @@ export function HomeScreen() {
             />
           </div>
 
-          {!hasVotedLastMatch ? (
+          {!canVote ? (
+            <div className="py-2.5 px-3 rounded-2xl bg-white/10 border border-white/15 text-slate-200 text-xs font-medium text-center">
+              Non hai giocato questa partita, quindi non puoi votare.
+            </div>
+          ) : !hasVotedLastMatch ? (
             <button
               type="button"
               onClick={() => setScreenMode('voting')}
               className="w-full py-2.5 px-4 rounded-2xl bg-gradient-to-r from-amber-400/90 to-orange-500/90 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform cursor-pointer"
             >
               <Star className="w-3.5 h-3.5 fill-slate-950" />
-              <span>Vota gli amici presenti</span>
+              <span>Vota i compagni che hanno giocato</span>
               <ChevronRight className="w-4 h-4" />
             </button>
           ) : (
@@ -182,7 +195,7 @@ export function HomeScreen() {
               )}
             </span>
             <span className="text-xs font-bold px-2.5 py-1 rounded-full border bg-white/10 border-white/10 text-white">
-              {totalReadyMatch}/{maxPlayersMatch} Giocatori
+              {selectedPlayerIds.length}/{memberCapacity} Convocati
             </span>
           </div>
 
@@ -196,6 +209,31 @@ export function HomeScreen() {
             </span>
           </div>
           <p className="text-[10px] text-slate-400 mt-1">Creata da {upcomingMatch.createdByName}</p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <span className={`px-2.5 py-1 rounded-full border text-[11px] font-bold ${mySelectionStatus.kind === 'selected' ? 'bg-emerald-400/15 border-emerald-300/40 text-emerald-200' : mySelectionStatus.kind === 'waitlist' ? 'bg-amber-400/15 border-amber-300/40 text-amber-200' : 'bg-white/10 border-white/15 text-slate-300'}`}>
+              {mySelectionStatus.kind === 'selected'
+                ? 'Convocato'
+                : mySelectionStatus.kind === 'waitlist'
+                  ? `Lista d’attesa #${mySelectionStatus.position}`
+                  : 'Non confermato'}
+            </span>
+            <span className="text-[11px] text-slate-400">
+              {totalReadyMatch}/{maxPlayersMatch} in campo
+              {upcomingMatch.mode === '5v5' && guestCount > 0 ? ` (inclusi ${guestCount} esterni)` : ''}
+            </span>
+          </div>
+          <div className="mt-3 grid grid-cols-1 gap-2 text-[11px]">
+            <p className="text-slate-300">
+              <strong className="text-emerald-300">Convocati ({selectedPlayers.length}/{memberCapacity}):</strong>{' '}
+              {selectedPlayers.length ? selectedPlayers.map((player) => player.name).join(', ') : 'nessuno ancora'}
+            </p>
+            <p className="text-slate-400">
+              <strong className="text-amber-300">Lista d’attesa:</strong>{' '}
+              {waitlistPlayers.length
+                ? waitlistPlayers.map((player, index) => `${index + 1}. ${player.name}`).join(' · ')
+                : 'nessuno'}
+            </p>
+          </div>
 
           <div className="mt-4">
             <p className="text-[11px] text-slate-400 mb-2 font-medium">La tua presenza:</p>
@@ -228,9 +266,9 @@ export function HomeScreen() {
             <div className="mt-4 p-3 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-between">
               <div>
                 <span className="text-xs font-semibold text-white block">
-                  {coreConfirmed} Brotherhood + {guestCount} {guestCount === 1 ? 'esterno' : 'esterni'}
+                  {selectedPlayerIds.length}/{memberCapacity} convocati Brotherhood + {guestCount} {guestCount === 1 ? 'esterno' : 'esterni'}
                 </span>
-                <span className="text-[10px] text-slate-400">Da 0 a 5 esterni temporanei</span>
+                <span className="text-[10px] text-slate-400">{coreConfirmed} confermati · esterni 0-5 riducono i posti membri</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <button
@@ -254,7 +292,7 @@ export function HomeScreen() {
 
           <div className="mt-4 pt-3.5 border-t border-white/10 flex items-center justify-between gap-3">
             <div className="flex items-center -space-x-2 min-w-0">
-              {confirmedPlayers.slice(0, 5).map((player) => (
+              {selectedPlayers.slice(0, 5).map((player) => (
                 <PlayerAvatar
                   key={player.id}
                   name={player.name}
@@ -263,8 +301,8 @@ export function HomeScreen() {
                   className="w-8 h-8 border-2 border-[#0E1626] text-[11px]"
                 />
               ))}
-              {confirmedPlayers.length === 0 && (
-                <span className="text-[11px] text-slate-400">Nessuna presenza confermata</span>
+              {selectedPlayers.length === 0 && (
+                <span className="text-[11px] text-slate-400">Nessun convocato</span>
               )}
               {upcomingMatch.mode === '5v5' && guestCount > 0 && (
                 <div className="w-8 h-8 rounded-full bg-slate-800 border-2 border-dashed border-slate-500 flex items-center justify-center text-[9px] font-bold text-slate-300">

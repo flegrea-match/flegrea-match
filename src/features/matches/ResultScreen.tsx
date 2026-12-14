@@ -2,12 +2,15 @@ import { useMemo, useState } from 'react';
 import { ArrowLeft, Check, ClipboardList } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
+import { getMemberCapacity, getSelectedPlayerIds } from '../../domain/selection';
 
 export function ResultScreen() {
   const { setScreenMode, friends, resultMatch, matchSaving, handleSaveResult } = useBrotherhood();
   const [teamA, setTeamA] = useState(() => String(resultMatch?.score.teamA ?? 0));
   const [teamB, setTeamB] = useState(() => String(resultMatch?.score.teamB ?? 0));
-  const [presentIds, setPresentIds] = useState<string[]>(() => resultMatch?.attendance.in ?? []);
+  const [playedIds, setPlayedIds] = useState<string[]>(() =>
+    resultMatch ? getSelectedPlayerIds(resultMatch) : [],
+  );
   const [goals, setGoals] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       friends.map((player) => [player.id, String(resultMatch?.goalsByUser[player.id] ?? 0)]),
@@ -43,17 +46,25 @@ export function ResultScreen() {
     );
   }
 
-  const togglePresent = (playerId: string) => {
-    setPresentIds((current) =>
-      current.includes(playerId)
-        ? current.filter((id) => id !== playerId)
-        : [...current, playerId],
-    );
+  const memberCapacity = getMemberCapacity(resultMatch.mode, resultMatch.guestCount);
+  const confirmedIds = [...new Set(resultMatch.attendance.in)];
+  const selectedIds = getSelectedPlayerIds(resultMatch);
+  const playerById = new Map(friends.map((player) => [player.id, player]));
+  const confirmedPlayers = confirmedIds
+    .map((id) => playerById.get(id))
+    .filter((player): player is NonNullable<typeof player> => Boolean(player));
+
+  const togglePlayed = (playerId: string) => {
+    setPlayedIds((current) => {
+      if (current.includes(playerId)) return current.filter((id) => id !== playerId);
+      if (current.length >= memberCapacity) return current;
+      return [...current, playerId];
+    });
   };
 
   const submit = () => {
     const goalsByUser = Object.fromEntries(
-      presentIds.map((playerId) => [playerId, Math.max(0, Number(goals[playerId]) || 0)]),
+      playedIds.map((playerId) => [playerId, Math.max(0, Number(goals[playerId]) || 0)]),
     );
     void handleSaveResult({
       score: {
@@ -61,7 +72,7 @@ export function ResultScreen() {
         teamB: Math.max(0, Number(teamB) || 0),
       },
       goalsByUser,
-      presentPlayerIds: presentIds,
+      playedPlayerIds: playedIds,
     });
   };
 
@@ -118,17 +129,22 @@ export function ResultScreen() {
 
         <section className="liquid-glass rounded-[30px] p-5">
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-            Presenti e marcatori
+            Giocanti e marcatori
           </h3>
           <p className="text-[11px] text-slate-400 mt-1 mb-3">
-            Seleziona chi ha giocato e inserisci i gol. Solo i presenti potranno votare ed essere votati.
+            Conferma chi ha effettivamente giocato (massimo {memberCapacity} membri) e inserisci i gol. Solo i giocanti potranno votare, essere votati e accumulare statistiche.
           </p>
-          {friends.length === 0 ? (
-            <p className="text-xs text-slate-300">Nessun profilo completato nel gruppo.</p>
+          {confirmedPlayers.length === 0 ? (
+            <p className="text-xs text-slate-300">Nessun membro ha confermato la presenza.</p>
           ) : (
             <div className="space-y-2">
-              {friends.map((player) => {
-                const present = presentIds.includes(player.id);
+              {confirmedPlayers.map((player) => {
+                const present = playedIds.includes(player.id);
+                const wasSelected = selectedIds.includes(player.id);
+                const waitlistPosition = confirmedIds.indexOf(player.id) - selectedIds.length + 1;
+                const selectionLabel = wasSelected
+                  ? 'Convocato'
+                  : `Lista d’attesa #${waitlistPosition}`;
                 return (
                   <div
                     key={player.id}
@@ -136,7 +152,7 @@ export function ResultScreen() {
                   >
                     <button
                       type="button"
-                      onClick={() => togglePresent(player.id)}
+                      onClick={() => togglePlayed(player.id)}
                       aria-pressed={present}
                       className={`w-6 h-6 rounded-full border flex items-center justify-center shrink-0 ${present ? 'bg-emerald-400 border-emerald-300 text-slate-950' : 'border-white/25 text-transparent'}`}
                     >
@@ -150,7 +166,7 @@ export function ResultScreen() {
                     />
                     <div className="flex-1 min-w-0">
                       <p className="text-xs font-bold text-white truncate">{player.name}</p>
-                      <p className="text-[10px] text-slate-400">{player.favoriteRoles.join(' • ')}</p>
+                      <p className="text-[10px] text-slate-400">{selectionLabel} • {player.favoriteRoles.join(' • ')}</p>
                     </div>
                     <label className="flex items-center gap-1.5 text-[10px] text-slate-400">
                       Gol
@@ -177,7 +193,7 @@ export function ResultScreen() {
       <div className="absolute bottom-0 inset-x-0 p-5 bg-gradient-to-t from-[#070C16] via-[#070C16]/95 to-transparent">
         <button
           type="button"
-          disabled={matchSaving || presentIds.length === 0}
+          disabled={matchSaving || playedIds.length === 0}
           onClick={submit}
           className="liquid-btn-emerald w-full py-3.5 rounded-2xl text-sm font-bold text-white flex items-center justify-center gap-2 disabled:opacity-50"
         >

@@ -1,6 +1,12 @@
 import { CalendarPlus, ClipboardList, Plus, Swords } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
+import {
+  getMemberCapacity,
+  getSelectedPlayerIds,
+  getSelectionStatus,
+  getWaitlistPlayerIds,
+} from '../../domain/selection';
 import type { Player, Role } from '../../domain/types';
 
 type Slot =
@@ -63,6 +69,7 @@ function PitchSlot({ slot, tone }: { slot: Slot; tone: 'white' | 'dark' | 'emera
 export function MatchesScreen() {
   const {
     setScreenMode,
+    authUser,
     friends,
     matches,
     pitchMatch,
@@ -71,13 +78,25 @@ export function MatchesScreen() {
     openResultEntry,
   } = useBrotherhood();
 
-  const confirmed = pitchMatch
-    ? sortByRole(friends.filter((player) => pitchMatch.attendance.in.includes(player.id)))
-    : [];
-  const maybe = pitchMatch
-    ? sortByRole(friends.filter((player) => pitchMatch.attendance.maybe.includes(player.id)))
-    : [];
-  const available = [...confirmed, ...maybe.filter((player) => !confirmed.includes(player))];
+  const playerById = new Map(friends.map((player) => [player.id, player]));
+  const selectedIds = pitchMatch ? getSelectedPlayerIds(pitchMatch) : [];
+  const waitlistIds = pitchMatch ? getWaitlistPlayerIds(pitchMatch) : [];
+  const confirmed = sortByRole(
+    selectedIds
+      .map((id) => playerById.get(id))
+      .filter((player): player is Player => Boolean(player)),
+  );
+  const waitlist = waitlistIds
+    .map((id) => playerById.get(id))
+    .filter((player): player is Player => Boolean(player));
+  const available = confirmed;
+  const memberCapacity = pitchMatch
+    ? getMemberCapacity(pitchMatch.mode, pitchMatch.guestCount)
+    : 0;
+  const mySelectionStatus =
+    pitchMatch && authUser
+      ? getSelectionStatus(pitchMatch, authUser.uid)
+      : { kind: 'not-confirmed' as const };
   const guestCount = pitchMatch?.mode === '5v5' ? pitchMatch.guestCount : 0;
 
   const makeSlots = (players: Player[], roles: string[], guests: number): Slot[] => {
@@ -141,7 +160,7 @@ export function MatchesScreen() {
           <CalendarPlus className="w-9 h-9 text-emerald-300 mx-auto mb-3" />
           <h3 className="text-base font-bold text-white">Nessuna partita {pitchMode} in programma</h3>
           <p className="text-xs text-slate-300/80 mt-1">
-            Quando crei una partita, la lavagna si riempirà con i membri che confermano la presenza.
+            Quando crei una partita, la lavagna si riempirà con i primi membri che confermano, fino a capienza.
           </p>
           <button
             type="button"
@@ -161,7 +180,7 @@ export function MatchesScreen() {
               </p>
             </div>
             <span className="text-[10px] px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 font-semibold shrink-0">
-              {confirmed.length} confermati
+              {confirmed.length}/{memberCapacity} convocati
             </span>
           </div>
 
@@ -209,7 +228,7 @@ export function MatchesScreen() {
               </p>
             </div>
             <span className="text-[11px] px-2.5 py-1 rounded-full bg-cyan-500/20 text-cyan-300 font-semibold shrink-0">
-              {confirmed.length}/8 confermati
+              {confirmed.length}/{memberCapacity} convocati
             </span>
           </div>
 
@@ -253,6 +272,37 @@ export function MatchesScreen() {
         </div>
       )}
 
+      {pitchMatch && (
+        <section className="liquid-glass-subtle rounded-[24px] p-4 space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300">
+              Convocati {confirmed.length}/{memberCapacity}
+            </h3>
+            <span className={`px-2.5 py-1 rounded-full border text-[11px] font-bold ${mySelectionStatus.kind === 'selected' ? 'bg-emerald-400/15 border-emerald-300/40 text-emerald-200' : mySelectionStatus.kind === 'waitlist' ? 'bg-amber-400/15 border-amber-300/40 text-amber-200' : 'bg-white/10 border-white/15 text-slate-300'}`}>
+              {mySelectionStatus.kind === 'selected'
+                ? 'Convocato'
+                : mySelectionStatus.kind === 'waitlist'
+                  ? `Lista d’attesa #${mySelectionStatus.position}`
+                  : 'Non confermato'}
+            </span>
+          </div>
+          <p className="text-[11px] text-slate-300">
+            {confirmed.length
+              ? confirmed.map((player) => player.name).join(', ')
+              : 'Nessun convocato ancora.'}
+          </p>
+          <p className="text-[11px] text-slate-400">
+            <strong className="text-amber-300">Lista d’attesa:</strong>{' '}
+            {waitlist.length
+              ? waitlist.map((player, index) => `${index + 1}. ${player.name}`).join(' · ')
+              : 'nessuno'}
+          </p>
+          <p className="text-[10px] text-slate-500">
+            Entrano in campo i primi che confermano; se un convocato si ritira, sale il primo in lista d’attesa.
+          </p>
+        </section>
+      )}
+
       {pitchMatch?.status === 'scheduled' && (
         <button
           type="button"
@@ -276,7 +326,7 @@ export function MatchesScreen() {
                     {match.mode} • {match.dateLabel} • {match.time}
                   </p>
                   <p className="text-[10px] text-slate-400 truncate">
-                    {match.location} • {match.attendance.in.length} presenti
+                    {match.location} • {getSelectedPlayerIds(match).length}/{getMemberCapacity(match.mode, match.guestCount)} convocati{getWaitlistPlayerIds(match).length ? ` • ${getWaitlistPlayerIds(match).length} in attesa` : ''}
                     {match.status !== 'scheduled' ? ` • ${match.score.teamA}-${match.score.teamB}` : ''}
                   </p>
                 </div>
