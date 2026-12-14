@@ -13,7 +13,7 @@ features ──► app (stato) ──► domain
    │                            ▲
    └────► components            │
 infrastructure ─────────────────┘  (implementa le porte, usa i tipi di dominio)
-data (avatar preset) ──► domain
+data (re-export avatar preset) ──► domain
 ```
 
 Regola semplice: **le frecce vanno in una direzione sola**. Il dominio
@@ -22,7 +22,7 @@ non sa nulla di React o Firebase; le feature non importano mai Firebase.
 | Cartella | Responsabilità | Può importare |
 | --- | --- | --- |
 | `src/domain` | Tipi (`Player`, `Role`, partite…) e logica pura: statistiche, medie voto, classifiche. Con test. | niente |
-| `src/data` | Avatar preset preinstallati e loro metadati. | `domain` |
+| `src/data` | Re-export compatibilità degli avatar preset definiti in `domain/avatars.ts`. | `domain` |
 | `src/infrastructure` | Porte verso l'esterno (`repositories/ports.ts`), adapter Firebase Auth/Firestore, client Firebase. | `domain` |
 | `src/app` | Composizione: `App.tsx` sceglie la schermata, `BrotherhoodContext` tiene lo stato condiviso, `container.ts` decide quali repository usare. | tutto |
 | `src/components` | UI condivisa: guscio con sfondo/toast, top bar, bottom dock, emblema. | `app`, `domain` |
@@ -54,6 +54,8 @@ senza toccare le altre.
 users/{uid}                 name, email, groupId, jerseyNumber,
                             favoriteRoles[], avatarUrl, avatarGradient,
                             isProfileCompleted
+avatarClaims/{presetId}     uid, avatarUrl, createdAt, updatedAt;
+                            possesso unico avatar campione
 groups/{groupId}            name, memberIds[]
 matches/{matchId}           groupId, mode (5v5|8v8), isoDate, dateLabel,
                             time, location, createdBy, createdByName,
@@ -95,6 +97,16 @@ preset sono file statici e le foto caricate vengono compresse lato client
   chiusura manuale) → `completed`. Presenze, gol e media voto in
   classifica derivano solo da `playedPlayerIds` delle partite
   `completed` (fallback selected/attendance per vecchie partite).
+- Avatar campione unici: un preset (Messi, CR7, Neymar, Mbappé,
+  João Félix) appartiene a un solo utente tramite
+  `avatarClaims/{presetId}`. Onboarding/Profilo mostrano in realtime
+  gli occupati disabilitati con proprietario; salvataggio profilo,
+  claim del nuovo preset e rilascio del precedente avvengono in una
+  transazione Firestore, e le rules richiedono che a fine transazione
+  il claim del preset salvato sia dell'utente. Foto personale e
+  iniziale/gradiente rilasciano il claim. Al login, un profilo
+  completo preesistente con preset senza claim lo reclama
+  automaticamente senza rubarlo se è di un altro.
 - Gli esterni temporanei compaiono in formazione ma non vengono votati
   né salvati nelle statistiche: solo i membri fissi sono `Player`.
 - Le icone PWA sono per ora un unico SVG (`public/icon.svg`); prima del

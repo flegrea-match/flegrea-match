@@ -8,6 +8,7 @@ import type {
   RsvpStatus,
   UserProfile,
 } from '../../domain/types';
+import type { AvatarClaim } from '../../domain/avatars';
 import type { PushNotificationType, PushStatus } from '../../domain/push';
 
 /**
@@ -24,13 +25,35 @@ export interface AuthRepository {
   sendPasswordReset(email: string): Promise<void>;
 }
 
+export type EnsureAvatarClaimResult =
+  | 'claimed'
+  | 'already-mine'
+  | 'occupied-by-other'
+  | 'not-preset';
+
 export interface ProfileRepository {
   observeProfile(
     uid: string,
     onChange: (profile: UserProfile | null) => void,
     onError: (error: Error) => void,
   ): Unsubscribe;
+  /** Occupazioni avatar campione in tempo reale (`avatarClaims`). */
+  observeAvatarClaims(
+    onChange: (claims: AvatarClaim[]) => void,
+    onError: (error: Error) => void,
+  ): Unsubscribe;
+  /**
+   * Salva il profilo e, nella stessa transazione Firestore, reclama il
+   * nuovo preset / rilascia il precedente. Se il preset è occupato da
+   * un altro membro, lancia un errore e non salva nulla.
+   */
   saveProfile(profile: UserProfile): Promise<void>;
+  /**
+   * Migrazione profili esistenti: se il profilo completo usa già un
+   * preset senza claim, lo reclama per il proprietario senza rubarlo
+   * se appartiene a un altro.
+   */
+  ensureAvatarClaim(profile: UserProfile): Promise<EnsureAvatarClaimResult>;
 }
 
 export interface PlayerRepository {

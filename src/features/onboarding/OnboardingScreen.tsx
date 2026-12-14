@@ -12,6 +12,7 @@ import { AVATAR_GRADIENTS } from '../../domain/constants';
 
 export function OnboardingScreen() {
   const {
+    authUser,
     playerName,
     setPlayerName,
     jerseyNumber,
@@ -20,6 +21,9 @@ export function OnboardingScreen() {
     avatarPreview,
     avatarPresetId,
     avatarGradient,
+    avatarClaims,
+    avatarClaimOwnerNames,
+    avatarClaimWarning,
     handleToggleFavoriteRole,
     handleAvatarUpload,
     handleSelectAvatarPreset,
@@ -103,7 +107,15 @@ export function OnboardingScreen() {
               <AvatarPicker
                 selectedPresetId={avatarPresetId}
                 onSelect={handleSelectAvatarPreset}
+                claims={avatarClaims}
+                currentUserId={authUser?.uid}
+                ownerNames={avatarClaimOwnerNames}
               />
+              {avatarClaimWarning && (
+                <p className="mt-2 rounded-2xl border border-amber-300/30 bg-amber-400/10 px-3 py-2 text-center text-[11px] leading-relaxed text-amber-100">
+                  {avatarClaimWarning}
+                </p>
+              )}
             </div>
           </div>
 

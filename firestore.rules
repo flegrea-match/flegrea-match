@@ -95,17 +95,73 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function avatarPresetIdForUrl(avatarUrl) {
+      return avatarUrl == '/avatars/messi.webp' ? 'messi'
+        : avatarUrl == '/avatars/cristiano-ronaldo.webp' ? 'cristiano-ronaldo'
+        : avatarUrl == '/avatars/neymar.webp' ? 'neymar'
+        : avatarUrl == '/avatars/mbappe.webp' ? 'mbappe'
+        : avatarUrl == '/avatars/joao-felix.webp' ? 'joao-felix'
+        : '';
+    }
+
+    function avatarUrlForPresetId(presetId) {
+      return presetId == 'messi' ? '/avatars/messi.webp'
+        : presetId == 'cristiano-ronaldo' ? '/avatars/cristiano-ronaldo.webp'
+        : presetId == 'neymar' ? '/avatars/neymar.webp'
+        : presetId == 'mbappe' ? '/avatars/mbappe.webp'
+        : presetId == 'joao-felix' ? '/avatars/joao-felix.webp'
+        : '';
+    }
+
+    // Unicità reale avatar campione: un profilo può salvare un preset
+    // solo se, a fine transazione, avatarClaims/{presetId} è suo.
+    // Foto personali e iniziale/gradiente non richiedono claim.
+    function profileAvatarClaimIsValid(data) {
+      let presetId = avatarPresetIdForUrl(data.avatarUrl);
+      return presetId == ''
+        || getAfter(/databases/$(database)/documents/avatarClaims/$(presetId)).data.uid
+          == request.auth.uid;
+    }
+
+    function validAvatarClaim(presetId, data) {
+      return data.keys().hasOnly(['uid', 'avatarUrl', 'createdAt', 'updatedAt'])
+        && data.uid == request.auth.uid
+        && presetId in ['messi', 'cristiano-ronaldo', 'neymar', 'mbappe', 'joao-felix']
+        && data.avatarUrl == avatarUrlForPresetId(presetId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Avatar campione unici: lettura per i membri autenticati (UI
+    // Occupato/proprietario), claim/rilascio solo del proprietario.
+    // Creazione claim e salvataggio profilo avvengono in transazione.
+    match /avatarClaims/{presetId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && validAvatarClaim(presetId, request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if signedIn()
+        && resource.data.uid == request.auth.uid
+        && validAvatarClaim(presetId, request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
     // Profili giocatore: lettura per i membri autenticati,
     // creazione/modifica solo del proprio profilo.
     match /users/{uid} {
       allow read: if signedIn();
       allow create: if isSelf(uid)
         && validProfile(request.resource.data)
+        && profileAvatarClaimIsValid(request.resource.data)
         && request.resource.data.email == request.auth.token.email
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
       allow update: if isSelf(uid)
         && validProfile(request.resource.data)
+        && profileAvatarClaimIsValid(request.resource.data)
         && request.resource.data.email == request.auth.token.email
         && (!('createdAt' in resource.data)
           || request.resource.data.createdAt == resource.data.createdAt)

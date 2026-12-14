@@ -7,7 +7,14 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from 'react';
-import { AVATAR_PRESETS, type AvatarPreset } from '../data/avatarPresets';
+import {
+  AVATAR_PRESETS,
+  avatarOccupiedMessage,
+  avatarPresetFromUrl,
+  getAvatarClaimStatus,
+  type AvatarClaim,
+  type AvatarPreset,
+} from '../domain/avatars';
 import { AVATAR_GRADIENTS } from '../domain/constants';
 import type { PushNotificationType, PushStatus } from '../domain/push';
 import {
@@ -119,6 +126,9 @@ export function useBrotherhoodState() {
   const hydratedProfileUid = useRef<string | null>(null);
 
   const [rawPlayers, setRawPlayers] = useState<Player[]>([]);
+  const [avatarClaims, setAvatarClaims] = useState<AvatarClaim[]>([]);
+  const [avatarClaimWarning, setAvatarClaimWarning] = useState<string | null>(null);
+  const ensuredAvatarClaimKey = useRef<string | null>(null);
   const [matches, setMatches] = useState<MatchRecord[]>([]);
   const [matchesLoaded, setMatchesLoaded] = useState(false);
   const [pushStatus, setPushStatus] = useState<PushStatus>('unsupported');
@@ -168,6 +178,9 @@ export function useBrotherhoodState() {
           if (!user) {
             setProfileSnapshot(null);
             setRawPlayers([]);
+            setAvatarClaims([]);
+            setAvatarClaimWarning(null);
+            ensuredAvatarClaimKey.current = null;
             setMatches([]);
             setMatchesLoaded(false);
             setPushStatus('unsupported');
@@ -201,13 +214,27 @@ export function useBrotherhoodState() {
   }, [authUser]);
 
   useEffect(() => {
-    if (!authUser || !profile?.isProfileCompleted) return undefined;
+    if (!authUser) return undefined;
+    // Giocatori anche in onboarding: servono i nomi dei proprietari
+    // degli avatar campione già occupati.
     const unsubscribePlayers = repositories.players.observeGroupPlayers(
       ACTIVE_GROUP_ID,
       setRawPlayers,
       (error) => setDataError(error.message),
     );
-    const unsubscribeMatches = repositories.matches.observeGroupMatches(
+    const unsubscribeAvatarClaims = repositories.profiles.observeAvatarClaims(
+      setAvatarClaims,
+      (error) => setDataError(error.message),
+    );
+    return () => {
+      unsubscribePlayers();
+      unsubscribeAvatarClaims();
+    };
+  }, [authUser]);
+
+  useEffect(() => {
+    if (!authUser || !profile?.isProfileCompleted) return undefined;
+    return repositories.matches.observeGroupMatches(
       ACTIVE_GROUP_ID,
       (nextMatches) => {
         setMatches(nextMatches);
@@ -215,10 +242,6 @@ export function useBrotherhoodState() {
       },
       (error) => setDataError(error.message),
     );
-    return () => {
-      unsubscribePlayers();
-      unsubscribeMatches();
-    };
   }, [authUser, profile?.isProfileCompleted]);
 
   const refreshPushStatus = useCallback(async () => {
@@ -254,6 +277,49 @@ export function useBrotherhoodState() {
       hydratedProfileUid.current = authUser.uid;
     }
   }, [authUser, hydrateProfileForm, profile, profileReady]);
+
+  const avatarClaimOwnerNames = useMemo(() => {
+    const namesByUid = new Map(rawPlayers.map((player) => [player.id, player.name]));
+    if (profile) namesByUid.set(profile.uid, profile.name);
+    return Object.fromEntries(
+      avatarClaims.flatMap((claim) => {
+        const ownerName = namesByUid.get(claim.uid);
+        return ownerName ? [[claim.presetId, ownerName]] : [];
+      }),
+    ) as Record<string, string>;
+  }, [avatarClaims, profile, rawPlayers]);
+
+  useEffect(() => {
+    if (!authUser || !profile?.isProfileCompleted) return;
+    const preset = avatarPresetFromUrl(profile.avatarUrl);
+    if (!preset) return;
+    const key = `${profile.uid}:${preset.id}`;
+    if (ensuredAvatarClaimKey.current === key) return;
+    ensuredAvatarClaimKey.current = key;
+
+    repositories.profiles
+      .ensureAvatarClaim(profile)
+      .then((result) => {
+        if (result === 'occupied-by-other') {
+          const ownerName = avatarClaimOwnerNames[preset.id];
+          const warning = `${avatarOccupiedMessage(preset, ownerName)} Il tuo profilo resta attivo: cambia avatar dal Profilo per risolvere.`;
+          setAvatarClaimWarning(warning);
+          triggerToast(warning);
+        } else {
+          setAvatarClaimWarning(null);
+        }
+      })
+      .catch((error) => {
+        // Non bloccante: il profilo esistente resta utilizzabile anche
+        // se la migrazione del claim non riesce al primo avvio.
+        console.error('ensureAvatarClaim failed', error);
+        setAvatarClaimWarning(
+          `Non sono riuscito a riservare l’avatar ${preset.label}. Riproveremo al prossimo accesso.`,
+        );
+      });
+    // ensuredAvatarClaimKey evita nuovi tentativi a ogni aggiornamento
+    // realtime: migrazione una volta per utente/avatar.
+  }, [authUser, avatarClaimOwnerNames, profile, triggerToast]);
 
   const screenMode: ScreenMode =
     !authReady || !authUser
@@ -480,23 +546,51 @@ export function useBrotherhoodState() {
     [authUser, avatarGradient, avatarPreview, favoriteRoles, jerseyNumber, playerName],
   );
 
-  const saveProfilePatch = async (overrides: Partial<UserProfile>, successMessage: string) => {
-    if (!profile?.isProfileCompleted) return;
+  const saveProfilePatch = async (
+    overrides: Partial<UserProfile>,
+    successMessage: string,
+  ): Promise<boolean> => {
+    if (!profile?.isProfileCompleted) return false;
     const nextProfile = buildProfile(overrides);
-    if (!nextProfile) return;
+    if (!nextProfile) return false;
     try {
       await repositories.profiles.saveProfile(nextProfile);
+      setAvatarClaimWarning(null);
       triggerToast(successMessage);
-    } catch {
-      triggerToast('Salvataggio non riuscito. Controlla la connessione e riprova.');
+      return true;
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Salvataggio non riuscito. Controlla la connessione e riprova.',
+      );
+      return false;
     }
   };
 
+  const restoreAvatarFormFromProfile = () => {
+    if (!profile) return;
+    setAvatarPreview(profile.avatarUrl || null);
+    setAvatarPresetId(avatarPresetFromUrl(profile.avatarUrl)?.id ?? null);
+    setAvatarGradient(profile.avatarGradient || AVATAR_GRADIENTS[0]);
+  };
+
   const handleSelectAvatarPreset = (preset: AvatarPreset) => {
+    if (
+      authUser &&
+      getAvatarClaimStatus(avatarClaims, preset.id, authUser.uid).kind === 'occupied'
+    ) {
+      triggerToast(avatarOccupiedMessage(preset, avatarClaimOwnerNames[preset.id]));
+      return;
+    }
     setAvatarPresetId(preset.id);
     setAvatarPreview(preset.src);
     if (profile?.isProfileCompleted && !isEditingProfile) {
-      void saveProfilePatch({ avatarUrl: preset.src }, `Avatar ${preset.label} salvato!`);
+      void saveProfilePatch({ avatarUrl: preset.src }, `Avatar ${preset.label} salvato!`).then(
+        (saved) => {
+          if (!saved) restoreAvatarFormFromProfile();
+        },
+      );
     } else {
       triggerToast(`Avatar ${preset.label} selezionato!`);
     }
@@ -510,7 +604,9 @@ export function useBrotherhoodState() {
       void saveProfilePatch(
         { avatarUrl: '', avatarGradient: gradient },
         'Colore avatar salvato!',
-      );
+      ).then((saved) => {
+        if (!saved) restoreAvatarFormFromProfile();
+      });
     }
   };
 
@@ -523,7 +619,8 @@ export function useBrotherhoodState() {
       setAvatarPresetId(null);
       setAvatarPreview(dataUrl);
       if (profile?.isProfileCompleted && !isEditingProfile) {
-        await saveProfilePatch({ avatarUrl: dataUrl }, 'Foto profilo salvata!');
+        const saved = await saveProfilePatch({ avatarUrl: dataUrl }, 'Foto profilo salvata!');
+        if (!saved) restoreAvatarFormFromProfile();
       } else {
         triggerToast('Foto profilo pronta!');
       }
@@ -568,13 +665,28 @@ export function useBrotherhoodState() {
       setIsEditingProfile(false);
       setScreenMode('app');
       setActiveTab(isEditingProfile ? 'profile' : 'home');
+      setAvatarClaimWarning(null);
       triggerToast(
         isEditingProfile
           ? 'Profilo aggiornato!'
           : `Benvenuto in Brotherhood, #${number} ${playerName.trim()}!`,
       );
-    } catch {
-      triggerToast('Profilo non salvato. Controlla la connessione e riprova.');
+    } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code)
+          : '';
+      if (code === 'avatar-occupied') {
+        // Qualcun altro lo ha preso mentre compilavi: libera la scelta
+        // locale così puoi selezionarne subito un altro.
+        setAvatarPresetId(null);
+        setAvatarPreview(null);
+      }
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Profilo non salvato. Controlla la connessione e riprova.',
+      );
     } finally {
       setProfileSaving(false);
     }
@@ -807,6 +919,10 @@ export function useBrotherhoodState() {
     avatarPreview,
     avatarPresetId,
     avatarGradient,
+    avatarClaims,
+    avatarClaimOwnerNames,
+    avatarClaimWarning:
+      profile && avatarPresetFromUrl(profile.avatarUrl) ? avatarClaimWarning : null,
     profileSaving,
     friends,
     matches,

@@ -19,6 +19,14 @@ import {
   type DocumentData,
   type QueryDocumentSnapshot,
 } from 'firebase/firestore';
+import {
+  AVATAR_PRESETS,
+  avatarOccupiedMessage,
+  avatarPresetFromUrl,
+  planAvatarClaimChange,
+  type AvatarClaim,
+  type AvatarPreset,
+} from '../../domain/avatars';
 import { AVATAR_GRADIENTS, ROLES } from '../../domain/constants';
 import {
   getMemberCapacity,
@@ -97,6 +105,22 @@ function mapProfile(uid: string, data: DocumentData): UserProfile {
     avatarGradient: stringValue(data.avatarGradient, AVATAR_GRADIENTS[0]),
     isProfileCompleted: data.isProfileCompleted === true,
   };
+}
+
+function mapAvatarClaim(snapshot: QueryDocumentSnapshot<DocumentData>): AvatarClaim {
+  const data = snapshot.data();
+  return {
+    presetId: snapshot.id,
+    uid: stringValue(data.uid),
+    avatarUrl: stringValue(data.avatarUrl),
+  };
+}
+
+function avatarOccupiedError(preset: AvatarPreset): Error & { code: string } {
+  const error = new Error(avatarOccupiedMessage(preset)) as Error & { code: string };
+  error.name = 'AvatarOccupiedError';
+  error.code = 'avatar-occupied';
+  return error;
 }
 
 function mapPlayer(snapshot: QueryDocumentSnapshot<DocumentData>): Player {
@@ -215,13 +239,82 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           (error) => onError(asError(error)),
         );
       },
+      observeAvatarClaims(onChange, onError) {
+        return onSnapshot(
+          collection(getFirebaseDb(), 'avatarClaims'),
+          (snapshot) => onChange(snapshot.docs.map(mapAvatarClaim)),
+          (error) => onError(asError(error)),
+        );
+      },
+
       async saveProfile(profile) {
         const db = getFirebaseDb();
-        const ref = doc(db, 'users', profile.uid);
+        const profileRef = doc(db, 'users', profile.uid);
+        const nextPreset = avatarPresetFromUrl(profile.avatarUrl);
+        const claimsRef = collection(db, 'avatarClaims');
+        const nextClaimRef = nextPreset ? doc(claimsRef, nextPreset.id) : null;
+
         await runTransaction(db, async (transaction) => {
-          const snapshot = await transaction.get(ref);
+          // Tutte le letture prima delle scritture: profilo, claim del
+          // nuovo preset e tutti i claim già intestati a questo utente.
+          const profileSnapshot = await transaction.get(profileRef);
+          // I preset sono solo cinque: leggerli tutti in transazione
+          // rende claim/rilascio atomici e pulisce eventuali claim
+          // extra dello stesso utente senza query in transazione.
+          const claimSnapshots = await Promise.all(
+            AVATAR_PRESETS.map((preset) => transaction.get(doc(claimsRef, preset.id))),
+          );
+          const nextClaimSnapshot = nextPreset
+            ? claimSnapshots.find((snapshot) => snapshot.id === nextPreset.id) ?? null
+            : null;
+          const claimsForPlan: AvatarClaim[] = claimSnapshots
+            .filter((snapshot) => snapshot.exists())
+            .map((snapshot) => ({
+              presetId: snapshot.id,
+              uid: stringValue(snapshot.data().uid),
+              avatarUrl: stringValue(snapshot.data().avatarUrl),
+            }));
+
+          const plan = planAvatarClaimChange({
+            uid: profile.uid,
+            nextAvatarUrl: profile.avatarUrl,
+            claims: claimsForPlan,
+          });
+          if (!plan) {
+            // Occupato da un altro: niente scritture, resta il vecchio avatar.
+            throw avatarOccupiedError(nextPreset as AvatarPreset);
+          }
+
+          const ownClaimRefs = new Map(
+            claimSnapshots
+              .filter(
+                (snapshot) =>
+                  snapshot.exists() && stringValue(snapshot.data().uid) === profile.uid,
+              )
+              .map((snapshot) => [snapshot.id, snapshot.ref]),
+          );
+          plan.releasePresetIds.forEach((presetId) => {
+            const releaseRef = ownClaimRefs.get(presetId);
+            if (releaseRef) transaction.delete(releaseRef);
+          });
+
+          if (nextPreset && nextClaimRef) {
+            transaction.set(
+              nextClaimRef,
+              {
+                uid: profile.uid,
+                avatarUrl: nextPreset.src,
+                ...(nextClaimSnapshot?.exists() && nextClaimSnapshot.data().createdAt
+                  ? {}
+                  : { createdAt: serverTimestamp() }),
+                updatedAt: serverTimestamp(),
+              },
+              { merge: true },
+            );
+          }
+
           transaction.set(
-            ref,
+            profileRef,
             {
               name: profile.name,
               email: profile.email,
@@ -231,11 +324,66 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
               avatarUrl: profile.avatarUrl,
               avatarGradient: profile.avatarGradient,
               isProfileCompleted: profile.isProfileCompleted,
-              ...(snapshot.exists() && snapshot.data().createdAt ? {} : { createdAt: serverTimestamp() }),
+              ...(profileSnapshot.exists() && profileSnapshot.data().createdAt
+                ? {}
+                : { createdAt: serverTimestamp() }),
               updatedAt: serverTimestamp(),
             },
             { merge: true },
           );
+        });
+      },
+
+      async ensureAvatarClaim(profile) {
+        const preset = avatarPresetFromUrl(profile.avatarUrl);
+        if (!preset || !profile.isProfileCompleted) return 'not-preset';
+
+        const db = getFirebaseDb();
+        const profileRef = doc(db, 'users', profile.uid);
+        const claimsRef = collection(db, 'avatarClaims');
+        const claimRef = doc(claimsRef, preset.id);
+
+        return runTransaction(db, async (transaction) => {
+          const profileSnapshot = await transaction.get(profileRef);
+          const claimSnapshots = await Promise.all(
+            AVATAR_PRESETS.map((item) => transaction.get(doc(claimsRef, item.id))),
+          );
+          const claimSnapshot =
+            claimSnapshots.find((snapshot) => snapshot.id === preset.id) ??
+            (await transaction.get(claimRef));
+
+          // Il profilo potrebbe essere cambiato nel frattempo: non
+          // reclamare un avatar che non è più quello corrente.
+          if (
+            !profileSnapshot.exists() ||
+            profileSnapshot.data().isProfileCompleted !== true ||
+            stringValue(profileSnapshot.data().avatarUrl) !== preset.src
+          ) {
+            return 'not-preset' as const;
+          }
+
+          if (claimSnapshot.exists() && stringValue(claimSnapshot.data().uid) !== profile.uid) {
+            return 'occupied-by-other' as const;
+          }
+
+          claimSnapshots
+            .filter(
+              (snapshot) =>
+                snapshot.exists() &&
+                snapshot.id !== preset.id &&
+                stringValue(snapshot.data().uid) === profile.uid,
+            )
+            .forEach((snapshot) => transaction.delete(snapshot.ref));
+
+          if (claimSnapshot.exists()) return 'already-mine' as const;
+
+          transaction.set(claimRef, {
+            uid: profile.uid,
+            avatarUrl: preset.src,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          return 'claimed' as const;
         });
       },
     },
