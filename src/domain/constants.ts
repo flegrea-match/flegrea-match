@@ -1,5 +1,9 @@
 import type { Role } from './types';
 
+/** Versione corrente dell'app, mostrata in piccolo nella TopBar. */
+export const APP_VERSION = '0.2.0';
+export const APP_VERSION_LABEL = 'Beta 0.2';
+
 /** Nome del gruppo/spogliatoio. L'app si chiama Flegrea Match. */
 export const GROUP_NAME = 'Brotherhood';
 

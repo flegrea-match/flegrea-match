@@ -1,13 +1,14 @@
 import { ROLES } from './constants.js';
-import type { MatchRecord, Player, Role } from './types.js';
+import type { MatchMode, MatchRecord, Player, Role } from './types.js';
 
 /**
- * Ruolo tattico nella singola partita.
+ * Ruolo e posizione tattica nella singola partita.
  *
- * `favoriteRoles` resta il profilo generale del membro; `roleOverrides`
- * sulla partita permette a ciascun confermato di scegliere dove giocare
- * quella sera senza modificare il profilo. Chi non ha override usa il
- * primo ruolo favorito.
+ * `favoriteRoles` resta il profilo generale del membro. Sulla partita,
+ * `slotOverrides` registra lo slot grafico scelto toccando uno slot
+ * libero del campo; `roleOverrides` resta come compatibilità e viene
+ * aggiornato con il ruolo derivato dallo slot. Chi non ha scelto uno
+ * slot viene assegnato automaticamente agli slot rimasti.
  */
 
 export const ROLE_ORDER: Record<Role, number> = {
@@ -18,21 +19,88 @@ export const ROLE_ORDER: Record<Role, number> = {
   ATT: 4,
 };
 
+export type PitchTeam = 'white' | 'black' | 'brotherhood';
+
+export interface PitchSlotDefinition {
+  /** Id stabile salvato in Firestore, es. `white-att`. */
+  id: string;
+  team: PitchTeam;
+  /** Etichetta grafica breve mostrata sul campo. */
+  label: string;
+  /** Ruolo tattico derivato dallo slot. */
+  role: Role;
+}
+
+const FIVE_V_FIVE_TEAM_SLOTS: ReadonlyArray<Omit<PitchSlotDefinition, 'id' | 'team'>> = [
+  { label: 'POR', role: 'POR' },
+  { label: 'DC', role: 'DIF' },
+  { label: 'ES', role: 'EST' },
+  { label: 'ED', role: 'EST' },
+  { label: 'ATT', role: 'ATT' },
+];
+
+export const PITCH_SLOTS: Record<MatchMode, readonly PitchSlotDefinition[]> = {
+  '5v5': [
+    ...FIVE_V_FIVE_TEAM_SLOTS.map((slot) => ({
+      ...slot,
+      id: `white-${slot.label.toLowerCase()}`,
+      team: 'white' as const,
+    })),
+    ...FIVE_V_FIVE_TEAM_SLOTS.map((slot) => ({
+      ...slot,
+      id: `black-${slot.label.toLowerCase()}`,
+      team: 'black' as const,
+    })),
+  ],
+  '8v8': [
+    { id: 'brotherhood-por', team: 'brotherhood', label: 'POR', role: 'POR' },
+    { id: 'brotherhood-ts', team: 'brotherhood', label: 'TS', role: 'DIF' },
+    { id: 'brotherhood-dc', team: 'brotherhood', label: 'DC', role: 'DIF' },
+    { id: 'brotherhood-td', team: 'brotherhood', label: 'TD', role: 'DIF' },
+    { id: 'brotherhood-cen-left', team: 'brotherhood', label: 'CEN', role: 'CEN' },
+    { id: 'brotherhood-cen-right', team: 'brotherhood', label: 'CEN', role: 'CEN' },
+    { id: 'brotherhood-att-left', team: 'brotherhood', label: 'ATT', role: 'ATT' },
+    { id: 'brotherhood-att-right', team: 'brotherhood', label: 'ATT', role: 'ATT' },
+  ],
+};
+
+export function getPitchSlots(mode: MatchMode): readonly PitchSlotDefinition[] {
+  return PITCH_SLOTS[mode];
+}
+
+export function getPitchSlot(
+  mode: MatchMode,
+  slotId: string | null | undefined,
+): PitchSlotDefinition | null {
+  return PITCH_SLOTS[mode].find((slot) => slot.id === slotId) ?? null;
+}
+
+export function isPitchSlotId(mode: MatchMode, value: unknown): value is string {
+  return typeof value === 'string' && getPitchSlot(mode, value) !== null;
+}
+
 export function isRole(value: unknown): value is Role {
   return typeof value === 'string' && (ROLES as readonly string[]).includes(value);
 }
 
+type MatchRoleSource = Pick<MatchRecord, 'roleOverrides'> &
+  Partial<Pick<MatchRecord, 'mode' | 'slotOverrides'>>;
+
 export function getEffectiveMatchRole(
-  match: Pick<MatchRecord, 'roleOverrides'>,
+  match: MatchRoleSource,
   player: Pick<Player, 'id' | 'favoriteRoles' | 'role'>,
 ): Role {
+  if (match.mode) {
+    const slot = getPitchSlot(match.mode, match.slotOverrides?.[player.id]);
+    if (slot) return slot.role;
+  }
   const override = match.roleOverrides?.[player.id];
   if (isRole(override)) return override;
   return player.favoriteRoles[0] ?? player.role ?? 'CEN';
 }
 
 export function sortPlayersByMatchRole(
-  match: Pick<MatchRecord, 'roleOverrides'>,
+  match: MatchRoleSource,
   players: Player[],
 ): Player[] {
   return [...players].sort(
@@ -52,11 +120,11 @@ export interface FormationPlayerSlot {
 }
 
 /**
- * Assegna i convocati già ordinati per ruolo effettivo agli slot della
- * lavagna. Gli slot restanti sono gestiti dalla UI come esterni/liberi.
+ * Compatibilità con la vecchia assegnazione per sole etichette.
+ * La lavagna usa `assignPitchSlots`, che gestisce gli slot reali.
  */
 export function assignFormationPlayers(
-  match: Pick<MatchRecord, 'roleOverrides'>,
+  match: MatchRoleSource,
   players: Player[],
   slotRoles: string[],
 ): FormationPlayerSlot[] {
@@ -69,6 +137,151 @@ export function assignFormationPlayers(
     }));
 }
 
+export type PitchSlotAssignment =
+  | {
+      slot: PitchSlotDefinition;
+      kind: 'player';
+      player: Player;
+      effectiveRole: Role;
+      /** true se il giocatore ha scelto esplicitamente questo slot. */
+      explicit: boolean;
+    }
+  | { slot: PitchSlotDefinition; kind: 'guest'; guestIndex: number }
+  | { slot: PitchSlotDefinition; kind: 'empty' };
+
+function slotPreferenceScore(
+  match: MatchRoleSource,
+  player: Player,
+  slot: PitchSlotDefinition,
+  slotIndex: number,
+): number {
+  const roleDistance = Math.abs(
+    ROLE_ORDER[getEffectiveMatchRole(match, player)] - ROLE_ORDER[slot.role],
+  );
+  return roleDistance * 100 + slotIndex;
+}
+
+/**
+ * Assegna tutti gli slot grafici della partita.
+ *
+ * Precedenza: scelte esplicite `slotOverrides` dei convocati, poi
+ * auto-assegnazione degli altri convocati, infine esterni temporanei.
+ * Nel 5v5 l'auto-assegnazione cerca di bilanciare Bianchi/Neri senza
+ * spostare mai chi ha scelto esplicitamente uno slot.
+ */
+export function assignPitchSlots(
+  match: Pick<MatchRecord, 'mode' | 'guestCount' | 'roleOverrides' | 'slotOverrides'>,
+  selectedPlayers: Player[],
+): PitchSlotAssignment[] {
+  const slots = getPitchSlots(match.mode);
+  const assignments = new Map<string, PitchSlotAssignment>();
+  const assignedPlayerIds = new Set<string>();
+
+  // 1) Scelte esplicite, nell'ordine dei convocati. In caso di dato
+  // legacy duplicato vince il primo convocato; la transazione impedisce
+  // nuovi duplicati.
+  for (const player of selectedPlayers) {
+    const slot = getPitchSlot(match.mode, match.slotOverrides?.[player.id]);
+    if (!slot || assignments.has(slot.id)) continue;
+    assignments.set(slot.id, {
+      slot,
+      kind: 'player',
+      player,
+      effectiveRole: slot.role,
+      explicit: true,
+    });
+    assignedPlayerIds.add(player.id);
+  }
+
+  const guestCount = match.mode === '5v5' ? Math.min(5, Math.max(0, match.guestCount)) : 0;
+  const totalOccupants = Math.min(slots.length, selectedPlayers.length + guestCount);
+  const teamTargets = new Map<PitchTeam, number>();
+  if (match.mode === '5v5') {
+    teamTargets.set('white', Math.ceil(totalOccupants / 2));
+    teamTargets.set('black', Math.floor(totalOccupants / 2));
+  } else {
+    teamTargets.set('brotherhood', totalOccupants);
+  }
+
+  const teamOccupancy = (team: PitchTeam): number =>
+    [...assignments.values()].filter((assignment) => assignment.slot.team === team).length;
+
+  const chooseSlot = (player: Player): PitchSlotDefinition | null => {
+    const freeSlots = slots.filter((slot) => !assignments.has(slot.id));
+    if (freeSlots.length === 0) return null;
+    const balancedSlots = freeSlots.filter(
+      (slot) => teamOccupancy(slot.team) < (teamTargets.get(slot.team) ?? 0),
+    );
+    const candidates = balancedSlots.length > 0 ? balancedSlots : freeSlots;
+    return [...candidates].sort(
+      (a, b) =>
+        slotPreferenceScore(match, player, a, slots.indexOf(a)) -
+        slotPreferenceScore(match, player, b, slots.indexOf(b)),
+    )[0];
+  };
+
+  // 2) Altri convocati, ordinati per ruolo effettivo.
+  for (const player of sortPlayersByMatchRole(match, selectedPlayers)) {
+    if (assignedPlayerIds.has(player.id)) continue;
+    const slot = chooseSlot(player);
+    if (!slot) break;
+    assignments.set(slot.id, {
+      slot,
+      kind: 'player',
+      player,
+      effectiveRole: getEffectiveMatchRole(match, player),
+      explicit: false,
+    });
+    assignedPlayerIds.add(player.id);
+  }
+
+  // 3) Esterni temporanei negli slot rimasti, bilanciando le squadre.
+  for (let guestIndex = 1; guestIndex <= guestCount; guestIndex += 1) {
+    const freeSlots = slots.filter((slot) => !assignments.has(slot.id));
+    if (freeSlots.length === 0) break;
+    const balancedSlots = freeSlots.filter(
+      (slot) => teamOccupancy(slot.team) < (teamTargets.get(slot.team) ?? 0),
+    );
+    const slot = (balancedSlots.length > 0 ? balancedSlots : freeSlots)[0];
+    assignments.set(slot.id, { slot, kind: 'guest', guestIndex });
+  }
+
+  return slots.map(
+    (slot) => assignments.get(slot.id) ?? { slot, kind: 'empty' as const },
+  );
+}
+
+export function getOwnPitchAssignment(
+  assignments: readonly PitchSlotAssignment[],
+  currentUserId: string | null | undefined,
+): Extract<PitchSlotAssignment, { kind: 'player' }> | null {
+  if (!currentUserId) return null;
+  return (
+    assignments.find(
+      (assignment): assignment is Extract<PitchSlotAssignment, { kind: 'player' }> =>
+        assignment.kind === 'player' && assignment.player.id === currentUserId,
+    ) ?? null
+  );
+}
+
+/**
+ * Uno slot è spostabile solo se è libero nella lavagna corrente e
+ * l'utente è convocato in una partita ancora programmata.
+ */
+export function canMoveToPitchSlot(
+  match: Pick<MatchRecord, 'status'>,
+  selectedPlayerIds: readonly string[],
+  assignment: PitchSlotAssignment,
+  currentUserId: string | null | undefined,
+): boolean {
+  return (
+    match.status === 'scheduled' &&
+    Boolean(currentUserId) &&
+    selectedPlayerIds.includes(currentUserId as string) &&
+    assignment.kind === 'empty'
+  );
+}
+
 /** Nuova mappa override cambiando solo la chiave del proprietario. */
 export function nextRoleOverrides(
   current: MatchRecord['roleOverrides'],
@@ -76,6 +289,15 @@ export function nextRoleOverrides(
   role: Role,
 ): Record<string, Role> {
   return { ...(current ?? {}), [playerId]: role };
+}
+
+/** Nuova mappa slot cambiando solo la chiave del proprietario. */
+export function nextSlotOverrides(
+  current: MatchRecord['slotOverrides'],
+  playerId: string,
+  slotId: string,
+): Record<string, string> {
+  return { ...(current ?? {}), [playerId]: slotId };
 }
 
 /**

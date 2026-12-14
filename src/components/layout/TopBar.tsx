@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { FootballEmblem } from '../../components/ui/FootballEmblem';
+import { APP_VERSION_LABEL } from '../../domain/constants';
 
 export function TopBar() {
   const {
@@ -26,9 +27,14 @@ export function TopBar() {
               <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 border-2 border-[#070C16]" />
             </div>
             <div>
-              <h2 className="text-base font-bold tracking-tight text-white leading-none">
-                Brotherhood
-              </h2>
+              <div className="flex items-baseline gap-1.5">
+                <h2 className="text-base font-bold tracking-tight text-white leading-none">
+                  Brotherhood
+                </h2>
+                <span className="text-[9px] font-semibold uppercase tracking-wide text-emerald-300/70">
+                  {APP_VERSION_LABEL}
+                </span>
+              </div>
               <button
                 onClick={handleCopyInvite}
                 className="mt-1 inline-flex items-center gap-1 text-[11px] text-slate-300/80 hover:text-emerald-300 transition-colors"

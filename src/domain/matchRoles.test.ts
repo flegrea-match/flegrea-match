@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   assignFormationPlayers,
+  assignPitchSlots,
   canEditOwnPitchRole,
+  canMoveToPitchSlot,
   getEffectiveMatchRole,
+  getPitchSlots,
   nextRoleOverrides,
+  nextSlotOverrides,
   sortPlayersByMatchRole,
 } from './matchRoles';
 import type { MatchRecord, Player, Role } from './types';
@@ -117,6 +121,87 @@ describe('ruolo tattico nella singola partita', () => {
     });
     expect(nextRoleOverrides(undefined, 'domenico', 'DIF')).toEqual({
       domenico: 'DIF',
+    });
+  });
+
+  it('definisce 10 slot stabili 5v5 e 8 slot 8v8', () => {
+    expect(getPitchSlots('5v5').map((slot) => slot.id)).toEqual([
+      'white-por', 'white-dc', 'white-es', 'white-ed', 'white-att',
+      'black-por', 'black-dc', 'black-es', 'black-ed', 'black-att',
+    ]);
+    expect(getPitchSlots('8v8')).toHaveLength(8);
+    expect(getPitchSlots('8v8').map((slot) => slot.label)).toEqual([
+      'POR', 'TS', 'DC', 'TD', 'CEN', 'CEN', 'ATT', 'ATT',
+    ]);
+  });
+
+  it('sposta esplicitamente nei Neri e deriva ruolo dallo slot', () => {
+    const domenico = player('domenico', 'Domenico', ['EST']);
+    const moved = { ...match, slotOverrides: { domenico: 'black-att' } };
+    const assignments = assignPitchSlots(moved, [domenico]);
+    const own = assignments.find(
+      (assignment) => assignment.kind === 'player' && assignment.player.id === 'domenico',
+    );
+    expect(own?.slot.id).toBe('black-att');
+    expect(own?.kind === 'player' && own.explicit).toBe(true);
+    expect(getEffectiveMatchRole(moved, domenico)).toBe('ATT');
+    expect(assignments.filter((assignment) => assignment.kind === 'empty')).toHaveLength(9);
+  });
+
+  it('slot esplicito ha precedenza e auto-assegna altri ed esterni senza duplicati', () => {
+    const domenico = player('domenico', 'Domenico', ['EST']);
+    const andrea = player('andrea', 'Andrea', ['POR']);
+    const marco = player('marco', 'Marco', ['ATT']);
+    const assignments = assignPitchSlots(
+      { ...match, guestCount: 2, slotOverrides: { domenico: 'black-att' } },
+      [domenico, andrea, marco],
+    );
+    const playerIds = assignments.flatMap((assignment) =>
+      assignment.kind === 'player' ? [assignment.player.id] : [],
+    );
+    expect(new Set(playerIds).size).toBe(3);
+    expect(assignments.find((assignment) => assignment.slot.id === 'black-att')).toMatchObject({
+      kind: 'player',
+      explicit: true,
+    });
+    expect(assignments.filter((assignment) => assignment.kind === 'guest')).toHaveLength(2);
+    expect(assignments.filter((assignment) => assignment.kind === 'empty')).toHaveLength(5);
+  });
+
+  it('solo slot liberi sono tappabili da convocato in partita programmata', () => {
+    const domenico = player('domenico', 'Domenico', ['EST']);
+    const andrea = player('andrea', 'Andrea', ['POR']);
+    const assignments = assignPitchSlots(match, [domenico, andrea]);
+    const empty = assignments.find((assignment) => assignment.kind === 'empty')!;
+    const occupied = assignments.find(
+      (assignment) => assignment.kind === 'player' && assignment.player.id === 'andrea',
+    )!;
+    expect(canMoveToPitchSlot(match, ['domenico', 'andrea'], empty, 'domenico')).toBe(true);
+    expect(canMoveToPitchSlot(match, ['domenico', 'andrea'], occupied, 'domenico')).toBe(false);
+    expect(canMoveToPitchSlot(match, ['andrea'], empty, 'domenico')).toBe(false);
+    expect(
+      canMoveToPitchSlot({ status: 'voting' }, ['domenico'], empty, 'domenico'),
+    ).toBe(false);
+  });
+
+  it('8v8 assegna slot esplicito e fallback senza slotOverrides', () => {
+    const domenico = player('domenico', 'Domenico', ['CEN']);
+    const eightMatch = { ...match, mode: '8v8' as const, guestCount: 0 };
+    const fallback = assignPitchSlots(eightMatch, [domenico]);
+    expect(fallback.filter((assignment) => assignment.kind === 'player')).toHaveLength(1);
+    const explicit = assignPitchSlots(
+      { ...eightMatch, slotOverrides: { domenico: 'brotherhood-att-right' } },
+      [domenico],
+    );
+    expect(
+      explicit.find((assignment) => assignment.kind === 'player')?.slot.id,
+    ).toBe('brotherhood-att-right');
+  });
+
+  it('aggiorna solo la propria chiave slot preservando gli altri', () => {
+    expect(nextSlotOverrides({ andrea: 'white-por' }, 'domenico', 'black-att')).toEqual({
+      andrea: 'white-por',
+      domenico: 'black-att',
     });
   });
 });

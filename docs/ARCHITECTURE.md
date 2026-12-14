@@ -63,6 +63,7 @@ matches/{matchId}           groupId, mode (5v5|8v8), isoDate, dateLabel,
                             attendance { in[], maybe[], out[] },
                             selectedPlayerIds[], playedPlayerIds[],
                             roleOverrides { uid: POR|DIF|EST|CEN|ATT },
+                            slotOverrides { uid: slotId },
                             guestCount (0..5),
                             score { teamA, teamB }, goalsByUser{},
                             finalMatchVotes{}, createdAt, updatedAt
@@ -93,12 +94,15 @@ preset sono file statici e le foto caricate vengono compresse lato client
   `guestCount`; 8v8: 8), gli altri sono lista d'attesa. RSVP e cambio
   esterni aggiornano `selectedPlayerIds` in transazione Firestore;
   chi esce libera il posto al primo in attesa, chi rientra va in fondo.
-- Ruolo per partita: `roleOverrides[uid]` è facoltativo e vale solo
-  per quel match. Home e Partite mostrano “Il mio ruolo in questa
-  partita” ai confermati; il salvataggio è transazionale e scrive solo
-  la chiave dell'utente. Senza override si usa il primo ruolo favorito.
-  `domain/matchRoles.ts` calcola ruolo effettivo, ordinamento e slot
-  lavagna; le rules impediscono modifiche alle chiavi altrui tramite
+- Slot/ruolo per partita: `slotOverrides[uid]` è facoltativo e vale
+  solo per quel match. In Partite i convocati toccano uno slot libero
+  della lavagna per spostare il proprio avatar; il salvataggio è
+  transazionale, impedisce duplicati sullo stesso slot e aggiorna anche
+  `roleOverrides[uid]` con il ruolo derivato. Le scelte esplicite hanno
+  precedenza, poi la lavagna auto-assegna gli altri convocati ed esterni.
+  Senza slot si usa il primo ruolo favorito per l'auto-assegnazione.
+  `domain/matchRoles.ts` definisce gli slot stabili 5v5/8v8 e calcola
+  assegnazioni; le rules impediscono modifiche alle chiavi altrui tramite
   `diff().affectedKeys().hasOnly([request.auth.uid])`.
 - Altezza PWA iOS: `src/appHeight.ts` misura innerHeight,
   visualViewport e clientHeight, aggiorna `--app-height` su

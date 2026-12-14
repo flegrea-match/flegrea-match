@@ -28,7 +28,13 @@ import {
   type AvatarPreset,
 } from '../../domain/avatars';
 import { AVATAR_GRADIENTS, ROLES } from '../../domain/constants';
-import { isRole, nextRoleOverrides } from '../../domain/matchRoles';
+import {
+  getPitchSlot,
+  isPitchSlotId,
+  isRole,
+  nextRoleOverrides,
+  nextSlotOverrides,
+} from '../../domain/matchRoles';
 import {
   getMemberCapacity,
   getPlayedPlayerIds,
@@ -86,6 +92,15 @@ function roleRecord(value: unknown): Record<string, Role> {
   return Object.fromEntries(
     Object.entries(value).filter(
       (entry): entry is [string, Role] => isRole(entry[1]),
+    ),
+  );
+}
+
+function slotRecord(value: unknown, mode: MatchMode): Record<string, string> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, string] => isPitchSlotId(mode, entry[1]),
     ),
   );
 }
@@ -189,6 +204,12 @@ function mapMatch(snapshot: QueryDocumentSnapshot<DocumentData>): MatchRecord {
       data.roleOverrides !== null &&
       !Array.isArray(data.roleOverrides)
         ? roleRecord(data.roleOverrides)
+        : undefined,
+    slotOverrides:
+      typeof data.slotOverrides === 'object' &&
+      data.slotOverrides !== null &&
+      !Array.isArray(data.slotOverrides)
+        ? slotRecord(data.slotOverrides, mode)
         : undefined,
     guestCount: Math.min(5, Math.max(0, numberValue(data.guestCount))),
     score: { teamA: numberValue(score.teamA), teamB: numberValue(score.teamB) },
@@ -469,6 +490,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           attendance: { in: [match.createdBy], maybe: [], out: [] },
           selectedPlayerIds: [match.createdBy],
           roleOverrides: {},
+          slotOverrides: {},
           guestCount: 0,
           score: { teamA: 0, teamB: 0 },
           goalsByUser: {},
@@ -530,10 +552,54 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           if (!attendance.in.includes(playerId)) {
             throw new Error('Conferma prima la presenza per scegliere il ruolo.');
           }
+          const mode: MatchMode = data.mode === '8v8' ? '8v8' : '5v5';
+          const nextSlots = { ...slotRecord(data.slotOverrides, mode) };
+          // La scelta categoria da Home/selettore libera lo slot grafico:
+          // la lavagna riassegnerà il giocatore in base al nuovo ruolo.
+          delete nextSlots[playerId];
           transaction.update(ref, {
-            // Solo la chiave del proprietario: gli override degli altri
+            // Solo le chiavi del proprietario: gli override degli altri
             // membri vengono preservati anche con cambi simultanei.
             roleOverrides: nextRoleOverrides(roleRecord(data.roleOverrides), playerId, role),
+            slotOverrides: nextSlots,
+            updatedAt: serverTimestamp(),
+          });
+        });
+      },
+
+      async setMatchSlot(matchId, playerId, slotId) {
+        const db = getFirebaseDb();
+        const ref = doc(db, 'matches', matchId);
+        await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists()) throw new Error('Partita non trovata.');
+          const data = snapshot.data();
+          if (data.status !== 'scheduled') {
+            throw new Error('Puoi spostarti solo prima della partita.');
+          }
+          const mode: MatchMode = data.mode === '8v8' ? '8v8' : '5v5';
+          const slot = getPitchSlot(mode, slotId);
+          if (!slot) throw new Error('Slot non valido per questa partita.');
+          const attendance = mapAttendance(data.attendance);
+          const guestCount = Math.min(5, Math.max(0, numberValue(data.guestCount)));
+          const selectedPlayerIds = selectedFromAttendance(mode, guestCount, attendance);
+          if (!selectedPlayerIds.includes(playerId)) {
+            throw new Error(
+              'Sei in lista d’attesa: potrai scegliere uno slot quando sarai convocato.',
+            );
+          }
+          const currentSlots = slotRecord(data.slotOverrides, mode);
+          const occupantId = Object.entries(currentSlots).find(
+            ([uid, occupiedSlotId]) => uid !== playerId && occupiedSlotId === slotId,
+          )?.[0];
+          if (occupantId && selectedPlayerIds.includes(occupantId)) {
+            throw new Error('Questo slot è appena stato preso da un altro membro. Scegline un altro.');
+          }
+          transaction.update(ref, {
+            // Solo le chiavi del proprietario: slot scelto e ruolo
+            // derivato, preservando scelte e ruoli degli altri.
+            slotOverrides: nextSlotOverrides(currentSlots, playerId, slotId),
+            roleOverrides: nextRoleOverrides(roleRecord(data.roleOverrides), playerId, slot.role),
             updatedAt: serverTimestamp(),
           });
         });

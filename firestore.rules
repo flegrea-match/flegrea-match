@@ -69,6 +69,31 @@ service cloud.firestore {
           || newOverrides[request.auth.uid] in ['POR', 'DIF', 'EST', 'CEN', 'ATT']);
     }
 
+    function validSlotOverrides(data) {
+      return !('slotOverrides' in data)
+        || (data.slotOverrides is map && data.slotOverrides.size() <= 50);
+    }
+
+    // Ogni membro può cambiare solo la propria chiave slotOverrides,
+    // scegliendo uno slot grafico valido per 5v5 o 8v8.
+    function slotOverridesUpdateIsOwnOnly() {
+      let oldOverrides = resource.data.get('slotOverrides', {});
+      let newOverrides = request.resource.data.get('slotOverrides', {});
+      return oldOverrides is map
+        && newOverrides is map
+        && newOverrides.diff(oldOverrides).affectedKeys()
+          .hasOnly([request.auth.uid])
+        && (!(request.auth.uid in newOverrides)
+          || newOverrides[request.auth.uid] in [
+            'white-por', 'white-dc', 'white-es', 'white-ed', 'white-att',
+            'black-por', 'black-dc', 'black-es', 'black-ed', 'black-att',
+            'brotherhood-por', 'brotherhood-ts', 'brotherhood-dc',
+            'brotherhood-td', 'brotherhood-cen-left',
+            'brotherhood-cen-right', 'brotherhood-att-left',
+            'brotherhood-att-right'
+          ]);
+    }
+
     function validScore(score) {
       return score is map
         && score.keys().hasOnly(['teamA', 'teamB'])
@@ -80,7 +105,7 @@ service cloud.firestore {
       return data.keys().hasOnly([
           'groupId', 'mode', 'isoDate', 'dateLabel', 'time', 'location',
           'createdBy', 'createdByName', 'status', 'attendance',
-          'playedPlayerIds', 'selectedPlayerIds', 'roleOverrides',
+          'playedPlayerIds', 'selectedPlayerIds', 'roleOverrides', 'slotOverrides',
           'guestCount', 'score', 'goalsByUser', 'finalMatchVotes',
           'createdAt', 'updatedAt'
         ])
@@ -106,6 +131,7 @@ service cloud.firestore {
             && data.selectedPlayerIds.size() <= 16
             && data.selectedPlayerIds.size() <= memberCapacity(data)))
         && validRoleOverrides(data)
+        && validSlotOverrides(data)
         && data.guestCount is int
         && data.guestCount >= 0 && data.guestCount <= 5
         && validScore(data.score)
@@ -209,6 +235,8 @@ service cloud.firestore {
         && request.resource.data.selectedPlayerIds == [request.auth.uid]
         && (!('roleOverrides' in request.resource.data)
           || request.resource.data.roleOverrides.size() == 0)
+        && (!('slotOverrides' in request.resource.data)
+          || request.resource.data.slotOverrides.size() == 0)
         && request.resource.data.attendance.maybe.size() == 0
         && request.resource.data.attendance.out.size() == 0
         && request.resource.data.guestCount == 0
@@ -223,6 +251,7 @@ service cloud.firestore {
         && request.resource.data.groupId == resource.data.groupId
         && request.resource.data.createdBy == resource.data.createdBy
         && roleOverridesUpdateIsOwnOnly()
+        && slotOverridesUpdateIsOwnOnly()
         && (!('createdAt' in resource.data)
           || request.resource.data.createdAt == resource.data.createdAt)
         && request.resource.data.updatedAt == request.time;

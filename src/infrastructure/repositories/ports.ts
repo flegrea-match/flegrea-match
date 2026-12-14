@@ -81,6 +81,11 @@ export interface MatchRepository {
   setGuestCount(matchId: string, guestCount: number): Promise<void>;
   /** Cambia solo il ruolo tattico del proprietario in questa partita. */
   setMatchRole(matchId: string, playerId: string, role: Role): Promise<void>;
+  /**
+   * Sposta il proprietario in uno slot libero del campo, in transazione:
+   * se un altro membro ha appena preso lo stesso slot, lancia errore.
+   */
+  setMatchSlot(matchId: string, playerId: string, slotId: string): Promise<void>;
   saveResult(matchId: string, result: MatchResultInput): Promise<void>;
   submitVotes(matchId: string, voterId: string, votes: Record<string, number>): Promise<void>;
   closeVoting(matchId: string): Promise<void>;

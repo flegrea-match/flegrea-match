@@ -148,6 +148,7 @@ export function useBrotherhoodState() {
   const [newMatchLocation, setNewMatchLocation] = useState('');
   const [matchSaving, setMatchSaving] = useState(false);
   const [roleSavingMatchId, setRoleSavingMatchId] = useState<string | null>(null);
+  const [slotSavingMatchId, setSlotSavingMatchId] = useState<string | null>(null);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [draftVoteOverrides, setDraftVoteOverrides] = useState<{
@@ -785,6 +786,29 @@ export function useBrotherhoodState() {
     }
   };
 
+  const handleMatchSlotChange = async (
+    matchId: string,
+    slotId: string,
+    slotLabel: string,
+  ): Promise<boolean> => {
+    if (!authUser) return false;
+    setSlotSavingMatchId(matchId);
+    try {
+      await repositories.matches.setMatchSlot(matchId, authUser.uid, slotId);
+      triggerToast(`Ti sei spostato nello slot ${slotLabel}.`);
+      return true;
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Spostamento non salvato. Riprova.',
+      );
+      return false;
+    } finally {
+      setSlotSavingMatchId(null);
+    }
+  };
+
   const handleGuestCountChange = async (nextCount: number) => {
     if (!upcomingMatch) return;
     try {
@@ -964,6 +988,7 @@ export function useBrotherhoodState() {
     setNewMatchLocation,
     matchSaving,
     roleSavingMatchId,
+    slotSavingMatchId,
     pushStatus,
     pushLoading,
     myRsvp,
@@ -999,6 +1024,7 @@ export function useBrotherhoodState() {
     cancelProfileEditor,
     handleRsvpChange,
     handleMatchRoleChange,
+    handleMatchSlotChange,
     handleGuestCountChange,
     handleConfirmAllRatings,
     handleCloseVoting,

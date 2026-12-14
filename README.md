@@ -36,9 +36,10 @@ giocano i primi che confermano fino a capienza (5v5: 10 meno gli
 esterni temporanei; 8v8: 8), gli altri restano in lista d'attesa.
 Solo chi ha effettivamente giocato può votare, essere votato, ricevere
 la push pagelle e accumulare presenze/gol/media voto. Ogni confermato
-può scegliere il proprio ruolo tattico per la singola partita da Home
-o Partite (`roleOverrides` sul documento partita), senza modificare i
-ruoli favoriti del profilo; lavagna e badge usano quel ruolo. Gli avatar
+convocato può spostarsi toccando uno slot libero della lavagna in
+Partite (`slotOverrides` sul documento partita, con `roleOverrides`
+aggiornato al ruolo derivato), senza modificare i ruoli favoriti del
+profilo; gli slot occupati non sono selezionabili. Gli avatar
 campione preinstallati sono unici: un campione appartiene a un solo
 membro e torna libero se il proprietario cambia avatar. Non ci sono giocatori, partite o voti
 di esempio nel runtime.

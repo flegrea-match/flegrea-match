@@ -94,6 +94,12 @@ export interface MatchRecord {
    * Assente nelle vecchie partite: fallback al primo ruolo favorito.
    */
   roleOverrides?: Record<string, Role>;
+  /**
+   * Slot grafico scelto dal singolo membro toccando uno slot libero
+   * del campo (uid -> slotId, es. `black-att`). Assente nelle vecchie
+   * partite: la lavagna assegna automaticamente gli slot rimasti.
+   */
+  slotOverrides?: Record<string, string>;
   guestCount: number;
   score: MatchScore;
   goalsByUser: Record<string, number>;

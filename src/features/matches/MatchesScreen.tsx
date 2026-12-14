@@ -1,14 +1,14 @@
-import { CalendarPlus, ClipboardList, LoaderCircle, Pencil, Plus, Swords } from 'lucide-react';
-import { useState } from 'react';
+import { CalendarPlus, ClipboardList, LoaderCircle, Plus, Swords } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { MatchRoleSelector } from '../../components/ui/MatchRoleSelector';
-import { PitchRoleSheet } from '../../components/ui/PitchRoleSheet';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
 import {
-  assignFormationPlayers,
-  canEditOwnPitchRole,
+  assignPitchSlots,
+  canMoveToPitchSlot,
   getEffectiveMatchRole,
+  getOwnPitchAssignment,
   sortPlayersByMatchRole,
+  type PitchSlotAssignment,
 } from '../../domain/matchRoles';
 import {
   getMemberCapacity,
@@ -18,20 +18,23 @@ import {
 } from '../../domain/selection';
 import type { Player } from '../../domain/types';
 
-type Slot =
-  | { kind: 'player'; player: Player; roleLabel: string; effectiveRole: string }
-  | { kind: 'guest'; label: string; roleLabel: string }
-  | { kind: 'empty'; roleLabel: string };
-
 interface PitchSlotProps {
-  slot: Slot;
+  assignment: PitchSlotAssignment;
   tone: 'white' | 'dark' | 'emerald';
-  editable?: boolean;
+  isOwn?: boolean;
+  movable?: boolean;
   saving?: boolean;
-  onEditRole?: () => void;
+  onMove?: () => void;
 }
 
-function PitchSlot({ slot, tone, editable = false, saving = false, onEditRole }: PitchSlotProps) {
+function PitchSlot({
+  assignment,
+  tone,
+  isOwn = false,
+  movable = false,
+  saving = false,
+  onMove,
+}: PitchSlotProps) {
   const toneClass =
     tone === 'white'
       ? 'bg-white text-slate-950'
@@ -39,68 +42,68 @@ function PitchSlot({ slot, tone, editable = false, saving = false, onEditRole }:
         ? 'bg-slate-950 border border-emerald-400 text-emerald-300'
         : 'bg-emerald-400 text-slate-950';
 
-  if (slot.kind === 'player') {
-    const content = (
-      <>
+  if (assignment.kind === 'player') {
+    return (
+      <div className="flex flex-col items-center min-w-0" aria-current={isOwn ? 'true' : undefined}>
         <span className="relative block">
-          {slot.player.avatarUrl ? (
+          {assignment.player.avatarUrl ? (
             <PlayerAvatar
-              name={slot.player.name}
-              color={slot.player.color}
-              avatarUrl={slot.player.avatarUrl}
-              className={`w-9 h-9 border-2 text-[10px] shadow-lg ${editable ? 'border-emerald-300 ring-2 ring-emerald-300/70 ring-offset-2 ring-offset-emerald-950/40' : 'border-white/70'}`}
+              name={assignment.player.name}
+              color={assignment.player.color}
+              avatarUrl={assignment.player.avatarUrl}
+              className={`w-9 h-9 border-2 text-[10px] shadow-lg ${isOwn ? 'border-emerald-300 ring-2 ring-emerald-300/80 ring-offset-2 ring-offset-emerald-950/40' : 'border-white/70'}`}
             />
           ) : (
-            <span className={`w-9 h-9 rounded-full font-extrabold text-[10px] flex items-center justify-center shadow-lg ${toneClass} ${editable ? 'ring-2 ring-emerald-300 ring-offset-2 ring-offset-emerald-950/40' : ''}`}>
-              {slot.player.name.slice(0, 2).toUpperCase()}
+            <span className={`w-9 h-9 rounded-full font-extrabold text-[10px] flex items-center justify-center shadow-lg ${toneClass} ${isOwn ? 'ring-2 ring-emerald-300 ring-offset-2 ring-offset-emerald-950/40' : ''}`}>
+              {assignment.player.name.slice(0, 2).toUpperCase()}
             </span>
           )}
-          {editable && (
+          {isOwn && saving && (
             <span className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full border border-white/80 bg-emerald-400 text-slate-950 shadow-md" aria-hidden="true">
-              {saving ? (
-                <LoaderCircle className="h-2.5 w-2.5 animate-spin" />
-              ) : (
-                <Pencil className="h-2.5 w-2.5" />
-              )}
+              <LoaderCircle className="h-2.5 w-2.5 animate-spin" />
             </span>
           )}
         </span>
-        <span className={`max-w-[92px] truncate text-[9px] font-semibold text-white px-1.5 rounded mt-0.5 ${editable ? 'bg-emerald-950/85 ring-1 ring-emerald-300/60' : 'bg-black/60'}`}>
-          {slot.player.name} • {slot.effectiveRole}
-          {editable ? ' ✎' : ''}
+        <span className={`max-w-[92px] truncate text-[9px] font-semibold text-white px-1.5 rounded mt-0.5 ${isOwn ? 'bg-emerald-950/85 ring-1 ring-emerald-300/60' : 'bg-black/60'}`}>
+          {assignment.player.name} • {assignment.slot.label}
         </span>
-      </>
+      </div>
     );
-
-    if (editable) {
-      return (
-        <button
-          type="button"
-          disabled={saving}
-          onClick={onEditRole}
-          aria-haspopup="dialog"
-          aria-label={`Modifica il tuo ruolo, attuale ${slot.effectiveRole}`}
-          title="Tocca per modificare il tuo ruolo"
-          className="flex min-w-0 flex-col items-center rounded-2xl px-1 py-0.5 transition active:scale-95 disabled:cursor-wait disabled:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-200"
-        >
-          {content}
-        </button>
-      );
-    }
-
-    return <div className="flex flex-col items-center min-w-0">{content}</div>;
   }
 
-  return (
-    <div className="flex flex-col items-center min-w-0">
-      <div className="w-9 h-9 rounded-full bg-white/15 border border-dashed border-white/60 text-white font-extrabold text-[9px] flex items-center justify-center shadow-lg">
-        {slot.kind === 'guest' ? 'EST' : '—'}
-      </div>
-      <span className="max-w-[86px] truncate text-[9px] font-semibold text-amber-100 bg-black/60 px-1.5 rounded mt-0.5">
-        {slot.kind === 'guest' ? slot.label : 'Slot libero'} • {slot.roleLabel}
+  const content = (
+    <>
+      <span
+        className={`w-9 h-9 rounded-full font-extrabold text-[9px] flex items-center justify-center shadow-lg ${
+          movable
+            ? 'bg-emerald-300/25 border-2 border-dashed border-emerald-200 text-emerald-100 animate-pulse'
+            : 'bg-white/15 border border-dashed border-white/60 text-white'
+        }`}
+      >
+        {assignment.kind === 'guest' ? 'EST' : saving ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : '+'}
       </span>
-    </div>
+      <span className={`max-w-[86px] truncate text-[9px] font-semibold px-1.5 rounded mt-0.5 ${movable ? 'bg-emerald-950/85 text-emerald-100 ring-1 ring-emerald-300/50' : 'bg-black/60 text-amber-100'}`}>
+        {assignment.kind === 'guest' ? `Esterno ${assignment.guestIndex}` : 'Slot libero'} • {assignment.slot.label}
+      </span>
+    </>
   );
+
+  if (movable) {
+    return (
+      <button
+        type="button"
+        disabled={saving}
+        onClick={onMove}
+        aria-label={`Spostati nello slot libero ${assignment.slot.label}`}
+        title="Tocca per spostarti in questo slot"
+        className="flex min-w-0 flex-col items-center rounded-2xl px-1 py-0.5 transition active:scale-95 disabled:cursor-wait disabled:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-200"
+      >
+        {content}
+      </button>
+    );
+  }
+
+  return <div className="flex flex-col items-center min-w-0">{content}</div>;
 }
 
 export function MatchesScreen() {
@@ -115,9 +118,10 @@ export function MatchesScreen() {
     openResultEntry,
     currentPlayer,
     handleMatchRoleChange,
+    handleMatchSlotChange,
     roleSavingMatchId,
+    slotSavingMatchId,
   } = useBrotherhood();
-  const [roleSheetOpen, setRoleSheetOpen] = useState(false);
 
   const playerById = new Map(friends.map((player) => [player.id, player]));
   const selectedIds = pitchMatch ? getSelectedPlayerIds(pitchMatch) : [];
@@ -131,7 +135,6 @@ export function MatchesScreen() {
   const waitlist = waitlistIds
     .map((id) => playerById.get(id))
     .filter((player): player is Player => Boolean(player));
-  const available = confirmed;
   const memberCapacity = pitchMatch
     ? getMemberCapacity(pitchMatch.mode, pitchMatch.guestCount)
     : 0;
@@ -139,55 +142,35 @@ export function MatchesScreen() {
     pitchMatch && authUser
       ? getSelectionStatus(pitchMatch, authUser.uid)
       : { kind: 'not-confirmed' as const };
-  const guestCount = pitchMatch?.mode === '5v5' ? pitchMatch.guestCount : 0;
-
-  const makeSlots = (players: Player[], roles: string[], guests: number): Slot[] => {
-    const assigned = pitchMatch
-      ? assignFormationPlayers(pitchMatch, players, roles)
-      : [];
-    const slots: Slot[] = assigned.map(({ player, slotRole, effectiveRole }) => ({
-      kind: 'player',
-      player,
-      roleLabel: slotRole,
-      effectiveRole,
-    }));
-    let guestIndex = 1;
-    while (slots.length < roles.length && guestIndex <= guests) {
-      slots.push({ kind: 'guest', label: `Esterno ${guestIndex}`, roleLabel: roles[slots.length] });
-      guestIndex += 1;
-    }
-    while (slots.length < roles.length) {
-      slots.push({ kind: 'empty', roleLabel: roles[slots.length] });
-    }
-    return slots;
+  const assignments = pitchMatch ? assignPitchSlots(pitchMatch, selectedPlayers) : [];
+  const slotsForTeam = (team: 'white' | 'black' | 'brotherhood') =>
+    assignments.filter((assignment) => assignment.slot.team === team);
+  const whiteSlots = slotsForTeam('white');
+  const blackSlots = slotsForTeam('black');
+  const eightSlots = slotsForTeam('brotherhood');
+  const ownAssignment = getOwnPitchAssignment(assignments, authUser?.uid);
+  const currentUserOnPitch = Boolean(ownAssignment);
+  const slotSaving = Boolean(pitchMatch && slotSavingMatchId === pitchMatch.id);
+  const renderPitchSlot = (
+    assignment: PitchSlotAssignment | undefined,
+    tone: 'white' | 'dark' | 'emerald',
+  ) => {
+    if (!assignment || !pitchMatch) return null;
+    const movable = canMoveToPitchSlot(pitchMatch, selectedIds, assignment, authUser?.uid);
+    return (
+      <PitchSlot
+        key={assignment.slot.id}
+        assignment={assignment}
+        tone={tone}
+        isOwn={assignment.kind === 'player' && assignment.player.id === authUser?.uid}
+        movable={movable}
+        saving={slotSaving}
+        onMove={() =>
+          void handleMatchSlotChange(pitchMatch.id, assignment.slot.id, assignment.slot.label)
+        }
+      />
+    );
   };
-
-  const teamAPlayers = available.filter((_, index) => index % 2 === 0);
-  const teamBPlayers = available.filter((_, index) => index % 2 === 1);
-  const guestsA = Math.ceil(guestCount / 2);
-  const guestsB = Math.floor(guestCount / 2);
-  const whiteSlots = makeSlots(teamAPlayers, ['POR', 'DC', 'ES', 'ED', 'ATT'], guestsA);
-  const blackSlots = makeSlots(teamBPlayers, ['POR', 'DC', 'ES', 'ED', 'ATT'], guestsB);
-  const eightSlots = makeSlots(available, ['POR', 'TS', 'DC', 'TD', 'CEN', 'CEN', 'ATT', 'ATT'], 0);
-  const currentUserOnPitch = Boolean(
-    pitchMatch &&
-      authUser &&
-      canEditOwnPitchRole(pitchMatch, selectedIds, authUser.uid, authUser.uid),
-  );
-  const renderPitchSlot = (slot: Slot, tone: 'white' | 'dark' | 'emerald') => (
-    <PitchSlot
-      slot={slot}
-      tone={tone}
-      editable={Boolean(
-        pitchMatch &&
-          slot.kind === 'player' &&
-          canEditOwnPitchRole(pitchMatch, selectedIds, slot.player.id, authUser?.uid),
-      )}
-      saving={Boolean(pitchMatch && roleSavingMatchId === pitchMatch.id)}
-      onEditRole={() => setRoleSheetOpen(true)}
-    />
-  );
-
   return (
     <div className="space-y-4">
       <button
@@ -205,14 +188,14 @@ export function MatchesScreen() {
         />
         <button
           type="button"
-          onClick={() => { setRoleSheetOpen(false); setPitchMode('5v5'); }}
+          onClick={() => setPitchMode('5v5')}
           className={`relative z-10 py-2 text-xs font-semibold rounded-full ${pitchMode === '5v5' ? 'text-white' : 'text-slate-400'}`}
         >
           5v5 Sfida Interna
         </button>
         <button
           type="button"
-          onClick={() => { setRoleSheetOpen(false); setPitchMode('8v8'); }}
+          onClick={() => setPitchMode('8v8')}
           className={`relative z-10 py-2 text-xs font-semibold rounded-full ${pitchMode === '8v8' ? 'text-white' : 'text-slate-400'}`}
         >
           8v8 Noi vs Esterni
@@ -283,7 +266,7 @@ export function MatchesScreen() {
           </div>
           {currentUserOnPitch && (
             <p className="px-1 text-center text-[10px] font-semibold text-emerald-200/90">
-              Tocca il tuo gettone sul campo per modificare il ruolo.
+              Tocca uno slot libero per spostarti.
             </p>
           )}
         </div>
@@ -340,7 +323,7 @@ export function MatchesScreen() {
           </div>
           {currentUserOnPitch && (
             <p className="px-1 text-center text-[10px] font-semibold text-emerald-200/90">
-              Tocca il tuo gettone sul campo per modificare il ruolo.
+              Tocca uno slot libero per spostarti.
             </p>
           )}
         </div>
@@ -402,6 +385,9 @@ export function MatchesScreen() {
             )}
           <p className="text-[10px] text-slate-500">
             Entrano in campo i primi che confermano; se un convocato si ritira, sale il primo in lista d’attesa.
+            {mySelectionStatus.kind === 'waitlist'
+              ? ' Finché sei in lista d’attesa non puoi occupare uno slot del campo.'
+              : ''}
           </p>
         </section>
       )}
@@ -442,15 +428,6 @@ export function MatchesScreen() {
         </section>
       )}
 
-      {roleSheetOpen && pitchMatch && currentPlayer && currentUserOnPitch && (
-        <PitchRoleSheet
-          match={pitchMatch}
-          player={currentPlayer}
-          saving={roleSavingMatchId === pitchMatch.id}
-          onClose={() => setRoleSheetOpen(false)}
-          onChange={handleMatchRoleChange}
-        />
-      )}
     </div>
   );
 }
