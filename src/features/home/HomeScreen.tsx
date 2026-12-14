@@ -41,7 +41,7 @@ function MatchCountdown({ match }: { match: MatchRecord }) {
     <span
       role="timer"
       aria-label={label}
-      className={`inline-flex items-center gap-1.5 text-[11px] font-medium tabular-nums ${
+      className={`flex w-full items-center justify-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-center text-sm font-semibold tabular-nums ${
         inProgress ? 'text-amber-200/90' : 'text-slate-400'
       }`}
     >
@@ -415,7 +415,7 @@ onClick={() => openMatchDetail(upcomingMatch.id)}
               </button>
             </div>
           </div>
-          <div className="mt-2 flex justify-end">
+          <div className="mt-3 w-full">
             <MatchCountdown key={`${upcomingMatch.id}-${upcomingMatch.isoDate}-${upcomingMatch.time}`} match={upcomingMatch} />
           </div>
         </section>
