@@ -41,13 +41,11 @@ function MatchCountdown({ match }: { match: MatchRecord }) {
     <span
       role="timer"
       aria-label={label}
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold tabular-nums ${
-        inProgress
-          ? 'border-amber-300/40 bg-amber-400/15 text-amber-200'
-          : 'border-emerald-300/30 bg-emerald-400/10 text-emerald-200'
+      className={`inline-flex items-center gap-1.5 text-[11px] font-medium tabular-nums ${
+        inProgress ? 'text-amber-200/90' : 'text-slate-400'
       }`}
     >
-      <span className={`h-1.5 w-1.5 rounded-full ${inProgress ? 'animate-pulse bg-amber-300' : 'bg-emerald-300'}`} />
+      <span className={`h-1.5 w-1.5 rounded-full ${inProgress ? 'animate-pulse bg-amber-300' : 'bg-emerald-300/70'}`} />
       {label}
     </span>
   );
@@ -256,27 +254,27 @@ export function HomeScreen() {
           </div>
 
           <h3 className="text-xl font-bold text-white tracking-tight">{upcomingMatch.dateLabel}</h3>
-          <div className="mt-2"><MatchCountdown key={`${upcomingMatch.id}-${upcomingMatch.isoDate}-${upcomingMatch.time}`} match={upcomingMatch} /></div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1.5 text-xs text-slate-300">
-            <span className="inline-flex items-center gap-1">
-              <Clock className="w-3.5 h-3.5 text-emerald-400" /> Ore {upcomingMatch.time}
+          <div className="flex items-center gap-2 mt-2 text-xs">
+            <span className="inline-flex shrink-0 items-center gap-1 font-bold text-white">
+              <Clock className="w-3.5 h-3.5 shrink-0 text-emerald-400" /> Ore {upcomingMatch.time}
             </span>
-            <span className="inline-flex items-center gap-1">
-              <MapPin className="w-3.5 h-3.5 text-cyan-400" /> {upcomingMatch.location}
+            <span className="inline-flex min-w-0 items-center gap-1 font-bold text-white">
+              <MapPin className="w-3.5 h-3.5 shrink-0 text-cyan-400" />
+              <span className="truncate">{upcomingMatch.location}</span>
             </span>
             {upcomingIsInnaro && gennaroUrl && (
               <a
                 href={gennaroUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300/40 bg-emerald-400/15 px-2.5 py-1 text-[11px] font-bold text-emerald-200 transition active:scale-95"
+                className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-emerald-300/40 bg-emerald-400/15 px-2 py-1 text-[10px] font-bold text-emerald-200 transition active:scale-95"
                 aria-label="Prenota il campo Innaro su WhatsApp con Gennaro"
               >
                 <MessageCircle className="h-3.5 w-3.5" /> Prenota su WhatsApp
               </a>
             )}
             {upcomingIsInnaro && !gennaroUrl && isAdmin && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/30 bg-amber-400/10 px-2.5 py-1 text-[10px] font-semibold text-amber-200">
+              <span className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-amber-300/30 bg-amber-400/10 px-2 py-1 text-[10px] font-semibold text-amber-200">
                 <MessageCircle className="h-3.5 w-3.5" /> WhatsApp Gennaro: numero da inserire
               </span>
             )}
@@ -416,6 +414,9 @@ onClick={() => openMatchDetail(upcomingMatch.id)}
                 Formazioni <ChevronRight className="w-4 h-4" />
               </button>
             </div>
+          </div>
+          <div className="mt-2 flex justify-end">
+            <MatchCountdown key={`${upcomingMatch.id}-${upcomingMatch.isoDate}-${upcomingMatch.time}`} match={upcomingMatch} />
           </div>
         </section>
       )}
