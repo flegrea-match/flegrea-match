@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { ArrowLeft, Check, ClipboardList } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
+import { getEffectiveMatchRole } from '../../domain/matchRoles';
 import { getMemberCapacity, getSelectedPlayerIds } from '../../domain/selection';
 
 export function ResultScreen() {
@@ -166,7 +167,7 @@ export function ResultScreen() {
                     />
                     <div className="flex-1 min-w-0">
                       <p className="text-xs font-bold text-white truncate">{player.name}</p>
-                      <p className="text-[10px] text-slate-400">{selectionLabel} • {player.favoriteRoles.join(' • ')}</p>
+                      <p className="text-[10px] text-slate-400">{selectionLabel} • {getEffectiveMatchRole(resultMatch, player)}</p>
                     </div>
                     <label className="flex items-center gap-1.5 text-[10px] text-slate-400">
                       Gol

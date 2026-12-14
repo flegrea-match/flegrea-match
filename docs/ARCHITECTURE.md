@@ -61,6 +61,8 @@ matches/{matchId}           groupId, mode (5v5|8v8), isoDate, dateLabel,
                             time, location, createdBy, createdByName,
                             status (scheduled|voting|completed),
                             attendance { in[], maybe[], out[] },
+                            selectedPlayerIds[], playedPlayerIds[],
+                            roleOverrides { uid: POR|DIF|EST|CEN|ATT },
                             guestCount (0..5),
                             score { teamA, teamB }, goalsByUser{},
                             finalMatchVotes{}, createdAt, updatedAt
@@ -91,6 +93,19 @@ preset sono file statici e le foto caricate vengono compresse lato client
   `guestCount`; 8v8: 8), gli altri sono lista d'attesa. RSVP e cambio
   esterni aggiornano `selectedPlayerIds` in transazione Firestore;
   chi esce libera il posto al primo in attesa, chi rientra va in fondo.
+- Ruolo per partita: `roleOverrides[uid]` è facoltativo e vale solo
+  per quel match. Home e Partite mostrano “Il mio ruolo in questa
+  partita” ai confermati; il salvataggio è transazionale e scrive solo
+  la chiave dell'utente. Senza override si usa il primo ruolo favorito.
+  `domain/matchRoles.ts` calcola ruolo effettivo, ordinamento e slot
+  lavagna; le rules impediscono modifiche alle chiavi altrui tramite
+  `diff().affectedKeys().hasOnly([request.auth.uid])`.
+- Altezza PWA iOS: `src/appHeight.ts` misura innerHeight,
+  visualViewport e clientHeight, aggiorna `--app-height` su
+  resize/orientation/visualViewport e, in standalone, colma scarti
+  safe-area plausibili con lo schermo logico. HTML/body/root/AppShell
+  usano la variabile e lo sfondo gradiente arriva al bordo inferiore;
+  dock e contenuti mantengono `env(safe-area-inset-bottom)`.
 - Flusso partita: `scheduled` → inserimento risultato/marcatori con
   conferma di `playedPlayerIds` (default convocati, correzioni last
   minute entro capienza) → `voting` → pagelle solo dei giocanti (o

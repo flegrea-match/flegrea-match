@@ -28,6 +28,7 @@ import {
   type AvatarPreset,
 } from '../../domain/avatars';
 import { AVATAR_GRADIENTS, ROLES } from '../../domain/constants';
+import { isRole, nextRoleOverrides } from '../../domain/matchRoles';
 import {
   getMemberCapacity,
   getPlayedPlayerIds,
@@ -78,6 +79,15 @@ function numberValue(value: unknown, fallback = 0): number {
 
 function stringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+}
+
+function roleRecord(value: unknown): Record<string, Role> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, Role] => isRole(entry[1]),
+    ),
+  );
 }
 
 function numberRecord(value: unknown): Record<string, number> {
@@ -174,6 +184,12 @@ function mapMatch(snapshot: QueryDocumentSnapshot<DocumentData>): MatchRecord {
     selectedPlayerIds: Array.isArray(data.selectedPlayerIds)
       ? stringArray(data.selectedPlayerIds)
       : undefined,
+    roleOverrides:
+      typeof data.roleOverrides === 'object' &&
+      data.roleOverrides !== null &&
+      !Array.isArray(data.roleOverrides)
+        ? roleRecord(data.roleOverrides)
+        : undefined,
     guestCount: Math.min(5, Math.max(0, numberValue(data.guestCount))),
     score: { teamA: numberValue(score.teamA), teamB: numberValue(score.teamB) },
     goalsByUser: numberRecord(data.goalsByUser),
@@ -452,6 +468,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           status: 'scheduled',
           attendance: { in: [match.createdBy], maybe: [], out: [] },
           selectedPlayerIds: [match.createdBy],
+          roleOverrides: {},
           guestCount: 0,
           score: { teamA: 0, teamB: 0 },
           goalsByUser: {},
@@ -494,6 +511,29 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           transaction.update(ref, {
             guestCount: safeGuestCount,
             selectedPlayerIds: selectedFromAttendance(mode, safeGuestCount, attendance),
+            updatedAt: serverTimestamp(),
+          });
+        });
+      },
+
+      async setMatchRole(matchId, playerId, role) {
+        const db = getFirebaseDb();
+        const ref = doc(db, 'matches', matchId);
+        await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists()) throw new Error('Partita non trovata.');
+          const data = snapshot.data();
+          if (data.status !== 'scheduled') {
+            throw new Error('Il ruolo si può cambiare solo prima della partita.');
+          }
+          const attendance = mapAttendance(data.attendance);
+          if (!attendance.in.includes(playerId)) {
+            throw new Error('Conferma prima la presenza per scegliere il ruolo.');
+          }
+          transaction.update(ref, {
+            // Solo la chiave del proprietario: gli override degli altri
+            // membri vengono preservati anche con cambi simultanei.
+            roleOverrides: nextRoleOverrides(roleRecord(data.roleOverrides), playerId, role),
             updatedAt: serverTimestamp(),
           });
         });

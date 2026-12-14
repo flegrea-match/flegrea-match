@@ -169,8 +169,8 @@ export function createPushRepository(): PushRepository {
       if (!registration) throw new Error('Service worker non disponibile.');
       await registration.showNotification('Flegrea Match', {
         body: 'Notifica di prova riuscita: sei pronto per nuove partite e pagelle.',
-        icon: '/icon.svg',
-        badge: '/icon.svg',
+        icon: '/icon-192.png',
+        badge: '/icon-192.png',
         tag: 'flegrea-match-test',
         data: { url: '/?view=profile' },
       });

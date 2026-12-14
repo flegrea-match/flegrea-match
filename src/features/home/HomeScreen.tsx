@@ -14,13 +14,16 @@ import {
   X,
 } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
+import { MatchRoleSelector } from '../../components/ui/MatchRoleSelector';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
+import { getEffectiveMatchRole } from '../../domain/matchRoles';
 
 export function HomeScreen() {
   const {
     setScreenMode,
     setActiveTab,
     profile,
+    currentPlayer,
     friends,
     upcomingMatch,
     votingMatch,
@@ -31,6 +34,8 @@ export function HomeScreen() {
     votingProgress,
     setPitchMode,
     handleRsvpChange,
+    handleMatchRoleChange,
+    roleSavingMatchId,
     handleGuestCountChange,
     handleCloseVoting,
     openResultEntry,
@@ -225,12 +230,21 @@ export function HomeScreen() {
           <div className="mt-3 grid grid-cols-1 gap-2 text-[11px]">
             <p className="text-slate-300">
               <strong className="text-emerald-300">Convocati ({selectedPlayers.length}/{memberCapacity}):</strong>{' '}
-              {selectedPlayers.length ? selectedPlayers.map((player) => player.name).join(', ') : 'nessuno ancora'}
+              {selectedPlayers.length
+                ? selectedPlayers
+                    .map((player) => `${player.name} (${getEffectiveMatchRole(upcomingMatch, player)})`)
+                    .join(', ')
+                : 'nessuno ancora'}
             </p>
             <p className="text-slate-400">
               <strong className="text-amber-300">Lista d’attesa:</strong>{' '}
               {waitlistPlayers.length
-                ? waitlistPlayers.map((player, index) => `${index + 1}. ${player.name}`).join(' · ')
+                ? waitlistPlayers
+                    .map(
+                      (player, index) =>
+                        `${index + 1}. ${player.name} (${getEffectiveMatchRole(upcomingMatch, player)})`,
+                    )
+                    .join(' · ')
                 : 'nessuno'}
             </p>
           </div>
@@ -261,6 +275,15 @@ export function HomeScreen() {
               </button>
             </div>
           </div>
+
+          {myRsvp === 'in' && currentPlayer && (
+            <MatchRoleSelector
+              match={upcomingMatch}
+              player={currentPlayer}
+              saving={roleSavingMatchId === upcomingMatch.id}
+              onChange={handleMatchRoleChange}
+            />
+          )}
 
           {upcomingMatch.mode === '5v5' && (
             <div className="mt-4 p-3 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-between">

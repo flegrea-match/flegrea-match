@@ -147,6 +147,7 @@ export function useBrotherhoodState() {
   const [newMatchTime, setNewMatchTime] = useState('21:00');
   const [newMatchLocation, setNewMatchLocation] = useState('');
   const [matchSaving, setMatchSaving] = useState(false);
+  const [roleSavingMatchId, setRoleSavingMatchId] = useState<string | null>(null);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [draftVoteOverrides, setDraftVoteOverrides] = useState<{
@@ -762,6 +763,23 @@ export function useBrotherhoodState() {
     }
   };
 
+  const handleMatchRoleChange = async (matchId: string, role: Role) => {
+    if (!authUser) return;
+    setRoleSavingMatchId(matchId);
+    try {
+      await repositories.matches.setMatchRole(matchId, authUser.uid, role);
+      triggerToast(`Ruolo in questa partita: ${role}`);
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Ruolo non salvato. Riprova.',
+      );
+    } finally {
+      setRoleSavingMatchId(null);
+    }
+  };
+
   const handleGuestCountChange = async (nextCount: number) => {
     if (!upcomingMatch) return;
     try {
@@ -940,6 +958,7 @@ export function useBrotherhoodState() {
     newMatchLocation,
     setNewMatchLocation,
     matchSaving,
+    roleSavingMatchId,
     pushStatus,
     pushLoading,
     myRsvp,
@@ -974,6 +993,7 @@ export function useBrotherhoodState() {
     openProfileEditor,
     cancelProfileEditor,
     handleRsvpChange,
+    handleMatchRoleChange,
     handleGuestCountChange,
     handleConfirmAllRatings,
     handleCloseVoting,

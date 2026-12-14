@@ -44,8 +44,8 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(title, {
       body: payload.body || 'Hai un aggiornamento Brotherhood.',
-      icon: payload.icon || '/icon.svg',
-      badge: payload.badge || '/icon.svg',
+      icon: payload.icon || '/icon-192.png',
+      badge: payload.badge || '/icon-192.png',
       tag: payload.tag || 'flegrea-match',
       data: { url },
     }),

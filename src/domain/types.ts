@@ -89,6 +89,11 @@ export interface MatchRecord {
    */
   playedPlayerIds?: string[];
   selectedPlayerIds?: string[];
+  /**
+   * Ruolo tattico scelto dal singolo membro per questa partita.
+   * Assente nelle vecchie partite: fallback al primo ruolo favorito.
+   */
+  roleOverrides?: Record<string, Role>;
   guestCount: number;
   score: MatchScore;
   goalsByUser: Record<string, number>;

@@ -312,8 +312,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
     const notification = buildPushNotification(type, match);
     const payload = JSON.stringify({
       ...notification,
-      icon: '/icon.svg',
-      badge: '/icon.svg',
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
     });
 
     webPush.setVapidDetails(

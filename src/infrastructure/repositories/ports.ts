@@ -5,6 +5,7 @@ import type {
   MatchResultInput,
   MatchVote,
   Player,
+  Role,
   RsvpStatus,
   UserProfile,
 } from '../../domain/types';
@@ -78,6 +79,8 @@ export interface MatchRepository {
   createMatch(groupId: string, match: CreateMatchInput): Promise<string>;
   setRsvp(matchId: string, playerId: string, status: RsvpStatus): Promise<void>;
   setGuestCount(matchId: string, guestCount: number): Promise<void>;
+  /** Cambia solo il ruolo tattico del proprietario in questa partita. */
+  setMatchRole(matchId: string, playerId: string, role: Role): Promise<void>;
   saveResult(matchId: string, result: MatchResultInput): Promise<void>;
   submitVotes(matchId: string, voterId: string, votes: Record<string, number>): Promise<void>;
   closeVoting(matchId: string): Promise<void>;

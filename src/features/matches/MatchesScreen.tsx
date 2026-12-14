@@ -1,28 +1,24 @@
 import { CalendarPlus, ClipboardList, Plus, Swords } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
+import { MatchRoleSelector } from '../../components/ui/MatchRoleSelector';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
+import {
+  assignFormationPlayers,
+  getEffectiveMatchRole,
+  sortPlayersByMatchRole,
+} from '../../domain/matchRoles';
 import {
   getMemberCapacity,
   getSelectedPlayerIds,
   getSelectionStatus,
   getWaitlistPlayerIds,
 } from '../../domain/selection';
-import type { Player, Role } from '../../domain/types';
+import type { Player } from '../../domain/types';
 
 type Slot =
-  | { kind: 'player'; player: Player; roleLabel: string }
+  | { kind: 'player'; player: Player; roleLabel: string; effectiveRole: string }
   | { kind: 'guest'; label: string; roleLabel: string }
   | { kind: 'empty'; roleLabel: string };
-
-const ROLE_ORDER: Record<Role, number> = { POR: 0, DIF: 1, EST: 2, CEN: 3, ATT: 4 };
-
-function sortByRole(players: Player[]): Player[] {
-  return [...players].sort(
-    (a, b) =>
-      ROLE_ORDER[a.favoriteRoles[0] ?? 'CEN'] - ROLE_ORDER[b.favoriteRoles[0] ?? 'CEN'] ||
-      a.name.localeCompare(b.name, 'it'),
-  );
-}
 
 function PitchSlot({ slot, tone }: { slot: Slot; tone: 'white' | 'dark' | 'emerald' }) {
   const toneClass =
@@ -48,7 +44,7 @@ function PitchSlot({ slot, tone }: { slot: Slot; tone: 'white' | 'dark' | 'emera
           </div>
         )}
         <span className="max-w-[86px] truncate text-[9px] font-semibold text-white bg-black/60 px-1.5 rounded mt-0.5">
-          {slot.player.name} • {slot.roleLabel}
+          {slot.player.name} • {slot.effectiveRole}
         </span>
       </div>
     );
@@ -76,16 +72,20 @@ export function MatchesScreen() {
     pitchMode,
     setPitchMode,
     openResultEntry,
+    currentPlayer,
+    handleMatchRoleChange,
+    roleSavingMatchId,
   } = useBrotherhood();
 
   const playerById = new Map(friends.map((player) => [player.id, player]));
   const selectedIds = pitchMatch ? getSelectedPlayerIds(pitchMatch) : [];
   const waitlistIds = pitchMatch ? getWaitlistPlayerIds(pitchMatch) : [];
-  const confirmed = sortByRole(
-    selectedIds
-      .map((id) => playerById.get(id))
-      .filter((player): player is Player => Boolean(player)),
-  );
+  const selectedPlayers = selectedIds
+    .map((id) => playerById.get(id))
+    .filter((player): player is Player => Boolean(player));
+  const confirmed = pitchMatch
+    ? sortPlayersByMatchRole(pitchMatch, selectedPlayers)
+    : selectedPlayers;
   const waitlist = waitlistIds
     .map((id) => playerById.get(id))
     .filter((player): player is Player => Boolean(player));
@@ -100,10 +100,14 @@ export function MatchesScreen() {
   const guestCount = pitchMatch?.mode === '5v5' ? pitchMatch.guestCount : 0;
 
   const makeSlots = (players: Player[], roles: string[], guests: number): Slot[] => {
-    const slots: Slot[] = players.slice(0, roles.length).map((player, index) => ({
+    const assigned = pitchMatch
+      ? assignFormationPlayers(pitchMatch, players, roles)
+      : [];
+    const slots: Slot[] = assigned.map(({ player, slotRole, effectiveRole }) => ({
       kind: 'player',
       player,
-      roleLabel: roles[index],
+      roleLabel: slotRole,
+      effectiveRole,
     }));
     let guestIndex = 1;
     while (slots.length < roles.length && guestIndex <= guests) {
@@ -286,17 +290,45 @@ export function MatchesScreen() {
                   : 'Non confermato'}
             </span>
           </div>
-          <p className="text-[11px] text-slate-300">
-            {confirmed.length
-              ? confirmed.map((player) => player.name).join(', ')
-              : 'Nessun convocato ancora.'}
-          </p>
+          {confirmed.length ? (
+            <div className="flex flex-wrap gap-1.5">
+              {confirmed.map((player) => (
+                <span
+                  key={player.id}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-1 text-[11px] font-semibold text-slate-200"
+                >
+                  {player.name}
+                  <span className="rounded-full bg-emerald-400/15 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-300">
+                    {getEffectiveMatchRole(pitchMatch, player)}
+                  </span>
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className="text-[11px] text-slate-300">Nessun convocato ancora.</p>
+          )}
           <p className="text-[11px] text-slate-400">
             <strong className="text-amber-300">Lista d’attesa:</strong>{' '}
             {waitlist.length
-              ? waitlist.map((player, index) => `${index + 1}. ${player.name}`).join(' · ')
+              ? waitlist
+                  .map(
+                    (player, index) =>
+                      `${index + 1}. ${player.name} (${getEffectiveMatchRole(pitchMatch, player)})`,
+                  )
+                  .join(' · ')
               : 'nessuno'}
           </p>
+          {pitchMatch.status === 'scheduled' &&
+            authUser &&
+            pitchMatch.attendance.in.includes(authUser.uid) &&
+            currentPlayer && (
+              <MatchRoleSelector
+                match={pitchMatch}
+                player={currentPlayer}
+                saving={roleSavingMatchId === pitchMatch.id}
+                onChange={handleMatchRoleChange}
+              />
+            )}
           <p className="text-[10px] text-slate-500">
             Entrano in campo i primi che confermano; se un convocato si ritira, sale il primo in lista d’attesa.
           </p>

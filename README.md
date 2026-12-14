@@ -35,7 +35,10 @@ derivate dalle partite completate. Il gruppo è di circa 12 membri:
 giocano i primi che confermano fino a capienza (5v5: 10 meno gli
 esterni temporanei; 8v8: 8), gli altri restano in lista d'attesa.
 Solo chi ha effettivamente giocato può votare, essere votato, ricevere
-la push pagelle e accumulare presenze/gol/media voto. Gli avatar
+la push pagelle e accumulare presenze/gol/media voto. Ogni confermato
+può scegliere il proprio ruolo tattico per la singola partita da Home
+o Partite (`roleOverrides` sul documento partita), senza modificare i
+ruoli favoriti del profilo; lavagna e badge usano quel ruolo. Gli avatar
 campione preinstallati sono unici: un campione appartiene a un solo
 membro e torna libero se il proprietario cambia avatar. Non ci sono giocatori, partite o voti
 di esempio nel runtime.
@@ -84,6 +87,8 @@ storage.rules      Storage non usato: accesso negato
 - [x] Deploy su Vercel
 - [x] Notifiche Web Push: solo nuova partita e pagelle aperte
 - [x] Convocati ai primi che confermano, con lista d’attesa
+- [x] Ruolo tattico personale per singola partita
+- [x] Altezza PWA iOS da viewport reale (`--app-height`) senza banda nera
 - [x] Avatar campione unici con claim Firestore transazionali
 - [ ] Pubblicazione delle regole Firestore aggiornate in Firebase Console
 - [ ] Creazione degli account dei membri in Firebase Authentication

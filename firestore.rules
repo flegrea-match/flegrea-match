@@ -50,6 +50,25 @@ service cloud.firestore {
       return data.mode == '8v8' ? 8 : 10 - data.guestCount;
     }
 
+    function validRoleOverrides(data) {
+      return !('roleOverrides' in data)
+        || (data.roleOverrides is map && data.roleOverrides.size() <= 50);
+    }
+
+    // Ogni membro può cambiare solo la propria chiave roleOverrides.
+    // Le altre chiavi devono restare identiche; il proprio valore, se
+    // presente, deve essere uno dei cinque ruoli tattici.
+    function roleOverridesUpdateIsOwnOnly() {
+      let oldOverrides = resource.data.get('roleOverrides', {});
+      let newOverrides = request.resource.data.get('roleOverrides', {});
+      return oldOverrides is map
+        && newOverrides is map
+        && newOverrides.diff(oldOverrides).affectedKeys()
+          .hasOnly([request.auth.uid])
+        && (!(request.auth.uid in newOverrides)
+          || newOverrides[request.auth.uid] in ['POR', 'DIF', 'EST', 'CEN', 'ATT']);
+    }
+
     function validScore(score) {
       return score is map
         && score.keys().hasOnly(['teamA', 'teamB'])
@@ -61,7 +80,7 @@ service cloud.firestore {
       return data.keys().hasOnly([
           'groupId', 'mode', 'isoDate', 'dateLabel', 'time', 'location',
           'createdBy', 'createdByName', 'status', 'attendance',
-          'playedPlayerIds', 'selectedPlayerIds',
+          'playedPlayerIds', 'selectedPlayerIds', 'roleOverrides',
           'guestCount', 'score', 'goalsByUser', 'finalMatchVotes',
           'createdAt', 'updatedAt'
         ])
@@ -86,6 +105,7 @@ service cloud.firestore {
           || (data.selectedPlayerIds is list
             && data.selectedPlayerIds.size() <= 16
             && data.selectedPlayerIds.size() <= memberCapacity(data)))
+        && validRoleOverrides(data)
         && data.guestCount is int
         && data.guestCount >= 0 && data.guestCount <= 5
         && validScore(data.score)
@@ -187,6 +207,8 @@ service cloud.firestore {
         && request.resource.data.status == 'scheduled'
         && request.resource.data.attendance.in == [request.auth.uid]
         && request.resource.data.selectedPlayerIds == [request.auth.uid]
+        && (!('roleOverrides' in request.resource.data)
+          || request.resource.data.roleOverrides.size() == 0)
         && request.resource.data.attendance.maybe.size() == 0
         && request.resource.data.attendance.out.size() == 0
         && request.resource.data.guestCount == 0
@@ -200,6 +222,7 @@ service cloud.firestore {
         && validMatch(request.resource.data)
         && request.resource.data.groupId == resource.data.groupId
         && request.resource.data.createdBy == resource.data.createdBy
+        && roleOverridesUpdateIsOwnOnly()
         && (!('createdAt' in resource.data)
           || request.resource.data.createdAt == resource.data.createdAt)
         && request.resource.data.updatedAt == request.time;
