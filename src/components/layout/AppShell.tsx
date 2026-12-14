@@ -10,8 +10,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { toastMessage } = useBrotherhood();
 
   return (
-    <div className="h-full w-full bg-[#070C16] text-white flex items-center justify-center sm:bg-[#04070D] sm:p-4 font-sans selection:bg-emerald-400/30">
-      <div className="relative h-full w-full max-w-none bg-[#070C16] overflow-hidden flex flex-col sm:h-[852px] sm:max-w-[430px] sm:rounded-[52px] sm:border-[3px] sm:border-white/20 sm:shadow-[0_30px_100px_rgba(0,0,0,0.9)]">
+    <div className="h-[100dvh] w-full bg-[#070C16] text-white flex items-center justify-center sm:bg-[#04070D] sm:p-4 font-sans selection:bg-emerald-400/30">
+      <div className="relative h-[100dvh] w-full max-w-none bg-[#070C16] overflow-hidden flex flex-col sm:h-[852px] sm:max-w-[430px] sm:rounded-[52px] sm:border-[3px] sm:border-white/20 sm:shadow-[0_30px_100px_rgba(0,0,0,0.9)]">
         {/* Sfondo ambientale dinamico */}
         <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
           <div className="animate-orb absolute -top-24 -left-20 w-80 h-80 rounded-full bg-emerald-500/25 blur-[85px]" />
