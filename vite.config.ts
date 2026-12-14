@@ -10,7 +10,10 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      workbox: {
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
+      injectManifest: {
         // Include anche gli avatar preinstallati in public/avatars.
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webp}'],
       },

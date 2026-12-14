@@ -82,6 +82,13 @@ export interface MatchRecord {
   createdByName: string;
   status: MatchStatus;
   attendance: MatchAttendance;
+  /**
+   * Lista esplicita di chi ha giocato, quando il sistema convocati sarà
+   * definito (gruppo ~12, 5v5 con 10 in campo). Finché è assente, le
+   * pagelle usano attendance.in come fallback storico.
+   */
+  playedPlayerIds?: string[];
+  selectedPlayerIds?: string[];
   guestCount: number;
   score: MatchScore;
   goalsByUser: Record<string, number>;

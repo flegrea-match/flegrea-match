@@ -1,7 +1,4 @@
-import {
-  LogOut,
-  Camera,
-} from 'lucide-react';
+import { Bell, BellOff, BellRing, Camera, LogOut, Send } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { AvatarPicker } from '../../components/ui/AvatarPicker';
 import { AVATAR_GRADIENTS } from '../../domain/constants';
@@ -18,6 +15,11 @@ export function ProfileScreen() {
     handleSelectAvatarGradient,
     openProfileEditor,
     handleSignOut,
+    pushStatus,
+    pushLoading,
+    handleEnablePush,
+    handleDisablePush,
+    handleTestPush,
     myStats,
   } = useBrotherhood();
 
@@ -103,6 +105,69 @@ export function ProfileScreen() {
                 >
                   Modifica Nome, Numero o Ruoli
                 </button>
+
+                <div className="mt-4 rounded-3xl bg-black/25 border border-white/10 p-4 text-left">
+                  <div className="flex items-start gap-3">
+                    <span className="liquid-glass-subtle w-10 h-10 rounded-2xl flex items-center justify-center shrink-0">
+                      {pushStatus === 'subscribed' ? (
+                        <BellRing className="w-5 h-5 text-emerald-300" />
+                      ) : pushStatus === 'denied' || pushStatus === 'unsupported' ? (
+                        <BellOff className="w-5 h-5 text-slate-300" />
+                      ) : (
+                        <Bell className="w-5 h-5 text-emerald-300" />
+                      )}
+                    </span>
+                    <div className="min-w-0">
+                      <h4 className="text-sm font-bold text-white">Notifiche</h4>
+                      <p className="text-[11px] leading-relaxed text-slate-300/85 mt-0.5">
+                        {pushStatus === 'subscribed' &&
+                          'Attive su questo dispositivo per nuova partita e pagelle aperte.'}
+                        {(pushStatus === 'default' || pushStatus === 'granted-unsubscribed') &&
+                          'Ricevi un avviso solo quando viene creata una partita e quando aprono le pagelle.'}
+                        {pushStatus === 'needs-install' &&
+                          'Su iPhone aggiungi Flegrea Match alla schermata Home, aprila dall’icona e poi attiva le notifiche qui.'}
+                        {pushStatus === 'denied' &&
+                          'Bloccate sul dispositivo. Riattivale da Impostazioni iPhone > Notifiche > Flegrea Match.'}
+                        {pushStatus === 'unsupported' &&
+                          'Non supportate da questo browser o dispositivo. Su iPhone usa la PWA aggiunta alla schermata Home.'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {pushStatus === 'subscribed' ? (
+                    <div className="grid grid-cols-2 gap-2 mt-3">
+                      <button
+                        type="button"
+                        disabled={pushLoading}
+                        onClick={() => void handleTestPush()}
+                        className="py-2.5 rounded-2xl bg-white/10 border border-white/15 text-white text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        Prova
+                      </button>
+                      <button
+                        type="button"
+                        disabled={pushLoading}
+                        onClick={() => void handleDisablePush()}
+                        className="py-2.5 rounded-2xl bg-rose-500/15 border border-rose-400/30 text-rose-100 text-xs font-semibold disabled:opacity-50"
+                      >
+                        Disattiva
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={
+                        pushLoading || pushStatus === 'unsupported' || pushStatus === 'needs-install'
+                      }
+                      onClick={() => void handleEnablePush()}
+                      className="liquid-btn-emerald mt-3 w-full py-3 rounded-2xl text-white text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-45"
+                    >
+                      <Bell className="w-4 h-4" />
+                      {pushLoading ? 'Attivazione…' : 'Attiva notifiche'}
+                    </button>
+                  )}
+                </div>
 
                 <button
                   onClick={() => void handleSignOut()}

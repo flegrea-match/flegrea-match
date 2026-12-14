@@ -8,6 +8,7 @@ import type {
   RsvpStatus,
   UserProfile,
 } from '../../domain/types';
+import type { PushNotificationType, PushStatus } from '../../domain/push';
 
 /**
  * Porte verso l'esterno. Stato e feature dipendono solo da queste
@@ -59,9 +60,25 @@ export interface MatchRepository {
   closeVoting(matchId: string): Promise<void>;
 }
 
+export interface PushNotifyResult {
+  sent: number;
+  failed: number;
+  expired: number;
+  alreadySent: boolean;
+}
+
+export interface PushRepository {
+  getStatus(uid?: string): Promise<PushStatus>;
+  enable(uid: string): Promise<PushStatus>;
+  disable(uid: string): Promise<PushStatus>;
+  sendTest(): Promise<void>;
+  notify(type: PushNotificationType, matchId: string): Promise<PushNotifyResult>;
+}
+
 export interface Repositories {
   auth: AuthRepository;
   profiles: ProfileRepository;
   players: PlayerRepository;
   matches: MatchRepository;
+  push: PushRepository;
 }

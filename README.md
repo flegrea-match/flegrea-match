@@ -37,6 +37,8 @@ di esempio nel runtime.
 Per lo sviluppo locale copia `.env.example` in `.env.local` e compila le
 variabili `VITE_FIREBASE_*` con quelle della Web app Firebase. Su Vercel
 le stesse variabili vanno impostate nelle Environment Variables.
+Per le notifiche Web Push servono anche le variabili VAPID/cifratura
+elencate in `.env.example`: le chiavi private restano solo server-side.
 Gli account dei membri vanno creati dall'admin in Firebase Authentication:
 nell'app non esiste registrazione pubblica.
 
@@ -48,7 +50,10 @@ nell'infrastructure. Dettagli e regole in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ```text
+api/
+  send-push.ts     endpoint Vercel per invio Web Push verificato
 src/
+  sw.ts            service worker PWA: precache, push, deep link
   app/             composizione: App, stato condiviso, container
   components/      UI condivisa: layout (shell, top bar, dock), emblem
   domain/          tipi e logica pura (statistiche), con test
@@ -71,5 +76,16 @@ storage.rules      Storage non usato: accesso negato
 - [x] Collegamento reale a Firebase Auth / Firestore
 - [x] Schermata inserimento risultato e tabellino gol
 - [x] Deploy su Vercel
+- [x] Notifiche Web Push: solo nuova partita e pagelle aperte
 - [ ] Pubblicazione delle regole Firestore aggiornate in Firebase Console
 - [ ] Creazione degli account dei membri in Firebase Authentication
+
+## Notifiche push
+
+Le notifiche sono Web Push standard con VAPID, senza Firebase Blaze:
+vengono inviate dall'endpoint Vercel `api/send-push.ts` solo per
+**nuova partita creata** e **pagelle aperte**. Ogni membro le attiva dal
+Profilo sul proprio dispositivo; su iPhone la PWA deve essere aggiunta
+alla schermata Home e aperta dalla sua icona. Le subscription sono
+salvate su Firestore cifrate RSA-OAEP, così in database resta solo
+ciphertext.

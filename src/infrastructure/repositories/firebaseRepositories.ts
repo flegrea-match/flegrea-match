@@ -138,6 +138,8 @@ function mapMatch(snapshot: QueryDocumentSnapshot<DocumentData>): MatchRecord {
     createdByName: stringValue(data.createdByName),
     status,
     attendance: mapAttendance(data.attendance),
+    playedPlayerIds: stringArray(data.playedPlayerIds),
+    selectedPlayerIds: stringArray(data.selectedPlayerIds),
     guestCount: Math.min(5, Math.max(0, numberValue(data.guestCount))),
     score: { teamA: numberValue(score.teamA), teamB: numberValue(score.teamB) },
     goalsByUser: numberRecord(data.goalsByUser),
@@ -151,7 +153,7 @@ function sortMatches(matches: MatchRecord[]): MatchRecord[] {
   );
 }
 
-export function createFirebaseRepositories(): Repositories {
+export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
   return {
     auth: {
       observeAuth(onChange, onError) {

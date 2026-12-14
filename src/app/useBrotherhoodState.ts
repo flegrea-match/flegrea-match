@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { AVATAR_PRESETS, type AvatarPreset } from '../data/avatarPresets';
 import { AVATAR_GRADIENTS } from '../domain/constants';
+import type { PushNotificationType, PushStatus } from '../domain/push';
 import { computePlayerStats, rankPlayers, withPlayerHistories } from '../domain/stats';
 import type {
   AppTab,
@@ -112,6 +113,13 @@ export function useBrotherhoodState() {
 
   const [rawPlayers, setRawPlayers] = useState<Player[]>([]);
   const [matches, setMatches] = useState<MatchRecord[]>([]);
+  const [matchesLoaded, setMatchesLoaded] = useState(false);
+  const [pushStatus, setPushStatus] = useState<PushStatus>('unsupported');
+  const [pushLoading, setPushLoading] = useState(false);
+  const initialDeepLink = useRef<string | null>(
+    typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('view'),
+  );
+  const deepLinkHandled = useRef(false);
   const [votingVotesSnapshot, setVotingVotesSnapshot] = useState<{
     matchId: string;
     votes: MatchVote[];
@@ -154,6 +162,8 @@ export function useBrotherhoodState() {
             setProfileSnapshot(null);
             setRawPlayers([]);
             setMatches([]);
+            setMatchesLoaded(false);
+            setPushStatus('unsupported');
             setVotingVotesSnapshot(null);
             setDraftVoteOverrides(null);
             setIsEditingProfile(false);
@@ -192,7 +202,10 @@ export function useBrotherhoodState() {
     );
     const unsubscribeMatches = repositories.matches.observeGroupMatches(
       ACTIVE_GROUP_ID,
-      setMatches,
+      (nextMatches) => {
+        setMatches(nextMatches);
+        setMatchesLoaded(true);
+      },
       (error) => setDataError(error.message),
     );
     return () => {
@@ -200,6 +213,20 @@ export function useBrotherhoodState() {
       unsubscribeMatches();
     };
   }, [authUser, profile?.isProfileCompleted]);
+
+  const refreshPushStatus = useCallback(async () => {
+    try {
+      setPushStatus(await repositories.push.getStatus(authUser?.uid));
+    } catch {
+      setPushStatus('unsupported');
+    }
+  }, [authUser]);
+
+  useEffect(() => {
+    if (authUser && profile?.isProfileCompleted) {
+      repositories.push.getStatus(authUser.uid).then(setPushStatus).catch(() => setPushStatus('unsupported'));
+    }
+  }, [authUser, profile?.isProfileCompleted, refreshPushStatus]);
 
   const hydrateProfileForm = useCallback((nextProfile: UserProfile | null, accountEmail: string) => {
     setPlayerName(nextProfile?.name ?? '');
@@ -248,6 +275,38 @@ export function useBrotherhoodState() {
     () => matches.find((match) => match.status === 'voting') ?? null,
     [matches],
   );
+  useEffect(() => {
+    if (
+      deepLinkHandled.current ||
+      !authUser ||
+      !profile?.isProfileCompleted ||
+      !matchesLoaded ||
+      !initialDeepLink.current
+    ) {
+      return;
+    }
+    deepLinkHandled.current = true;
+    const view = initialDeepLink.current;
+    queueMicrotask(() => {
+    if (view === 'matches') {
+      setScreenMode('app');
+      setActiveTab('matches');
+    } else if (view === 'voting') {
+      if (votingMatch) {
+        setScreenMode('voting');
+      } else {
+        setScreenMode('app');
+        setActiveTab('matches');
+        triggerToast('Nessuna pagella aperta al momento.');
+      }
+    } else if (view === 'profile') {
+      setScreenMode('app');
+      setActiveTab('profile');
+    }
+      window.history.replaceState(null, '', window.location.pathname);
+    });
+  }, [authUser, matchesLoaded, profile?.isProfileCompleted, triggerToast, votingMatch]);
+
   const resultCandidate = useMemo(
     () => scheduledMatches.find((match) => matchDateTime(match) <= now) ?? upcomingMatch ?? null,
     [now, scheduledMatches, upcomingMatch],
@@ -493,6 +552,61 @@ export function useBrotherhoodState() {
     }
   };
 
+  const handleEnablePush = async () => {
+    if (!authUser) return;
+    setPushLoading(true);
+    try {
+      const status = await repositories.push.enable(authUser.uid);
+      setPushStatus(status);
+      if (status === 'subscribed') triggerToast('Notifiche attivate su questo dispositivo!');
+      else if (status === 'denied') triggerToast('Notifiche bloccate: riattivale dalle Impostazioni.');
+      else if (status === 'needs-install') triggerToast('Aggiungi prima Flegrea Match alla schermata Home.');
+      else triggerToast('Notifiche non disponibili su questo dispositivo.');
+    } catch {
+      triggerToast('Attivazione notifiche non riuscita. Riprova.');
+      void refreshPushStatus();
+    } finally {
+      setPushLoading(false);
+    }
+  };
+
+  const handleDisablePush = async () => {
+    if (!authUser) return;
+    setPushLoading(true);
+    try {
+      setPushStatus(await repositories.push.disable(authUser.uid));
+      triggerToast('Notifiche disattivate su questo dispositivo.');
+    } catch {
+      triggerToast('Disattivazione non riuscita. Riprova.');
+    } finally {
+      setPushLoading(false);
+    }
+  };
+
+  const handleTestPush = async () => {
+    setPushLoading(true);
+    try {
+      await repositories.push.sendTest();
+      triggerToast('Notifica di prova inviata.');
+    } catch {
+      triggerToast('Prova non riuscita: attiva prima le notifiche.');
+    } finally {
+      setPushLoading(false);
+    }
+  };
+
+  const notifyPushBestEffort = async (
+    type: PushNotificationType,
+    matchId: string,
+  ): Promise<boolean> => {
+    try {
+      await repositories.push.notify(type, matchId);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   const handleRsvpChange = async (status: RsvpStatus) => {
     if (!upcomingMatch || !authUser) return;
     try {
@@ -565,7 +679,7 @@ export function useBrotherhoodState() {
     }
     setMatchSaving(true);
     try {
-      await repositories.matches.createMatch(ACTIVE_GROUP_ID, {
+      const matchId = await repositories.matches.createMatch(ACTIVE_GROUP_ID, {
         mode: newMatchMode,
         isoDate: newMatchDate,
         dateLabel: formatDateLabel(newMatchDate),
@@ -574,11 +688,16 @@ export function useBrotherhoodState() {
         createdBy: authUser.uid,
         createdByName: profile.name,
       });
+      const notified = await notifyPushBestEffort('newMatch', matchId);
       setPitchMode(newMatchMode);
       setNewMatchLocation('');
       setScreenMode('app');
       setActiveTab('home');
-      triggerToast(`Partita ${newMatchMode} creata!`);
+      triggerToast(
+        notified
+          ? `Partita ${newMatchMode} creata!`
+          : `Partita ${newMatchMode} creata, ma notifiche non inviate.`,
+      );
     } catch {
       triggerToast('Partita non creata. Controlla la connessione e riprova.');
     } finally {
@@ -596,10 +715,15 @@ export function useBrotherhoodState() {
     setMatchSaving(true);
     try {
       await repositories.matches.saveResult(resultMatch.id, result);
+      const notified = await notifyPushBestEffort('votingOpen', resultMatch.id);
       setSelectedResultMatchId(null);
       setScreenMode('app');
       setActiveTab('home');
-      triggerToast('Risultato salvato: pagelle aperte!');
+      triggerToast(
+        notified
+          ? 'Risultato salvato: pagelle aperte!'
+          : 'Risultato salvato, ma notifiche pagelle non inviate.',
+      );
     } catch {
       triggerToast('Risultato non salvato. Controlla la connessione e riprova.');
     } finally {
@@ -668,6 +792,8 @@ export function useBrotherhoodState() {
     newMatchLocation,
     setNewMatchLocation,
     matchSaving,
+    pushStatus,
+    pushLoading,
     myRsvp,
     guestCount,
     toastMessage,
@@ -702,6 +828,9 @@ export function useBrotherhoodState() {
     handleConfirmAllRatings,
     handleCloseVoting,
     handleCopyInvite,
+    handleEnablePush,
+    handleDisablePush,
+    handleTestPush,
     handleCreateMatchSubmit,
     openResultEntry,
     handleSaveResult,

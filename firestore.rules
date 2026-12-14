@@ -57,6 +57,7 @@ service cloud.firestore {
       return data.keys().hasOnly([
           'groupId', 'mode', 'isoDate', 'dateLabel', 'time', 'location',
           'createdBy', 'createdByName', 'status', 'attendance',
+          'playedPlayerIds', 'selectedPlayerIds',
           'guestCount', 'score', 'goalsByUser', 'finalMatchVotes',
           'createdAt', 'updatedAt'
         ])
@@ -73,6 +74,10 @@ service cloud.firestore {
         && data.createdByName is string && data.createdByName.size() <= 60
         && data.status in ['scheduled', 'voting', 'completed']
         && validAttendance(data.attendance)
+        && (!('playedPlayerIds' in data)
+          || (data.playedPlayerIds is list && data.playedPlayerIds.size() <= 16))
+        && (!('selectedPlayerIds' in data)
+          || (data.selectedPlayerIds is list && data.selectedPlayerIds.size() <= 16))
         && data.guestCount is int
         && data.guestCount >= 0 && data.guestCount <= 5
         && validScore(data.score)
@@ -174,5 +179,51 @@ service cloud.firestore {
         allow delete: if false;
       }
     }
+    // Subscription Web Push: i membri autenticati possono leggerle per
+    // permettere all'endpoint Vercel (che usa il token del chiamante) di
+    // inviare le notifiche, ma vedono solo ciphertext RSA-OAEP. Solo il
+    // proprietario può creare, aggiornare o cancellare il proprio device.
+    function validPushSubscription(data) {
+      return data.keys().hasOnly([
+          'uid', 'ciphertext', 'userAgent', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == request.auth.uid
+        && data.ciphertext is string
+        && data.ciphertext.size() >= 100 && data.ciphertext.size() <= 4096
+        && data.userAgent is string && data.userAgent.size() <= 180
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /pushSubscriptions/{subscriptionId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && validPushSubscription(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if signedIn()
+        && resource.data.uid == request.auth.uid
+        && validPushSubscription(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // Dedupe invii: un solo evento per partita/tipo. L'endpoint crea il
+    // documento prima di inviare; se esiste già non rimanda le notifiche.
+    match /notificationEvents/{eventId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'type', 'matchId', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.type in ['newMatch', 'votingOpen']
+        && request.resource.data.matchId is string
+        && request.resource.data.matchId.size() >= 1
+        && request.resource.data.matchId.size() <= 128
+        && eventId == request.resource.data.matchId + '_' + request.resource.data.type
+        && request.resource.data.createdAt is timestamp;
+      allow update, delete: if false;
+    }
+
   }
 }

@@ -65,6 +65,12 @@ matches/{matchId}           groupId, mode (5v5|8v8), isoDate, dateLabel,
 matches/{matchId}/votes/{voterUid}_{targetUid}
                             voterUid, targetUid, vote (4.0..10.0),
                             createdAt, updatedAt
+pushSubscriptions/{sha256(endpoint)}
+                            uid, ciphertext RSA-OAEP della subscription,
+                            userAgent, createdAt, updatedAt
+notificationEvents/{matchId}_{type}
+                            uid, type (newMatch|votingOpen), matchId,
+                            createdAt; dedupe degli invii push
 ```
 
 Le regole di sicurezza sono in `firestore.rules` nella root e vanno
@@ -85,3 +91,23 @@ preset sono file statici e le foto caricate vengono compresse lato client
   né salvati nelle statistiche: solo i membri fissi sono `Player`.
 - Le icone PWA sono per ora un unico SVG (`public/icon.svg`); prima del
   lancio conviene aggiungere le PNG 192/512 per la massima compatibilità.
+
+## Notifiche Web Push
+
+Il service worker custom `src/sw.ts` (strategia `injectManifest`)
+mantiene la precache Workbox e gestisce `push`/`notificationclick` con
+deep link `/?view=matches` e `/?view=voting`. Il client
+(`src/infrastructure/push`) chiede il permesso solo da tap nel Profilo,
+crea la subscription VAPID e la salva cifrata con la chiave pubblica RSA.
+L'endpoint Vercel `api/send-push.ts` verifica l'ID token Firebase,
+valida evento/destinatari da Firestore, registra
+`notificationEvents/{matchId}_{type}` per evitare duplicati, decifra le
+subscription con la chiave privata server e invia con `web-push`.
+Eventi ammessi: solo `newMatch` e `votingOpen`. Per le pagelle i
+destinatari sono calcolati da `getVotingPlayerIds` in
+`src/domain/push.ts`: se in futuro la partita avrà `playedPlayerIds` o
+`selectedPlayerIds` (gruppo di circa 12 membri, 10 in campo nel 5v5),
+solo quei giocatori riceveranno la push; finché la lista esplicita non
+esiste, il fallback è `attendance.in`. La scelta del sistema convocati
+(primi che confermano oppure scelta dell'organizzatore) resta da
+definire con Domenico e non è implementata qui.
