@@ -2,91 +2,135 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ChangeEvent,
   type FormEvent,
 } from 'react';
-import { INITIAL_CORE_FRIENDS } from '../data/mockFriends';
-import type { AvatarPreset } from '../data/avatarPresets';
-import { computePlayerStats, mergeMatchVote, rankPlayers } from '../domain/stats';
+import { AVATAR_PRESETS, type AvatarPreset } from '../data/avatarPresets';
+import { AVATAR_GRADIENTS } from '../domain/constants';
+import { computePlayerStats, rankPlayers, withPlayerHistories } from '../domain/stats';
 import type {
   AppTab,
+  AuthUser,
   MatchMode,
+  MatchRecord,
+  MatchResultInput,
+  MatchVote,
   Player,
   Role,
   RsvpStatus,
   ScreenMode,
   StatSortKey,
-  UpcomingMatch,
+  UserProfile,
 } from '../domain/types';
+import { ACTIVE_GROUP_ID, repositories } from './container';
 
 /**
- * Stato condiviso dell'app (prototipo interattivo).
- *
- * Le feature leggono e aggiornano lo stato solo da qui: nessuna schermata
- * conosce Firebase o la fonte dei dati. Quando i repository reali saranno
- * collegati, le chiamate di rete andranno in questo hook (o in hook
- * dedicati per feature), lasciando invariata la grafica.
+ * Stato condiviso dell'app. Le feature non conoscono Firebase:
+ * leggono dati già mappati e chiamano azioni esposte da questo hook.
  */
 
-export function useBrotherhoodState() {
-  // Navigazione: schermate a tutto schermo + tab principale
-  const [screenMode, setScreenMode] = useState<ScreenMode>('auth');
-  const [activeTab, setActiveTab] = useState<AppTab>('home');
+const EMPTY_VOTES: MatchVote[] = [];
 
-  // Autenticazione (solo login, credenziali create dall'admin)
-  const [email, setEmail] = useState('domenico@brotherhood.it');
-  const [password, setPassword] = useState('••••••••••');
-  const [simulateFirstLogin, setSimulateFirstLogin] = useState(true);
+function todayIso(): string {
+  const now = new Date();
+  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 10);
+}
+
+function matchDateTime(match: MatchRecord): number {
+  return new Date(`${match.isoDate}T${match.time || '00:00'}:00`).getTime();
+}
+
+function formatDateLabel(isoDate: string): string {
+  const parsed = new Date(`${isoDate}T12:00:00`);
+  if (Number.isNaN(parsed.getTime())) return isoDate;
+  const label = parsed.toLocaleDateString('it-IT', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  });
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+async function compressAvatar(file: File): Promise<string> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('Immagine non valida.'));
+      img.src = objectUrl;
+    });
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Impossibile elaborare la foto.');
+    const side = Math.min(image.naturalWidth, image.naturalHeight);
+    const sx = (image.naturalWidth - side) / 2;
+    const sy = (image.naturalHeight - side) / 2;
+    context.drawImage(image, sx, sy, side, side, 0, 0, size, size);
+    return canvas.toDataURL('image/jpeg', 0.82);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export function useBrotherhoodState() {
+  const [requestedScreenMode, setScreenMode] = useState<ScreenMode>('app');
+  const [now] = useState(() => Date.now());
+  const [activeTab, setActiveTab] = useState<AppTab>('home');
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [profileSnapshot, setProfileSnapshot] = useState<{
+    uid: string;
+    profile: UserProfile | null;
+  } | null>(null);
+  const profile = profileSnapshot && profileSnapshot.uid === authUser?.uid ? profileSnapshot.profile : null;
+  const profileReady = Boolean(authUser && profileSnapshot?.uid === authUser.uid);
+  const [dataError, setDataError] = useState<string | null>(null);
+
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
-  // Profilo e onboarding primo accesso
-  const [playerName, setPlayerName] = useState('Domenico');
-  const [jerseyNumber, setJerseyNumber] = useState('10');
-  const [favoriteRoles, setFavoriteRoles] = useState<Role[]>(['CEN', 'ATT']);
+  const [playerName, setPlayerName] = useState('');
+  const [jerseyNumber, setJerseyNumber] = useState('');
+  const [favoriteRoles, setFavoriteRoles] = useState<Role[]>([]);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const [avatarPresetId, setAvatarPresetId] = useState<string | null>(null);
-  const [avatarGradient, setAvatarGradient] = useState('from-emerald-400 to-teal-600');
+  const [avatarGradient, setAvatarGradient] = useState<string>(AVATAR_GRADIENTS[0]);
+  const [profileSaving, setProfileSaving] = useState(false);
+  const hydratedProfileUid = useRef<string | null>(null);
 
-  // Giocatori della cerchia (aggiornabili con i nuovi voti)
-  const [friends, setFriends] = useState<Player[]>(INITIAL_CORE_FRIENDS);
+  const [rawPlayers, setRawPlayers] = useState<Player[]>([]);
+  const [matches, setMatches] = useState<MatchRecord[]>([]);
+  const [votingVotesSnapshot, setVotingVotesSnapshot] = useState<{
+    matchId: string;
+    votes: MatchVote[];
+  } | null>(null);
 
-  // Prossima partita in programma (creabile da qualsiasi membro)
-  const [upcomingMatch, setUpcomingMatch] = useState<UpcomingMatch>({
-    mode: '5v5',
-    dateLabel: 'Giovedì 18 Dicembre',
-    time: '21:00',
-    location: 'Campetti Via Roma',
-    createdBy: 'Domenico',
-  });
-
-  // Form creazione nuova partita
   const [newMatchMode, setNewMatchMode] = useState<MatchMode>('5v5');
-  const [newMatchDate, setNewMatchDate] = useState('2026-12-22');
+  const [newMatchDate, setNewMatchDate] = useState(todayIso());
   const [newMatchTime, setNewMatchTime] = useState('21:00');
-  const [newMatchLocation, setNewMatchLocation] = useState('Campetti Via Roma');
+  const [newMatchLocation, setNewMatchLocation] = useState('');
+  const [matchSaving, setMatchSaving] = useState(false);
 
-  // Home: presenza, esterni temporanei, toast
-  const [myRsvp, setMyRsvp] = useState<RsvpStatus>('in');
-  const [guestCount, setGuestCount] = useState(1);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-
-  // Pagelle post-partita (schermata dedicata)
-  const [draftVotes, setDraftVotes] = useState<Record<string, number>>({
-    '2': 7.5,
-    '3': 7.0,
-    '4': 8.0,
-    '5': 8.5,
-    '6': 7.0,
-    '7': 7.5,
-  });
-  const [hasVotedLastMatch, setHasVotedLastMatch] = useState(false);
-
-  // Tab Partite: switch 5v5 interno / 8v8 esterni
+  const [draftVoteOverrides, setDraftVoteOverrides] = useState<{
+    matchId: string;
+    votes: Record<string, number>;
+  } | null>(null);
   const [pitchMode, setPitchMode] = useState<MatchMode>('5v5');
+  const [selectedResultMatchId, setSelectedResultMatchId] = useState<string | null>(null);
 
-  // Tab Classifiche: filtro date (vuoto = intero storico) e ordinamento
   const [filterStartDate, setFilterStartDate] = useState('');
   const [filterEndDate, setFilterEndDate] = useState('');
   const [sortBy, setSortBy] = useState<StatSortKey>('mediaVoto');
@@ -96,105 +140,415 @@ export function useBrotherhoodState() {
 
   useEffect(() => {
     if (!toastMessage) return;
-    const timer = setTimeout(() => setToastMessage(null), 3200);
+    const timer = setTimeout(() => setToastMessage(null), 3400);
     return () => clearTimeout(timer);
   }, [toastMessage]);
 
-  const handleAuthSubmit = (event: FormEvent) => {
+  useEffect(
+    () =>
+      repositories.auth.observeAuth(
+        (user) => {
+          setAuthUser(user);
+          setAuthReady(true);
+          if (!user) {
+            setProfileSnapshot(null);
+            setRawPlayers([]);
+            setMatches([]);
+            setVotingVotesSnapshot(null);
+            setDraftVoteOverrides(null);
+            setIsEditingProfile(false);
+            hydratedProfileUid.current = null;
+          }
+        },
+        (error) => {
+          setAuthReady(true);
+          setAuthError(error.message);
+        },
+      ),
+    [],
+  );
+
+  useEffect(() => {
+    if (!authUser) return undefined;
+    return repositories.profiles.observeProfile(
+      authUser.uid,
+      (nextProfile) => {
+        setProfileSnapshot({ uid: authUser.uid, profile: nextProfile });
+        setDataError(null);
+      },
+      (error) => {
+        setProfileSnapshot({ uid: authUser.uid, profile: null });
+        setDataError(error.message);
+      },
+    );
+  }, [authUser]);
+
+  useEffect(() => {
+    if (!authUser || !profile?.isProfileCompleted) return undefined;
+    const unsubscribePlayers = repositories.players.observeGroupPlayers(
+      ACTIVE_GROUP_ID,
+      setRawPlayers,
+      (error) => setDataError(error.message),
+    );
+    const unsubscribeMatches = repositories.matches.observeGroupMatches(
+      ACTIVE_GROUP_ID,
+      setMatches,
+      (error) => setDataError(error.message),
+    );
+    return () => {
+      unsubscribePlayers();
+      unsubscribeMatches();
+    };
+  }, [authUser, profile?.isProfileCompleted]);
+
+  const hydrateProfileForm = useCallback((nextProfile: UserProfile | null, accountEmail: string) => {
+    setPlayerName(nextProfile?.name ?? '');
+    setJerseyNumber(nextProfile?.jerseyNumber ? String(nextProfile.jerseyNumber) : '');
+    setFavoriteRoles(nextProfile?.favoriteRoles ?? []);
+    setAvatarPreview(nextProfile?.avatarUrl || null);
+    setAvatarPresetId(
+      AVATAR_PRESETS.find((preset) => preset.src === nextProfile?.avatarUrl)?.id ?? null,
+    );
+    setAvatarGradient(nextProfile?.avatarGradient || AVATAR_GRADIENTS[0]);
+    if (accountEmail) setEmail(accountEmail);
+  }, []);
+
+  useEffect(() => {
+    if (!authUser || !profileReady) return;
+    if (hydratedProfileUid.current !== authUser.uid) {
+      hydrateProfileForm(profile, authUser.email);
+      hydratedProfileUid.current = authUser.uid;
+    }
+  }, [authUser, hydrateProfileForm, profile, profileReady]);
+
+  const screenMode: ScreenMode =
+    !authReady || !authUser
+      ? 'auth'
+      : !profileReady || !profile?.isProfileCompleted || isEditingProfile
+        ? 'onboarding'
+        : requestedScreenMode === 'auth' || requestedScreenMode === 'onboarding'
+          ? 'app'
+          : requestedScreenMode;
+
+  const friends = useMemo(() => withPlayerHistories(rawPlayers, matches), [matches, rawPlayers]);
+  const currentPlayer = useMemo(
+    () => friends.find((player) => player.id === authUser?.uid) ?? null,
+    [authUser?.uid, friends],
+  );
+
+  const scheduledMatches = useMemo(
+    () => matches.filter((match) => match.status === 'scheduled'),
+    [matches],
+  );
+  const upcomingMatch = useMemo(
+    () => scheduledMatches.find((match) => matchDateTime(match) >= now) ?? null,
+    [now, scheduledMatches],
+  );
+  const votingMatch = useMemo(
+    () => matches.find((match) => match.status === 'voting') ?? null,
+    [matches],
+  );
+  const resultCandidate = useMemo(
+    () => scheduledMatches.find((match) => matchDateTime(match) <= now) ?? upcomingMatch ?? null,
+    [now, scheduledMatches, upcomingMatch],
+  );
+  const resultMatch = useMemo(
+    () => matches.find((match) => match.id === selectedResultMatchId) ?? resultCandidate,
+    [matches, resultCandidate, selectedResultMatchId],
+  );
+  const pitchMatch = useMemo(() => {
+    const relevant = matches.filter((match) => match.mode === pitchMode);
+    return (
+      relevant.find((match) => match.id === upcomingMatch?.id) ??
+      relevant.find((match) => match.status === 'voting') ??
+      relevant.find((match) => match.status === 'scheduled') ??
+      null
+    );
+  }, [matches, pitchMode, upcomingMatch?.id]);
+
+  const votingMatchId = votingMatch?.id;
+  useEffect(() => {
+    if (!votingMatchId) return undefined;
+    return repositories.matches.observeMatchVotes(
+      votingMatchId,
+      (votes) => setVotingVotesSnapshot({ matchId: votingMatchId, votes }),
+      (error) => setDataError(error.message),
+    );
+  }, [votingMatchId]);
+  const votingVotes =
+    votingVotesSnapshot && votingVotesSnapshot.matchId === votingMatchId
+      ? votingVotesSnapshot.votes
+      : EMPTY_VOTES;
+
+  const votingTargets = useMemo(() => {
+    if (!votingMatch || !authUser) return [];
+    return friends.filter(
+      (player) => player.id !== authUser.uid && votingMatch.attendance.in.includes(player.id),
+    );
+  }, [authUser, friends, votingMatch]);
+
+  const draftVotes = useMemo(() => {
+    const overrides =
+      draftVoteOverrides && draftVoteOverrides.matchId === votingMatchId ? draftVoteOverrides.votes : {};
+    return Object.fromEntries(
+      votingTargets.map((player) => [player.id, overrides[player.id] ?? 7]),
+    );
+  }, [draftVoteOverrides, votingMatchId, votingTargets]);
+  const setDraftVotes = useCallback(
+    (votes: Record<string, number>) => {
+      if (votingMatchId) setDraftVoteOverrides({ matchId: votingMatchId, votes });
+    },
+    [votingMatchId],
+  );
+
+  const submittedVoterIds = useMemo(
+    () => new Set(votingVotes.map((vote) => vote.voterUid)),
+    [votingVotes],
+  );
+  const hasVotedLastMatch = Boolean(authUser && submittedVoterIds.has(authUser.uid));
+  const votingProgress = {
+    submitted: votingMatch
+      ? votingMatch.attendance.in.filter((id) => submittedVoterIds.has(id)).length
+      : 0,
+    total: votingMatch?.attendance.in.length ?? 0,
+  };
+
+  const myRsvp: RsvpStatus | null = useMemo(() => {
+    if (!upcomingMatch || !authUser) return null;
+    if (upcomingMatch.attendance.in.includes(authUser.uid)) return 'in';
+    if (upcomingMatch.attendance.maybe.includes(authUser.uid)) return 'maybe';
+    if (upcomingMatch.attendance.out.includes(authUser.uid)) return 'out';
+    return null;
+  }, [authUser, upcomingMatch]);
+  const guestCount = upcomingMatch?.guestCount ?? 0;
+  const coreConfirmed = upcomingMatch?.attendance.in.length ?? 0;
+  const maxPlayersMatch = upcomingMatch?.mode === '8v8' ? 8 : 10;
+  const totalReadyMatch =
+    upcomingMatch?.mode === '5v5' ? coreConfirmed + guestCount : coreConfirmed;
+
+  const handleAuthSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setAuthLoading(true);
-    setTimeout(() => {
+    setAuthError(null);
+    try {
+      await repositories.auth.signIn(email, password);
+      setPassword('');
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'Accesso non riuscito.');
+    } finally {
       setAuthLoading(false);
-      if (simulateFirstLogin) {
-        setScreenMode('onboarding');
-        triggerToast('Primo accesso rilevato! Completa il tuo profilo.');
-      } else {
-        setScreenMode('app');
-        setActiveTab('home');
-        triggerToast(`Bentornato in Brotherhood, ${playerName || 'Dom'}!`);
-      }
-    }, 500);
+    }
+  };
+
+  const handlePasswordReset = async () => {
+    if (!email.trim()) {
+      setAuthError('Inserisci prima la tua email, poi richiedi il reset.');
+      return;
+    }
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      await repositories.auth.sendPasswordReset(email);
+      triggerToast('Se l’email è registrata, riceverai il link per reimpostare la password.');
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'Reset non riuscito.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    try {
+      await repositories.auth.signOut();
+      setPassword('');
+      setActiveTab('home');
+      triggerToast('Sei uscito da Brotherhood.');
+    } catch {
+      triggerToast('Uscita non riuscita. Riprova.');
+    }
   };
 
   const handleToggleFavoriteRole = (role: Role) => {
-    setFavoriteRoles((prev) => {
-      if (prev.includes(role)) {
-        return prev.length > 1 ? prev.filter((r) => r !== role) : prev;
-      }
-      return [...prev, role];
-    });
+    setFavoriteRoles((prev) =>
+      prev.includes(role) ? prev.filter((item) => item !== role) : [...prev, role],
+    );
   };
 
-  // L'avatar scelto si riflette subito anche nelle liste (Home, Classifiche).
-  const syncMyAvatar = (avatarUrl: string | undefined) => {
-    setFriends((prev) =>
-      prev.map((friend) => (friend.id === '1' ? { ...friend, avatarUrl } : friend)),
-    );
+  const buildProfile = useCallback(
+    (overrides: Partial<UserProfile> = {}): UserProfile | null => {
+      if (!authUser) return null;
+      return {
+        uid: authUser.uid,
+        name: playerName.trim(),
+        email: authUser.email,
+        groupId: ACTIVE_GROUP_ID,
+        jerseyNumber: Number(jerseyNumber),
+        favoriteRoles,
+        avatarUrl: avatarPreview ?? '',
+        avatarGradient,
+        isProfileCompleted: true,
+        ...overrides,
+      };
+    },
+    [authUser, avatarGradient, avatarPreview, favoriteRoles, jerseyNumber, playerName],
+  );
+
+  const saveProfilePatch = async (overrides: Partial<UserProfile>, successMessage: string) => {
+    if (!profile?.isProfileCompleted) return;
+    const nextProfile = buildProfile(overrides);
+    if (!nextProfile) return;
+    try {
+      await repositories.profiles.saveProfile(nextProfile);
+      triggerToast(successMessage);
+    } catch {
+      triggerToast('Salvataggio non riuscito. Controlla la connessione e riprova.');
+    }
   };
 
   const handleSelectAvatarPreset = (preset: AvatarPreset) => {
     setAvatarPresetId(preset.id);
     setAvatarPreview(preset.src);
-    syncMyAvatar(preset.src);
-    triggerToast(`Avatar ${preset.label} selezionato!`);
+    if (profile?.isProfileCompleted && !isEditingProfile) {
+      void saveProfilePatch({ avatarUrl: preset.src }, `Avatar ${preset.label} salvato!`);
+    } else {
+      triggerToast(`Avatar ${preset.label} selezionato!`);
+    }
   };
 
   const handleSelectAvatarGradient = (gradient: string) => {
     setAvatarPresetId(null);
     setAvatarPreview(null);
     setAvatarGradient(gradient);
-    syncMyAvatar(undefined);
+    if (profile?.isProfileCompleted && !isEditingProfile) {
+      void saveProfilePatch(
+        { avatarUrl: '', avatarGradient: gradient },
+        'Colore avatar salvato!',
+      );
+    }
   };
 
-  const handleAvatarUpload = (event: ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarUpload = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
+    event.target.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = typeof reader.result === 'string' ? reader.result : null;
+    try {
+      const dataUrl = await compressAvatar(file);
       setAvatarPresetId(null);
-      setAvatarPreview(result);
-      syncMyAvatar(result ?? undefined);
-      triggerToast('Foto profilo caricata!');
-    };
-    reader.readAsDataURL(file);
+      setAvatarPreview(dataUrl);
+      if (profile?.isProfileCompleted && !isEditingProfile) {
+        await saveProfilePatch({ avatarUrl: dataUrl }, 'Foto profilo salvata!');
+      } else {
+        triggerToast('Foto profilo pronta!');
+      }
+    } catch {
+      triggerToast('Foto non valida o troppo grande. Prova con un’altra immagine.');
+    }
   };
 
-  const handleCompleteOnboarding = (event: FormEvent) => {
+  const openProfileEditor = () => {
+    if (profile) hydrateProfileForm(profile, authUser?.email ?? '');
+    setIsEditingProfile(true);
+    setScreenMode('onboarding');
+  };
+
+  const cancelProfileEditor = () => {
+    if (profile) hydrateProfileForm(profile, authUser?.email ?? '');
+    setIsEditingProfile(false);
+    setScreenMode('app');
+    setActiveTab('profile');
+  };
+
+  const handleCompleteOnboarding = async (event: FormEvent) => {
     event.preventDefault();
-    setSimulateFirstLogin(false);
-    setScreenMode('app');
-    setActiveTab('home');
-    triggerToast(`Benvenuto in Brotherhood, #${jerseyNumber} ${playerName}!`);
+    const number = Number(jerseyNumber);
+    if (!playerName.trim()) {
+      triggerToast('Inserisci il tuo nome o nickname.');
+      return;
+    }
+    if (!Number.isInteger(number) || number < 1 || number > 99) {
+      triggerToast('Il numero di maglia deve essere tra 1 e 99.');
+      return;
+    }
+    if (favoriteRoles.length === 0) {
+      triggerToast('Scegli almeno un ruolo favorito.');
+      return;
+    }
+    const nextProfile = buildProfile();
+    if (!nextProfile) return;
+    setProfileSaving(true);
+    try {
+      await repositories.profiles.saveProfile(nextProfile);
+      setIsEditingProfile(false);
+      setScreenMode('app');
+      setActiveTab(isEditingProfile ? 'profile' : 'home');
+      triggerToast(
+        isEditingProfile
+          ? 'Profilo aggiornato!'
+          : `Benvenuto in Brotherhood, #${number} ${playerName.trim()}!`,
+      );
+    } catch {
+      triggerToast('Profilo non salvato. Controlla la connessione e riprova.');
+    } finally {
+      setProfileSaving(false);
+    }
   };
 
-  const handleRsvpChange = (status: RsvpStatus) => {
-    setMyRsvp(status);
-    const labels: Record<RsvpStatus, string> = {
-      in: 'Presenza confermata per giovedì!',
-      maybe: 'Segnato in dubbio.',
-      out: 'Assenza registrata (valuteremo un esterno).',
-    };
-    triggerToast(labels[status]);
+  const handleRsvpChange = async (status: RsvpStatus) => {
+    if (!upcomingMatch || !authUser) return;
+    try {
+      await repositories.matches.setRsvp(upcomingMatch.id, authUser.uid, status);
+      const labels: Record<RsvpStatus, string> = {
+        in: 'Presenza confermata!',
+        maybe: 'Segnato in dubbio.',
+        out: 'Assenza registrata.',
+      };
+      triggerToast(labels[status]);
+    } catch {
+      triggerToast('Presenza non salvata. Riprova.');
+    }
   };
 
-  // Conferma pagelle: aggiorna il voto dell'ultima partita e le medie
-  const handleConfirmAllRatings = () => {
-    setFriends((prev) =>
-      prev.map((friend) => {
-        const vote = draftVotes[friend.id];
-        if (!vote) return friend;
-        const history = friend.history.map((match, index) => {
-          if (index !== 0) return match;
-          return { ...match, matchVote: mergeMatchVote(match.matchVote, 7, vote) };
-        });
-        return { ...friend, history };
-      }),
-    );
-    setHasVotedLastMatch(true);
-    setScreenMode('app');
-    setActiveTab('home');
-    triggerToast('Voti registrati! Medie partita e classifiche aggiornate.');
+  const handleGuestCountChange = async (nextCount: number) => {
+    if (!upcomingMatch) return;
+    try {
+      await repositories.matches.setGuestCount(upcomingMatch.id, nextCount);
+    } catch {
+      triggerToast('Numero esterni non salvato. Riprova.');
+    }
+  };
+
+  const handleConfirmAllRatings = async () => {
+    if (!votingMatch || !authUser) return;
+    if (votingTargets.length === 0) {
+      await handleCloseVoting();
+      return;
+    }
+    setMatchSaving(true);
+    try {
+      await repositories.matches.submitVotes(votingMatch.id, authUser.uid, draftVotes);
+      setScreenMode('app');
+      setActiveTab('home');
+      triggerToast('Pagelle inviate! Medie aggiornate.');
+    } catch {
+      triggerToast('Pagelle non inviate. Controlla la connessione e riprova.');
+    } finally {
+      setMatchSaving(false);
+    }
+  };
+
+  const handleCloseVoting = async () => {
+    if (!votingMatch) return;
+    setMatchSaving(true);
+    try {
+      await repositories.matches.closeVoting(votingMatch.id);
+      setScreenMode('app');
+      setActiveTab('home');
+      triggerToast('Pagelle chiuse e partita completata!');
+    } catch {
+      triggerToast('Chiusura pagelle non riuscita. Riprova.');
+    } finally {
+      setMatchSaving(false);
+    }
   };
 
   const handleCopyInvite = () => {
@@ -202,54 +556,70 @@ export function useBrotherhoodState() {
     triggerToast('Nome gruppo Brotherhood copiato!');
   };
 
-  const handleCreateMatchSubmit = (event: FormEvent) => {
+  const handleCreateMatchSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    let dateLabel = newMatchDate;
-    if (newMatchDate) {
-      const parsed = new Date(`${newMatchDate}T12:00:00`);
-      if (!Number.isNaN(parsed.getTime())) {
-        const raw = parsed.toLocaleDateString('it-IT', {
-          weekday: 'long',
-          day: 'numeric',
-          month: 'long',
-        });
-        dateLabel = raw.charAt(0).toUpperCase() + raw.slice(1);
-      }
+    if (!authUser || !profile) return;
+    if (!newMatchDate || !newMatchTime || !newMatchLocation.trim()) {
+      triggerToast('Completa data, orario e campo di gioco.');
+      return;
     }
-
-    setUpcomingMatch({
-      mode: newMatchMode,
-      dateLabel: dateLabel || 'Prossima Partita',
-      time: newMatchTime || '21:00',
-      location: newMatchLocation.trim() || 'Campo da definire',
-      createdBy: playerName || 'Domenico',
-    });
-    setPitchMode(newMatchMode);
-    setMyRsvp('in');
-    setGuestCount(0);
-    setScreenMode('app');
-    setActiveTab('home');
-    triggerToast(`Nuova partita ${newMatchMode} creata da ${playerName || 'Domenico'}!`);
+    setMatchSaving(true);
+    try {
+      await repositories.matches.createMatch(ACTIVE_GROUP_ID, {
+        mode: newMatchMode,
+        isoDate: newMatchDate,
+        dateLabel: formatDateLabel(newMatchDate),
+        time: newMatchTime,
+        location: newMatchLocation.trim(),
+        createdBy: authUser.uid,
+        createdByName: profile.name,
+      });
+      setPitchMode(newMatchMode);
+      setNewMatchLocation('');
+      setScreenMode('app');
+      setActiveTab('home');
+      triggerToast(`Partita ${newMatchMode} creata!`);
+    } catch {
+      triggerToast('Partita non creata. Controlla la connessione e riprova.');
+    } finally {
+      setMatchSaving(false);
+    }
   };
 
-  // Giocatori pronti per la prossima partita
-  const coreConfirmed = 7 + (myRsvp === 'in' ? 1 : 0);
-  const totalReadyMatch =
-    upcomingMatch.mode === '5v5' ? coreConfirmed + guestCount : coreConfirmed;
-  const maxPlayersMatch = upcomingMatch.mode === '5v5' ? 10 : 8;
+  const openResultEntry = (matchId?: string) => {
+    setSelectedResultMatchId(matchId ?? resultCandidate?.id ?? null);
+    setScreenMode('result');
+  };
+
+  const handleSaveResult = async (result: MatchResultInput) => {
+    if (!resultMatch) return;
+    setMatchSaving(true);
+    try {
+      await repositories.matches.saveResult(resultMatch.id, result);
+      setSelectedResultMatchId(null);
+      setScreenMode('app');
+      setActiveTab('home');
+      triggerToast('Risultato salvato: pagelle aperte!');
+    } catch {
+      triggerToast('Risultato non salvato. Controlla la connessione e riprova.');
+    } finally {
+      setMatchSaving(false);
+    }
+  };
 
   const rankedFriends = useMemo(
     () => rankPlayers(friends, sortBy, filterStartDate, filterEndDate),
     [friends, sortBy, filterStartDate, filterEndDate],
   );
-
-  const myStats = useMemo(() => {
-    const me = friends.find((friend) => friend.id === '1') ?? friends[0];
-    return computePlayerStats(me);
-  }, [friends]);
-
+  const myStats = useMemo(
+    () =>
+      currentPlayer
+        ? computePlayerStats(currentPlayer)
+        : { presenze: 0, gol: 0, mediaVoto: 0, matches: [] },
+    [currentPlayer],
+  );
   const selectedPlayer = useMemo(
-    () => rankedFriends.find((friend) => friend.id === selectedPlayerId) ?? null,
+    () => rankedFriends.find((player) => player.id === selectedPlayerId) ?? null,
     [rankedFriends, selectedPlayerId],
   );
 
@@ -258,27 +628,37 @@ export function useBrotherhoodState() {
     setScreenMode,
     activeTab,
     setActiveTab,
+    authReady,
+    profileReady,
+    authUser,
+    profile,
+    currentPlayer,
+    dataError,
+    isEditingProfile,
     email,
     setEmail,
     password,
     setPassword,
-    simulateFirstLogin,
-    setSimulateFirstLogin,
     showPassword,
     setShowPassword,
     authLoading,
+    authError,
     playerName,
     setPlayerName,
     jerseyNumber,
     setJerseyNumber,
     favoriteRoles,
     avatarPreview,
-    setAvatarPreview,
     avatarPresetId,
     avatarGradient,
-    setAvatarGradient,
+    profileSaving,
     friends,
+    matches,
     upcomingMatch,
+    votingMatch,
+    resultCandidate,
+    resultMatch,
+    pitchMatch,
     newMatchMode,
     setNewMatchMode,
     newMatchDate,
@@ -287,12 +667,14 @@ export function useBrotherhoodState() {
     setNewMatchTime,
     newMatchLocation,
     setNewMatchLocation,
+    matchSaving,
     myRsvp,
     guestCount,
-    setGuestCount,
     toastMessage,
     draftVotes,
     setDraftVotes,
+    votingTargets,
+    votingProgress,
     hasVotedLastMatch,
     pitchMode,
     setPitchMode,
@@ -306,15 +688,23 @@ export function useBrotherhoodState() {
     setSelectedPlayerId,
     triggerToast,
     handleAuthSubmit,
+    handlePasswordReset,
+    handleSignOut,
     handleToggleFavoriteRole,
     handleAvatarUpload,
     handleSelectAvatarPreset,
     handleSelectAvatarGradient,
     handleCompleteOnboarding,
+    openProfileEditor,
+    cancelProfileEditor,
     handleRsvpChange,
+    handleGuestCountChange,
     handleConfirmAllRatings,
+    handleCloseVoting,
     handleCopyInvite,
     handleCreateMatchSubmit,
+    openResultEntry,
+    handleSaveResult,
     coreConfirmed,
     totalReadyMatch,
     maxPlayersMatch,
@@ -323,4 +713,3 @@ export function useBrotherhoodState() {
     selectedPlayer,
   };
 }
-

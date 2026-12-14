@@ -3,56 +3,54 @@
  *
  * Questo file non importa nulla da React, Firebase o dall'interfaccia:
  * è il vocabolario condiviso da schermate, servizi e database.
- * Se cambia una regola del gruppo, si cambia qui una volta sola.
  */
 
-/** Ruoli preferiti selezionabili in onboarding/profilo (non vincolanti). */
 export type Role = 'POR' | 'DIF' | 'EST' | 'CEN' | 'ATT';
-
-/** Formati partita: sfida interna 5v5 oppure Brotherhood contro esterni 8v8. */
 export type MatchMode = '5v5' | '8v8';
-
-/** Risposta di presenza alla prossima partita. */
+export type MatchStatus = 'scheduled' | 'voting' | 'completed';
 export type RsvpStatus = 'in' | 'maybe' | 'out';
-
-/** Schermate a tutto schermo, fuori dalla navigazione a tab. */
-export type ScreenMode = 'auth' | 'onboarding' | 'app' | 'voting' | 'createMatch';
-
-/** Tab principali della bottom dock. */
+export type ScreenMode = 'auth' | 'onboarding' | 'app' | 'voting' | 'createMatch' | 'result';
 export type AppTab = 'home' | 'matches' | 'stats' | 'profile';
-
-/** Metrica di ordinamento della classifica. */
 export type StatSortKey = 'mediaVoto' | 'gol' | 'presenze';
 
-/** Singola partita nello storico di un giocatore, con il voto medio di giornata. */
+export interface AuthUser {
+  uid: string;
+  email: string;
+}
+
+export interface UserProfile {
+  uid: string;
+  name: string;
+  email: string;
+  groupId: string;
+  jerseyNumber: number;
+  favoriteRoles: Role[];
+  avatarUrl: string;
+  avatarGradient: string;
+  isProfileCompleted: boolean;
+}
+
 export interface PlayerMatchHistory {
   matchId: string;
-  /** Data ISO `YYYY-MM-DD`, usata dal filtro temporale delle classifiche. */
   isoDate: string;
   label: string;
   goals: number;
-  /** Voto partita: media dei voti ricevuti dai compagni presenti (4.0–10.0). */
-  matchVote: number;
+  /** Media dei voti ricevuti; null se la partita è chiusa senza pagelle. */
+  matchVote: number | null;
 }
 
-/** Membro fisso del gruppo Brotherhood. Gli esterni temporanei non sono Player. */
-export interface Player {
+/** Membro del gruppo, con storico derivato dalle partite completate. */
+export interface Player extends UserProfile {
   id: string;
-  name: string;
   nick: string;
   role: Role;
-  /** Classi Tailwind del gradiente avatar, es. `from-emerald-400 to-teal-600`. */
   color: string;
-  /** Percorso avatar preinstallato (es. `/avatars/messi.webp`) o foto caricata. */
-  avatarUrl?: string;
   history: PlayerMatchHistory[];
 }
 
-/** Statistiche calcolate su un intervallo di date (vuoto = intero storico). */
 export interface PlayerStats {
   presenze: number;
   gol: number;
-  /** Media dei voti partita nell'intervallo. */
   mediaVoto: number;
   matches: PlayerMatchHistory[];
 }
@@ -61,11 +59,56 @@ export interface RankedPlayer extends Player {
   stats: PlayerStats;
 }
 
-/** Prossima partita in programma mostrata in Home. */
-export interface UpcomingMatch {
+export interface MatchAttendance {
+  in: string[];
+  maybe: string[];
+  out: string[];
+}
+
+export interface MatchScore {
+  teamA: number;
+  teamB: number;
+}
+
+export interface MatchRecord {
+  id: string;
+  groupId: string;
   mode: MatchMode;
+  isoDate: string;
   dateLabel: string;
   time: string;
   location: string;
   createdBy: string;
+  createdByName: string;
+  status: MatchStatus;
+  attendance: MatchAttendance;
+  guestCount: number;
+  score: MatchScore;
+  goalsByUser: Record<string, number>;
+  finalMatchVotes: Record<string, number>;
+}
+
+/** Nome storico mantenuto per compatibilità interna. */
+export type UpcomingMatch = MatchRecord;
+
+export interface CreateMatchInput {
+  mode: MatchMode;
+  isoDate: string;
+  dateLabel: string;
+  time: string;
+  location: string;
+  createdBy: string;
+  createdByName: string;
+}
+
+export interface MatchResultInput {
+  score: MatchScore;
+  goalsByUser: Record<string, number>;
+  presentPlayerIds: string[];
+}
+
+export interface MatchVote {
+  voterUid: string;
+  targetUid: string;
+  vote: number;
 }

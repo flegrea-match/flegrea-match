@@ -8,7 +8,7 @@ import { useBrotherhood } from '../../app/useBrotherhood';
 export function CreateMatchScreen() {
   const {
     setScreenMode,
-    playerName,
+    profile,
     newMatchMode,
     setNewMatchMode,
     newMatchDate,
@@ -18,6 +18,7 @@ export function CreateMatchScreen() {
     newMatchLocation,
     setNewMatchLocation,
     handleCreateMatchSubmit,
+    matchSaving,
   } = useBrotherhood();
 
   return (
@@ -35,7 +36,7 @@ export function CreateMatchScreen() {
           <div className="text-center">
             <h2 className="text-sm font-bold text-white">Nuova Partita</h2>
             <span className="text-[10px] text-emerald-300 font-medium">
-              Organizzata da {playerName || 'Domenico'}
+              Organizzata da {profile?.name || 'membro'}
             </span>
           </div>
 
@@ -122,7 +123,7 @@ export function CreateMatchScreen() {
                   required
                   value={newMatchLocation}
                   onChange={(e) => setNewMatchLocation(e.target.value)}
-                  placeholder="Es. Campetti Via Roma"
+                  placeholder="Es. Nome del campo"
                   className="liquid-input w-full pl-10 pr-4 py-3 rounded-2xl text-xs text-white placeholder-slate-500"
                 />
               </div>
@@ -130,10 +131,11 @@ export function CreateMatchScreen() {
 
             <button
               type="submit"
+              disabled={matchSaving}
               className="liquid-btn-emerald w-full py-3.5 rounded-2xl font-bold text-sm text-white flex items-center justify-center gap-2 mt-2 active:scale-[0.98] transition-transform cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>Pubblica Evento Partita</span>
+              <span>{matchSaving ? 'Creazione…' : 'Pubblica Evento Partita'}</span>
             </button>
           </form>
         </main>

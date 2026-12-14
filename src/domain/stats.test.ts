@@ -1,13 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { computePlayerStats, mergeMatchVote, rankPlayers } from './stats';
-import type { Player } from './types';
+import { buildPlayerHistory, computePlayerStats, mergeMatchVote, rankPlayers } from './stats';
+import type { MatchRecord, Player } from './types';
 
 const player: Player = {
-  id: '1',
-  name: 'Domenico',
-  nick: 'Dom',
+  id: 'player-1',
+  uid: 'player-1',
+  name: 'Giocatore Uno',
+  nick: 'Uno',
   role: 'CEN',
+  email: 'uno@example.test',
+  groupId: 'brotherhood',
+  jerseyNumber: 10,
+  favoriteRoles: ['CEN'],
+  avatarUrl: '',
+  avatarGradient: 'from-emerald-400 to-teal-600',
   color: 'from-emerald-400 to-teal-600',
+  isProfileCompleted: true,
   history: [
     { matchId: 'm1', isoDate: '2026-12-11', label: '11 Dic • 5v5', goals: 2, matchVote: 7.6 },
     { matchId: 'm2', isoDate: '2026-12-04', label: '04 Dic • 5v5', goals: 1, matchVote: 7.2 },
@@ -40,19 +48,51 @@ describe('rankPlayers', () => {
   it('ordina per la metrica richiesta', () => {
     const other: Player = {
       ...player,
-      id: '2',
-      name: 'Marco',
+      id: 'player-2',
+      uid: 'player-2',
+      name: 'Giocatore Due',
       history: [
         { matchId: 'm1', isoDate: '2026-12-11', label: '11 Dic • 5v5', goals: 0, matchVote: 8.0 },
       ],
     };
-    expect(rankPlayers([player, other], 'mediaVoto')[0].name).toBe('Marco');
-    expect(rankPlayers([player, other], 'gol')[0].name).toBe('Domenico');
+    expect(rankPlayers([player, other], 'mediaVoto')[0].name).toBe('Giocatore Due');
+    expect(rankPlayers([player, other], 'gol')[0].name).toBe('Giocatore Uno');
   });
 });
 
 describe('mergeMatchVote', () => {
   it('ricalcola la media partita con un voto in più', () => {
     expect(mergeMatchVote(7.6, 7, 8.4)).toBe(7.7);
+  });
+});
+
+
+const completedMatch: MatchRecord = {
+  id: 'match-1',
+  groupId: 'brotherhood',
+  mode: '5v5',
+  isoDate: '2026-12-11',
+  dateLabel: '11 Dic',
+  time: '21:00',
+  location: 'Campo di prova',
+  createdBy: 'player-1',
+  createdByName: 'Giocatore Uno',
+  status: 'completed',
+  attendance: { in: ['player-1'], maybe: [], out: [] },
+  guestCount: 0,
+  score: { teamA: 3, teamB: 2 },
+  goalsByUser: { 'player-1': 2 },
+  finalMatchVotes: { 'player-1': 7.6 },
+};
+
+describe('buildPlayerHistory', () => {
+  it('deriva presenze, gol e voto solo dalle partite completate', () => {
+    const history = buildPlayerHistory('player-1', [
+      completedMatch,
+      { ...completedMatch, id: 'match-2', status: 'voting' },
+      { ...completedMatch, id: 'match-3', attendance: { in: [], maybe: [], out: ['player-1'] } },
+    ]);
+    expect(history).toHaveLength(1);
+    expect(history[0]).toMatchObject({ goals: 2, matchVote: 7.6 });
   });
 });

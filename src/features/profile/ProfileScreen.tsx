@@ -4,19 +4,20 @@ import {
 } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { AvatarPicker } from '../../components/ui/AvatarPicker';
+import { AVATAR_GRADIENTS } from '../../domain/constants';
 
 export function ProfileScreen() {
   const {
-    setScreenMode,
-    email,
-    playerName,
-    jerseyNumber,
-    favoriteRoles,
+    authUser,
+    profile,
     avatarPreview,
     avatarPresetId,
     avatarGradient,
     handleAvatarUpload,
     handleSelectAvatarPreset,
+    handleSelectAvatarGradient,
+    openProfileEditor,
+    handleSignOut,
     myStats,
   } = useBrotherhood();
 
@@ -34,7 +35,7 @@ export function ProfileScreen() {
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      (playerName || 'D')[0].toUpperCase()
+                      (profile?.name || 'B')[0].toUpperCase()
                     )}
                   </div>
                   <span className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full liquid-btn-emerald flex items-center justify-center shadow">
@@ -49,12 +50,12 @@ export function ProfileScreen() {
                 </label>
 
                 <h3 className="text-lg font-bold text-white mt-3">
-                  #{jerseyNumber} {playerName || 'Domenico'}
+                  #{profile?.jerseyNumber ?? '—'} {profile?.name || 'Membro Brotherhood'}
                 </h3>
                 <p className="text-xs text-emerald-300 font-medium">
-                  Ruoli preferiti: {favoriteRoles.join(' • ')}
+                  Ruoli preferiti: {profile?.favoriteRoles.join(' • ') || 'Da impostare'}
                 </p>
-                <p className="text-[11px] text-slate-400 mt-0.5">{email}</p>
+                <p className="text-[11px] text-slate-400 mt-0.5">{authUser?.email}</p>
 
                 <div className="grid grid-cols-3 gap-2 mt-5 p-3 rounded-2xl bg-black/30 border border-white/10">
                   <div>
@@ -77,6 +78,18 @@ export function ProfileScreen() {
                   </div>
                 </div>
 
+                <div className="flex items-center justify-center gap-2 mt-4">
+                  {AVATAR_GRADIENTS.map((gradient) => (
+                    <button
+                      key={gradient}
+                      type="button"
+                      aria-label="Scegli colore avatar"
+                      onClick={() => handleSelectAvatarGradient(gradient)}
+                      className={`w-5 h-5 rounded-full bg-gradient-to-br ${gradient} border ${!avatarPreview && avatarGradient === gradient ? 'border-white scale-125' : 'border-white/20 opacity-70'} transition-all`}
+                    />
+                  ))}
+                </div>
+
                 <div className="mt-5 text-left">
                   <AvatarPicker
                     selectedPresetId={avatarPresetId}
@@ -85,14 +98,14 @@ export function ProfileScreen() {
                 </div>
 
                 <button
-                  onClick={() => setScreenMode('onboarding')}
+                  onClick={openProfileEditor}
                   className="mt-4 w-full py-2.5 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-xs font-semibold transition-colors"
                 >
                   Modifica Nome, Numero o Ruoli
                 </button>
 
                 <button
-                  onClick={() => setScreenMode('auth')}
+                  onClick={() => void handleSignOut()}
                   className="mt-2.5 w-full py-3 rounded-2xl bg-rose-500/20 border border-rose-400/40 text-rose-200 text-xs font-semibold flex items-center justify-center gap-2 hover:bg-rose-500/30 transition-colors"
                 >
                   <LogOut className="w-4 h-4" />

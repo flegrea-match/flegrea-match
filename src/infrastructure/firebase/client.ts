@@ -1,15 +1,10 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
-import { getAuth, browserLocalPersistence, setPersistence, type Auth } from 'firebase/auth';
+import { browserLocalPersistence, getAuth, setPersistence, type Auth } from 'firebase/auth';
 import { getFirestore, type Firestore } from 'firebase/firestore';
-import { getStorage, type FirebaseStorage } from 'firebase/storage';
 
 /**
  * Inizializzazione Firebase, isolata in infrastructure.
- *
- * La configurazione arriva dalle variabili d'ambiente VITE_FIREBASE_*
- * (vedi .env.example). Finché non sono impostate, l'app gira con i
- * repository mock e questo modulo non viene mai chiamato dalle feature:
- * solo l'adapter Firestore (da aggiungere) lo importerà.
+ * La configurazione web arriva dalle variabili VITE_FIREBASE_*.
  */
 
 const firebaseConfig = {
@@ -26,28 +21,25 @@ export const isFirebaseConfigured = Boolean(
 );
 
 let app: FirebaseApp | null = null;
+let authPromise: Promise<Auth> | null = null;
 
 export function getFirebaseApp(): FirebaseApp {
   if (!isFirebaseConfigured) {
-    throw new Error(
-      'Firebase non configurato: imposta le variabili VITE_FIREBASE_* (vedi .env.example).',
-    );
+    throw new Error('Firebase non è configurato. Contatta l’amministratore dell’app.');
   }
   app ??= initializeApp(firebaseConfig);
   return app;
 }
 
-export async function getFirebaseAuth(): Promise<Auth> {
-  const auth = getAuth(getFirebaseApp());
-  // Sessione persistente sul dispositivo: niente login a ogni apertura PWA.
-  await setPersistence(auth, browserLocalPersistence);
-  return auth;
+export function getFirebaseAuth(): Promise<Auth> {
+  authPromise ??= (async () => {
+    const auth = getAuth(getFirebaseApp());
+    await setPersistence(auth, browserLocalPersistence);
+    return auth;
+  })();
+  return authPromise;
 }
 
 export function getFirebaseDb(): Firestore {
   return getFirestore(getFirebaseApp());
-}
-
-export function getFirebaseStorage(): FirebaseStorage {
-  return getStorage(getFirebaseApp());
 }

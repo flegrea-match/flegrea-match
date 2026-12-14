@@ -1,13 +1,41 @@
-import type { Player, PlayerStats, RankedPlayer, StatSortKey } from './types';
+import type {
+  MatchRecord,
+  Player,
+  PlayerMatchHistory,
+  PlayerStats,
+  RankedPlayer,
+  StatSortKey,
+} from './types';
 
 /**
  * Logica pura delle statistiche: nessuna dipendenza da React o Firebase.
- * È il pezzo più delicato dell'app (medie voto su due livelli), quindi
- * vive da solo ed è coperto da test in stats.test.ts.
- *
- * Media voto generale = media dei voti ottenuti nelle singole partite
- * giocate nell'intervallo selezionato. Date vuote = intero storico.
+ * Presenze e gol derivano dalle partite completate; la media generale è
+ * la media dei voti partita (a loro volta media dei voti ricevuti).
  */
+
+export function buildPlayerHistory(
+  playerId: string,
+  matches: MatchRecord[],
+): PlayerMatchHistory[] {
+  return matches
+    .filter((match) => match.status === 'completed' && match.attendance.in.includes(playerId))
+    .sort((a, b) => `${b.isoDate}T${b.time}`.localeCompare(`${a.isoDate}T${a.time}`))
+    .map((match) => ({
+      matchId: match.id,
+      isoDate: match.isoDate,
+      label: `${match.dateLabel} • ${match.mode}`,
+      goals: match.goalsByUser[playerId] ?? 0,
+      matchVote: match.finalMatchVotes[playerId] ?? null,
+    }));
+}
+
+export function withPlayerHistories(players: Player[], matches: MatchRecord[]): Player[] {
+  return players.map((player) => ({
+    ...player,
+    history: buildPlayerHistory(player.id, matches),
+  }));
+}
+
 export function computePlayerStats(
   player: Player,
   startDate = '',
@@ -18,18 +46,21 @@ export function computePlayerStats(
     if (endDate && match.isoDate > endDate) return false;
     return true;
   });
+  const votedMatches = matches.filter(
+    (match): match is PlayerMatchHistory & { matchVote: number } => match.matchVote !== null,
+  );
 
-  const presenze = matches.length;
-  const gol = matches.reduce((acc, match) => acc + match.goals, 0);
-  const mediaVoto =
-    presenze > 0
-      ? matches.reduce((acc, match) => acc + match.matchVote, 0) / presenze
-      : 0;
-
-  return { presenze, gol, mediaVoto, matches };
+  return {
+    presenze: matches.length,
+    gol: matches.reduce((acc, match) => acc + match.goals, 0),
+    mediaVoto:
+      votedMatches.length > 0
+        ? votedMatches.reduce((acc, match) => acc + match.matchVote, 0) / votedMatches.length
+        : 0,
+    matches,
+  };
 }
 
-/** Classifica ordinata per la metrica scelta, con filtro temporale. */
 export function rankPlayers(
   players: Player[],
   sortBy: StatSortKey,
@@ -37,17 +68,15 @@ export function rankPlayers(
   endDate = '',
 ): RankedPlayer[] {
   return players
-    .map((player) => ({
-      ...player,
-      stats: computePlayerStats(player, startDate, endDate),
-    }))
-    .sort((a, b) => b.stats[sortBy] - a.stats[sortBy]);
+    .map((player) => ({ ...player, stats: computePlayerStats(player, startDate, endDate) }))
+    .sort(
+      (a, b) =>
+        b.stats[sortBy] - a.stats[sortBy] ||
+        b.stats.presenze - a.stats.presenze ||
+        a.name.localeCompare(b.name, 'it'),
+    );
 }
 
-/**
- * Nuovo voto partita dopo l'arrivo di un voto in più:
- * media pesata tra la media attuale (su `votersCount` voti) e il nuovo voto.
- */
 export function mergeMatchVote(
   currentAverage: number,
   votersCount: number,

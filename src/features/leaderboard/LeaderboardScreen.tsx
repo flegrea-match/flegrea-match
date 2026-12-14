@@ -95,6 +95,9 @@ export function LeaderboardScreen() {
 
                 {/* Lista Giocatori della Cerchia */}
                 <div className="space-y-2.5">
+                  {rankedFriends.length === 0 && (
+                    <p className="text-xs text-slate-300 text-center py-4">Nessun profilo completato nel gruppo.</p>
+                  )}
                   {rankedFriends.map((player, index) => (
                     <button
                       key={player.id}
@@ -114,7 +117,7 @@ export function LeaderboardScreen() {
                           <PlayerAvatar
                             name={player.name}
                             color={player.color}
-                            avatarUrl={player.avatarUrl}
+                            avatarUrl={player.avatarUrl || undefined}
                             className="w-9 h-9 text-xs shadow"
                           />
                           <div>
@@ -153,6 +156,9 @@ export function LeaderboardScreen() {
                           <span className="text-[10px] font-semibold text-emerald-300 block">
                             Storico Voti Partita (Media dei voti ricevuti in ogni gara):
                           </span>
+                          {player.stats.matches.length === 0 && (
+                            <p className="text-[11px] text-slate-400">Nessuna partita completata in questo periodo.</p>
+                          )}
                           {player.stats.matches.map((m) => (
                             <div
                               key={m.matchId}
@@ -164,7 +170,7 @@ export function LeaderboardScreen() {
                                   {m.goals} gol
                                 </span>
                                 <span className="font-bold text-white">
-                                  Voto: {m.matchVote.toFixed(2)}
+                                  Voto: {m.matchVote === null ? '—' : m.matchVote.toFixed(2)}
                                 </span>
                               </div>
                             </div>

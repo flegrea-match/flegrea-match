@@ -1,9 +1,9 @@
 rules_version = '2';
 
-// Bozza regole Firestore per Flegrea Match (gruppo Brotherhood).
-// Da rivedere e pubblicare in Firebase Console quando il progetto
-// Firebase sarà creato. Principio: solo i membri autenticati del
-// gruppo leggono e scrivono; nessuno accede senza login.
+// Regole Firestore per Flegrea Match (gruppo Brotherhood).
+// Gli account sono creati dall'admin in Firebase Authentication:
+// non esiste registrazione pubblica. Solo utenti autenticati accedono
+// ai dati; ogni membro scrive solo il proprio profilo e i propri voti.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -16,40 +16,161 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == uid;
     }
 
-    // Profili giocatore: lettura per i membri, scrittura solo del proprio.
+    function validProfile(data) {
+      return data.keys().hasOnly([
+          'name', 'email', 'groupId', 'jerseyNumber', 'favoriteRoles',
+          'avatarUrl', 'avatarGradient', 'isProfileCompleted',
+          'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.email is string && data.email.size() <= 254
+        && data.groupId == 'brotherhood'
+        && data.jerseyNumber is int
+        && data.jerseyNumber >= 1 && data.jerseyNumber <= 99
+        && data.favoriteRoles is list
+        && data.favoriteRoles.size() >= 1 && data.favoriteRoles.size() <= 5
+        && data.favoriteRoles.hasOnly(['POR', 'DIF', 'EST', 'CEN', 'ATT'])
+        // Avatar preset (percorso) oppure foto compressa in data URL.
+        && data.avatarUrl is string && data.avatarUrl.size() <= 200000
+        && data.avatarGradient is string && data.avatarGradient.size() <= 100
+        && data.isProfileCompleted is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function validAttendance(attendance) {
+      return attendance is map
+        && attendance.keys().hasOnly(['in', 'maybe', 'out'])
+        && attendance.in is list && attendance.in.size() <= 50
+        && attendance.maybe is list && attendance.maybe.size() <= 50
+        && attendance.out is list && attendance.out.size() <= 50;
+    }
+
+    function validScore(score) {
+      return score is map
+        && score.keys().hasOnly(['teamA', 'teamB'])
+        && score.teamA is int && score.teamA >= 0 && score.teamA <= 99
+        && score.teamB is int && score.teamB >= 0 && score.teamB <= 99;
+    }
+
+    function validMatch(data) {
+      return data.keys().hasOnly([
+          'groupId', 'mode', 'isoDate', 'dateLabel', 'time', 'location',
+          'createdBy', 'createdByName', 'status', 'attendance',
+          'guestCount', 'score', 'goalsByUser', 'finalMatchVotes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.groupId == 'brotherhood'
+        && data.mode in ['5v5', '8v8']
+        && data.isoDate is string
+        && data.isoDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.dateLabel is string && data.dateLabel.size() <= 60
+        && data.time is string
+        && data.time.matches('^[0-9]{2}:[0-9]{2}$')
+        && data.location is string
+        && data.location.size() >= 1 && data.location.size() <= 120
+        && data.createdBy is string && data.createdBy.size() <= 128
+        && data.createdByName is string && data.createdByName.size() <= 60
+        && data.status in ['scheduled', 'voting', 'completed']
+        && validAttendance(data.attendance)
+        && data.guestCount is int
+        && data.guestCount >= 0 && data.guestCount <= 5
+        && validScore(data.score)
+        && data.goalsByUser is map && data.goalsByUser.size() <= 50
+        && data.finalMatchVotes is map && data.finalMatchVotes.size() <= 50
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Profili giocatore: lettura per i membri autenticati,
+    // creazione/modifica solo del proprio profilo.
     match /users/{uid} {
       allow read: if signedIn();
-      allow create, update: if isSelf(uid);
+      allow create: if isSelf(uid)
+        && validProfile(request.resource.data)
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isSelf(uid)
+        && validProfile(request.resource.data)
+        && request.resource.data.email == request.auth.token.email
+        && (!('createdAt' in resource.data)
+          || request.resource.data.createdAt == resource.data.createdAt)
+        && request.resource.data.updatedAt == request.time;
       allow delete: if false;
     }
 
-    // Gruppi (spogliatoi): lettura per i membri, modifiche solo admin
-    // dalla console finché non esiste un ruolo admin nei documenti.
+    // Gruppi (spogliatoi): lettura per i membri, modifiche solo da
+    // Firebase Console finché non esiste un ruolo admin nei documenti.
     match /groups/{groupId} {
       allow read: if signedIn();
       allow write: if false;
     }
 
     // Partite: ogni membro autenticato può crearle e aggiornarle
-    // (presenze, esterni, risultato, tabellino).
+    // (presenze, esterni, risultato, tabellino, chiusura pagelle).
+    // Gruppo, creatore e data di creazione non sono modificabili.
     match /matches/{matchId} {
       allow read: if signedIn();
       allow create: if signedIn()
+        && validMatch(request.resource.data)
         && request.resource.data.createdBy == request.auth.uid
-        && request.resource.data.mode in ['5v5', '8v8']
-        && request.resource.data.guestCount >= 0
-        && request.resource.data.guestCount <= 5;
-      allow update: if signedIn();
+        && request.resource.data.status == 'scheduled'
+        && request.resource.data.attendance.in == [request.auth.uid]
+        && request.resource.data.attendance.maybe.size() == 0
+        && request.resource.data.attendance.out.size() == 0
+        && request.resource.data.guestCount == 0
+        && request.resource.data.score.teamA == 0
+        && request.resource.data.score.teamB == 0
+        && request.resource.data.goalsByUser.size() == 0
+        && request.resource.data.finalMatchVotes.size() == 0
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if signedIn()
+        && validMatch(request.resource.data)
+        && request.resource.data.groupId == resource.data.groupId
+        && request.resource.data.createdBy == resource.data.createdBy
+        && (!('createdAt' in resource.data)
+          || request.resource.data.createdAt == resource.data.createdAt)
+        && request.resource.data.updatedAt == request.time;
       allow delete: if false;
 
-      // Pagelle: si vota solo a proprio nome, voto tra 4.0 e 10.0.
+      // Pagelle: si vota solo a proprio nome, solo compagni presenti,
+      // voto tra 4.0 e 10.0. L'id documento è voterUid_targetUid.
       match /votes/{voteId} {
+        function parentMatch() {
+          return get(/databases/$(database)/documents/matches/$(matchId)).data;
+        }
+
+        function validVote(data) {
+          return data.keys().hasOnly([
+              'voterUid', 'targetUid', 'vote', 'createdAt', 'updatedAt'
+            ])
+            && data.voterUid == request.auth.uid
+            && data.targetUid is string
+            && data.targetUid != request.auth.uid
+            && voteId == data.voterUid + '_' + data.targetUid
+            && data.vote is number
+            && data.vote >= 4.0 && data.vote <= 10.0
+            && data.createdAt is timestamp
+            && data.updatedAt is timestamp
+            && parentMatch().status in ['voting', 'completed']
+            && request.auth.uid in parentMatch().attendance.in
+            && data.targetUid in parentMatch().attendance.in;
+        }
+
         allow read: if signedIn();
-        allow create, update: if signedIn()
-          && request.resource.data.voterUid == request.auth.uid
-          && request.resource.data.targetUid != request.auth.uid
-          && request.resource.data.vote >= 4.0
-          && request.resource.data.vote <= 10.0;
+        allow create: if signedIn()
+          && validVote(request.resource.data)
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+        allow update: if signedIn()
+          && validVote(request.resource.data)
+          && request.resource.data.voterUid == resource.data.voterUid
+          && request.resource.data.targetUid == resource.data.targetUid
+          && (!('createdAt' in resource.data)
+          || request.resource.data.createdAt == resource.data.createdAt)
+          && request.resource.data.updatedAt == request.time;
         allow delete: if false;
       }
     }

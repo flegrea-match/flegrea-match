@@ -1,14 +1,7 @@
-import { createMockRepositories } from '../infrastructure/repositories/mockRepositories';
+import { createFirebaseRepositories } from '../infrastructure/repositories/firebaseRepositories';
 import type { Repositories } from '../infrastructure/repositories/ports';
 
-/**
- * Composition root: unico punto che decide quali implementazioni usare.
- *
- * Oggi: repository mock (dati del prototipo, nessuna rete).
- * Domani: qui si sceglierà l'adapter Firestore quando
- * isFirebaseConfigured sarà vero, senza modificare schermate o stato.
- */
-export const repositories: Repositories = createMockRepositories();
+/** Composition root: l'app usa i repository reali Firebase. */
+export const repositories: Repositories = createFirebaseRepositories();
 
-/** Gruppo attivo dell'app. In futuro potrà arrivare dal profilo utente. */
 export const ACTIVE_GROUP_ID = 'brotherhood';

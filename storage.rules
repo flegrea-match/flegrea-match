@@ -1,16 +1,14 @@
 rules_version = '2';
 
-// Bozza regole Firebase Storage: foto profilo dei giocatori.
-// Ogni membro carica solo la propria foto, immagini sotto i 5 MB.
+// Firebase Storage non è usato da Flegrea Match: gli avatar preset sono
+// file statici in public/avatars e le foto caricate vengono compresse
+// lato client e salvate come data URL nel profilo Firestore.
+// Queste regole negano ogni accesso, in attesa di un eventuale uso futuro.
 
 service firebase.storage {
   match /b/{bucket}/o {
-    match /avatars/{uid}/{fileName} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null
-        && request.auth.uid == uid
-        && request.resource.size < 5 * 1024 * 1024
-        && request.resource.contentType.matches('image/.*');
+    match /{allPaths=**} {
+      allow read, write: if false;
     }
   }
 }

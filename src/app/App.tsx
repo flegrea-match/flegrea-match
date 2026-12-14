@@ -6,6 +6,7 @@ import { HomeScreen } from '../features/home/HomeScreen';
 import { LeaderboardScreen } from '../features/leaderboard/LeaderboardScreen';
 import { CreateMatchScreen } from '../features/matches/CreateMatchScreen';
 import { MatchesScreen } from '../features/matches/MatchesScreen';
+import { ResultScreen } from '../features/matches/ResultScreen';
 import { OnboardingScreen } from '../features/onboarding/OnboardingScreen';
 import { ProfileScreen } from '../features/profile/ProfileScreen';
 import { VotingScreen } from '../features/voting/VotingScreen';
@@ -18,15 +19,23 @@ import { useBrotherhood } from './useBrotherhood';
  * ogni schermata vive nella sua feature, lo stato nel provider.
  */
 function AppScreens() {
-  const { screenMode, activeTab } = useBrotherhood();
+  const { screenMode, activeTab, authReady, authUser, profileReady, resultMatch } = useBrotherhood();
+  const loading = !authReady || (Boolean(authUser) && !profileReady);
 
   return (
     <AppShell>
-      {screenMode === 'auth' && <LoginScreen />}
-      {screenMode === 'onboarding' && <OnboardingScreen />}
-      {screenMode === 'voting' && <VotingScreen />}
-      {screenMode === 'createMatch' && <CreateMatchScreen />}
-      {screenMode === 'app' && (
+      {loading && (
+        <div className="relative z-10 flex-1 flex flex-col items-center justify-center gap-4 px-8 text-center">
+          <span className="inline-block w-10 h-10 border-2 border-white/20 border-t-emerald-300 rounded-full animate-spin" />
+          <p className="text-sm text-slate-300">Caricamento dello spogliatoio…</p>
+        </div>
+      )}
+      {!loading && screenMode === 'auth' && <LoginScreen />}
+      {!loading && screenMode === 'onboarding' && <OnboardingScreen />}
+      {!loading && screenMode === 'voting' && <VotingScreen />}
+      {!loading && screenMode === 'createMatch' && <CreateMatchScreen />}
+      {!loading && screenMode === 'result' && <ResultScreen key={resultMatch?.id ?? 'none'} />}
+      {!loading && screenMode === 'app' && (
         <div className="relative z-10 flex-1 flex flex-col overflow-hidden">
           <TopBar />
           <main className="flex-1 overflow-y-auto no-scrollbar px-5 pt-2 pb-32 space-y-5">

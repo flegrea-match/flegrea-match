@@ -4,6 +4,7 @@ import {
   Sparkles,
   Camera,
   Hash,
+  ArrowLeft,
 } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { AvatarPicker } from '../../components/ui/AvatarPicker';
@@ -24,17 +25,25 @@ export function OnboardingScreen() {
     handleSelectAvatarPreset,
     handleSelectAvatarGradient,
     handleCompleteOnboarding,
+    isEditingProfile,
+    profileSaving,
+    cancelProfileEditor,
   } = useBrotherhood();
 
   return (
       <div className="relative z-10 flex-1 overflow-y-auto no-scrollbar px-6 pt-12 pb-10 flex flex-col justify-between">
         <div className="text-center">
+          {isEditingProfile && (
+            <button type="button" onClick={cancelProfileEditor} className="mb-3 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
+              <ArrowLeft className="w-3.5 h-3.5" /> Torna al profilo
+            </button>
+          )}
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-400/15 border border-emerald-300/30 text-[11px] font-semibold text-emerald-300 mb-2">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>Primo Accesso • Benvenuto</span>
+            <span>{isEditingProfile ? 'Modifica Profilo' : 'Primo Accesso • Benvenuto'}</span>
           </div>
           <h2 className="text-2xl font-bold text-white tracking-tight">
-            Crea la tua Scheda
+            {isEditingProfile ? 'Aggiorna la tua Scheda' : 'Crea la tua Scheda'}
           </h2>
           <p className="text-xs text-slate-300/80 mt-1">
             Personalizza nome, numero di maglia, foto e ruoli preferiti.
@@ -130,7 +139,7 @@ export function OnboardingScreen() {
                   required
                   value={jerseyNumber}
                   onChange={(e) => setJerseyNumber(e.target.value)}
-                  placeholder="10"
+                  placeholder="Numero"
                   className="liquid-input w-full pl-8 pr-2 py-3 rounded-2xl text-sm font-bold text-white"
                 />
               </div>
@@ -176,9 +185,10 @@ export function OnboardingScreen() {
 
           <button
             type="submit"
-            className="liquid-btn-emerald w-full py-3.5 rounded-2xl font-semibold text-sm text-white flex items-center justify-center gap-2 mt-2 active:scale-[0.98] transition-all cursor-pointer"
+            disabled={profileSaving}
+            className="liquid-btn-emerald disabled:opacity-60 w-full py-3.5 rounded-2xl font-semibold text-sm text-white flex items-center justify-center gap-2 mt-2 active:scale-[0.98] transition-all cursor-pointer"
           >
-            <span>Entra in Brotherhood</span>
+            <span>{profileSaving ? 'Salvataggio…' : isEditingProfile ? 'Salva modifiche' : 'Entra in Brotherhood'}</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </form>

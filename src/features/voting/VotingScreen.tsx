@@ -8,10 +8,13 @@ import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
 export function VotingScreen() {
   const {
     setScreenMode,
-    friends,
+    votingMatch,
+    votingTargets,
     draftVotes,
     setDraftVotes,
     handleConfirmAllRatings,
+    handleCloseVoting,
+    matchSaving,
   } = useBrotherhood();
 
   return (
@@ -30,12 +33,12 @@ export function VotingScreen() {
           <div className="text-center">
             <h2 className="text-sm font-bold text-white">Pagelle Partita</h2>
             <span className="text-[10px] text-amber-300 font-medium">
-              Giovedì 11 Dic • Bianchi 9 - 7 Neri
+              {votingMatch ? `${votingMatch.dateLabel} • ${votingMatch.mode} • ${votingMatch.score.teamA} - ${votingMatch.score.teamB}` : 'Nessuna partita da votare'}
             </span>
           </div>
 
           <div className="w-16 text-right">
-            <span className="text-xs font-bold text-emerald-300">6 amici</span>
+            <span className="text-xs font-bold text-emerald-300">{votingTargets.length} {votingTargets.length === 1 ? 'compagno' : 'compagni'}</span>
           </div>
         </header>
 
@@ -49,9 +52,20 @@ export function VotingScreen() {
             di giornata.
           </div>
 
-          {friends
-            .filter((f) => ['2', '3', '4', '5', '6', '7'].includes(f.id))
-            .map((friend) => {
+          {!votingMatch && (
+            <div className="liquid-glass rounded-[24px] p-6 text-center">
+              <h3 className="text-sm font-bold text-white">Nessuna pagella in attesa</h3>
+              <p className="text-xs text-slate-300 mt-1">Quando verrà inserito il risultato di una partita, qui potrai votare i compagni presenti.</p>
+            </div>
+          )}
+          {votingMatch && votingTargets.length === 0 && (
+            <div className="liquid-glass rounded-[24px] p-6 text-center">
+              <h3 className="text-sm font-bold text-white">Nessun compagno da votare</h3>
+              <p className="text-xs text-slate-300 mt-1">Risulti l’unico membro presente: puoi completare la partita.</p>
+              <button type="button" onClick={() => void handleCloseVoting()} className="liquid-btn-emerald mt-4 px-4 py-2.5 rounded-2xl text-xs font-bold text-white">Completa partita</button>
+            </div>
+          )}
+          {votingTargets.map((friend) => {
               const currentVote = draftVotes[friend.id] || 7.0;
               return (
                 <div
@@ -63,7 +77,7 @@ export function VotingScreen() {
                       <PlayerAvatar
                         name={friend.name}
                         color={friend.color}
-                        avatarUrl={friend.avatarUrl}
+                        avatarUrl={friend.avatarUrl || undefined}
                         className="w-10 h-10 text-sm shadow-md"
                       />
                       <div>
@@ -74,8 +88,8 @@ export function VotingScreen() {
                           </span>
                         </h4>
                         <span className="text-[11px] text-emerald-300 font-medium">
-                          {friend.history[0].goals}{' '}
-                          {friend.history[0].goals === 1 ? 'gol segnato' : 'gol segnati'}
+                          {votingMatch?.goalsByUser[friend.id] ?? 0}{' '}
+                          {(votingMatch?.goalsByUser[friend.id] ?? 0) === 1 ? 'gol segnato' : 'gol segnati'}
                         </span>
                       </div>
                     </div>
@@ -135,7 +149,8 @@ export function VotingScreen() {
         <div className="absolute bottom-0 inset-x-0 p-5 bg-gradient-to-t from-[#070C16] via-[#070C16]/95 to-transparent">
           <button
             type="button"
-            onClick={handleConfirmAllRatings}
+            disabled={matchSaving || !votingMatch || votingTargets.length === 0}
+            onClick={() => void handleConfirmAllRatings()}
             className="liquid-btn-emerald w-full py-3.5 rounded-2xl text-sm font-bold text-white flex items-center justify-center gap-2 active:scale-[0.98] transition-transform cursor-pointer"
           >
             <Check className="w-4 h-4" />

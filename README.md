@@ -8,9 +8,9 @@ classifiche di presenze, gol e media voto con filtro temporale.
 - App: **Flegrea Match** · Gruppo/spogliatoio: **Brotherhood**
 - Stack: React + TypeScript + Vite + Tailwind CSS + lucide-react
 - PWA: `vite-plugin-pwa` (installabile su iPhone e Android senza store)
-- Backend previsto: Firebase Auth (solo login, credenziali create
-  dall'admin), Cloud Firestore, Firebase Storage
-- Hosting previsto: Vercel, con deploy continuo da GitHub
+- Backend: Firebase Auth (solo login, credenziali create dall'admin)
+  e Cloud Firestore realtime; Firebase Storage non è usato
+- Hosting: Vercel, con deploy continuo da GitHub
 
 ## Avvio in locale
 
@@ -28,13 +28,17 @@ npm test           # test della logica statistiche (Vitest)
 npm run lint       # lint
 ```
 
-Senza configurazione Firebase l'app gira con i **dati mock** del
-prototipo (vedi `src/data/mockFriends.ts`): login, onboarding, home,
-partite, pagelle, classifiche e profilo sono già navigabili e
-interattivi, ma nulla viene salvato online.
+L'app usa dati reali: login Email/Password con sessione persistente,
+onboarding al primo accesso, profili e partite Firestore in tempo reale,
+presenze, esterni temporanei, risultato/marcatori, pagelle e statistiche
+derivate dalle partite completate. Non ci sono giocatori, partite o voti
+di esempio nel runtime.
 
-Per collegare Firebase: copia `.env.example` in `.env.local` e compila
-le variabili `VITE_FIREBASE_*` con quelle del progetto Firebase.
+Per lo sviluppo locale copia `.env.example` in `.env.local` e compila le
+variabili `VITE_FIREBASE_*` con quelle della Web app Firebase. Su Vercel
+le stesse variabili vanno impostate nelle Environment Variables.
+Gli account dei membri vanno creati dall'admin in Firebase Authentication:
+nell'app non esiste registrazione pubblica.
 
 ## Struttura
 
@@ -48,14 +52,14 @@ src/
   app/             composizione: App, stato condiviso, container
   components/      UI condivisa: layout (shell, top bar, dock), emblem
   domain/          tipi e logica pura (statistiche), con test
-  data/            dati mock del prototipo
+  data/            avatar preset preinstallati
   features/        una cartella per schermata
     auth/  onboarding/  home/  matches/  voting/  leaderboard/  profile/
-  infrastructure/  porte verso l'esterno, adapter mock, client Firebase
+  infrastructure/  porte verso l'esterno, adapter Firebase, client Firebase
   styles/          tema Liquid Glass
 docs/              documentazione di architettura
-firestore.rules    bozza regole di sicurezza Firestore
-storage.rules      bozza regole Firebase Storage (foto profilo)
+firestore.rules    regole di sicurezza Firestore da pubblicare in Console
+storage.rules      Storage non usato: accesso negato
 ```
 
 ## Stato del progetto
@@ -64,6 +68,8 @@ storage.rules      bozza regole Firebase Storage (foto profilo)
 - [x] Struttura progetto e grafica Liquid Glass dal prototipo
 - [x] Schermate: login, onboarding, home, partite 5v5/8v8, nuova
       partita, pagelle, classifiche, profilo
-- [ ] Collegamento reale a Firebase Auth / Firestore / Storage
-- [ ] Schermata inserimento risultato e tabellino gol
-- [ ] Pubblicazione regole Firestore e deploy su Vercel
+- [x] Collegamento reale a Firebase Auth / Firestore
+- [x] Schermata inserimento risultato e tabellino gol
+- [x] Deploy su Vercel
+- [ ] Pubblicazione delle regole Firestore aggiornate in Firebase Console
+- [ ] Creazione degli account dei membri in Firebase Authentication

@@ -11,18 +11,16 @@ import { FootballEmblem } from '../../components/ui/FootballEmblem';
 
 export function LoginScreen() {
   const {
-    setScreenMode,
     email,
     setEmail,
     password,
     setPassword,
-    simulateFirstLogin,
-    setSimulateFirstLogin,
     showPassword,
     setShowPassword,
     authLoading,
-    triggerToast,
+    authError,
     handleAuthSubmit,
+    handlePasswordReset,
   } = useBrotherhood();
 
   return (
@@ -60,7 +58,7 @@ export function LoginScreen() {
                   autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="nome@brotherhood.it"
+                  placeholder="La tua email"
                   className="liquid-input w-full pl-10 pr-4 py-3.5 rounded-2xl text-sm text-white placeholder-slate-500"
                 />
               </div>
@@ -73,9 +71,8 @@ export function LoginScreen() {
                 </label>
                 <button
                   type="button"
-                  onClick={() =>
-                    triggerToast('Link di reset password inviato via email!')
-                  }
+                  disabled={authLoading}
+                  onClick={() => void handlePasswordReset()}
                   className="text-[11px] text-emerald-300 hover:text-emerald-200"
                 >
                   Dimenticata?
@@ -106,30 +103,11 @@ export function LoginScreen() {
               </div>
             </div>
 
-            {/* Toggle Anteprima Primo Accesso (Onboarding) */}
-            <div className="p-3 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-between">
-              <div>
-                <span className="text-xs font-semibold text-white block">
-                  Simula primo accesso
-                </span>
-                <span className="text-[10px] text-slate-400">
-                  Mostra la configurazione profilo iniziale
-                </span>
+            {authError && (
+              <div role="alert" className="p-3 rounded-2xl bg-rose-500/15 border border-rose-400/30 text-xs text-rose-100">
+                {authError}
               </div>
-              <button
-                type="button"
-                onClick={() => setSimulateFirstLogin(!simulateFirstLogin)}
-                className={`w-11 h-6 rounded-full p-0.5 transition-colors ${
-                  simulateFirstLogin ? 'bg-emerald-500' : 'bg-white/15'
-                }`}
-              >
-                <div
-                  className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                    simulateFirstLogin ? 'translate-x-5' : 'translate-x-0'
-                  }`}
-                />
-              </button>
-            </div>
+            )}
 
             <button
               type="submit"
@@ -152,13 +130,6 @@ export function LoginScreen() {
           <p className="text-[11px] text-slate-400">
             Account gestiti dall&apos;amministratore • Firebase Auth
           </p>
-          <button
-            type="button"
-            onClick={() => setScreenMode('app')}
-            className="text-xs text-emerald-300/90 hover:text-emerald-200 underline underline-offset-4"
-          >
-            Salta direttamente alla Home →
-          </button>
         </div>
       </div>
   );
