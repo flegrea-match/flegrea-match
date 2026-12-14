@@ -14,6 +14,8 @@ interface PushPayload {
 }
 
 // Precache dell'app e degli avatar, come nella precedente generateSW.
+// Nessuna runtime route: Firestore/Auth (cross-origin) non vengono
+// intercettati né cachati dal service worker.
 precacheAndRoute(self.__WB_MANIFEST);
 cleanupOutdatedCaches();
 

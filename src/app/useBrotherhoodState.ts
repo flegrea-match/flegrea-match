@@ -105,6 +105,10 @@ export function useBrotherhoodState() {
   } | null>(null);
   const profile = profileSnapshot && profileSnapshot.uid === authUser?.uid ? profileSnapshot.profile : null;
   const profileReady = Boolean(authUser && profileSnapshot?.uid === authUser.uid);
+  // Dipendenza primitiva per i listener Firestore: onAuthStateChanged
+  // può riemettere un nuovo oggetto per lo stesso utente (refresh
+  // token) e non deve far chiudere/riaprire tutte le sottoscrizioni.
+  const authUid = authUser?.uid ?? null;
   const [dataError, setDataError] = useState<string | null>(null);
 
   const [email, setEmail] = useState('');
@@ -208,22 +212,22 @@ export function useBrotherhoodState() {
   );
 
   useEffect(() => {
-    if (!authUser) return undefined;
+    if (!authUid) return undefined;
     return repositories.profiles.observeProfile(
-      authUser.uid,
+      authUid,
       (nextProfile) => {
-        setProfileSnapshot({ uid: authUser.uid, profile: nextProfile });
+        setProfileSnapshot({ uid: authUid, profile: nextProfile });
         setDataError(null);
       },
       (error) => {
-        setProfileSnapshot({ uid: authUser.uid, profile: null });
+        setProfileSnapshot({ uid: authUid, profile: null });
         setDataError(`Profilo: ${error.message}`);
       },
     );
-  }, [authUser]);
+  }, [authUid]);
 
   useEffect(() => {
-    if (!authUser) return undefined;
+    if (!authUid) return undefined;
     // Giocatori anche in onboarding: servono i nomi dei proprietari
     // degli avatar campione già occupati.
     const unsubscribePlayers = repositories.players.observeGroupPlayers(
@@ -239,10 +243,10 @@ export function useBrotherhoodState() {
       unsubscribePlayers();
       unsubscribeAvatarClaims();
     };
-  }, [authUser]);
+  }, [authUid]);
 
   useEffect(() => {
-    if (!authUser || !profile?.isProfileCompleted) return undefined;
+    if (!authUid || !profile?.isProfileCompleted) return undefined;
     return repositories.matches.observeGroupMatches(
       ACTIVE_GROUP_ID,
       (nextMatches) => {
@@ -251,21 +255,21 @@ export function useBrotherhoodState() {
       },
       (error) => setDataError(`Partite: ${error.message}`),
     );
-  }, [authUser, profile?.isProfileCompleted]);
+  }, [authUid, profile?.isProfileCompleted]);
 
   const refreshPushStatus = useCallback(async () => {
     try {
-      setPushStatus(await repositories.push.getStatus(authUser?.uid));
+      setPushStatus(await repositories.push.getStatus(authUid ?? undefined));
     } catch {
       setPushStatus('unsupported');
     }
-  }, [authUser]);
+  }, [authUid]);
 
   useEffect(() => {
-    if (authUser && profile?.isProfileCompleted) {
-      repositories.push.getStatus(authUser.uid).then(setPushStatus).catch(() => setPushStatus('unsupported'));
+    if (authUid && profile?.isProfileCompleted) {
+      repositories.push.getStatus(authUid).then(setPushStatus).catch(() => setPushStatus('unsupported'));
     }
-  }, [authUser, profile?.isProfileCompleted, refreshPushStatus]);
+  }, [authUid, profile?.isProfileCompleted, refreshPushStatus]);
 
   const hydrateProfileForm = useCallback((nextProfile: UserProfile | null, accountEmail: string) => {
     setPlayerName(nextProfile?.name ?? '');

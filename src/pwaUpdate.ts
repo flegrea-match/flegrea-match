@@ -5,6 +5,7 @@
 // controllo, così Domenico non deve cancellare la cache a mano.
 
 let reloading = false;
+let installed = false;
 
 function reloadOnceForUpdate(): void {
   if (reloading) return;
@@ -18,14 +19,22 @@ function reloadOnceForUpdate(): void {
 }
 
 export function setupPwaAutoUpdate(): void {
-  if (!('serviceWorker' in navigator)) return;
+  if (installed || !('serviceWorker' in navigator)) return;
+  installed = true;
 
   navigator.serviceWorker.addEventListener('controllerchange', reloadOnceForUpdate);
 
   void navigator.serviceWorker
     .register('/sw.js', { scope: '/', updateViaCache: 'none' })
     .then((registration) => {
+      let lastCheckAt = 0;
       const checkForUpdate = () => {
+        // Apertura/ritorno in primo piano restano immediati, ma
+        // focus+visibility+online in raffica non devono generare
+        // più fetch di /sw.js per lo stesso evento.
+        const now = Date.now();
+        if (now - lastCheckAt < 15_000) return;
+        lastCheckAt = now;
         void registration.update().catch(() => undefined);
       };
 
@@ -51,7 +60,9 @@ export function setupPwaAutoUpdate(): void {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') checkForUpdate();
       });
-      window.setInterval(checkForUpdate, 60_000);
+      // Controllo periodico leggero: l'auto-update vero avviene ad
+      // apertura/ritorno; ogni minuto era traffico inutile in PWA.
+      window.setInterval(checkForUpdate, 5 * 60_000);
     })
     .catch(() => undefined);
 }
