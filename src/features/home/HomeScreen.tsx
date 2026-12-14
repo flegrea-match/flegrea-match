@@ -107,11 +107,11 @@ export function HomeScreen() {
     <>
       <div className="flex items-center justify-between px-1">
         <div>
-          <span className="text-[11px] text-slate-400 block">Spogliatoio attivo</span>
+          <span className="text-[12px] text-slate-400 block">Spogliatoio attivo</span>
           <h3 className="text-base font-bold text-white">
             Ciao, {profile?.name || 'membro'}
             {isAdmin && (
-              <span className="ml-2 align-middle rounded-full border border-amber-300/40 bg-amber-400/15 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-amber-200">
+              <span className="ml-2 align-middle rounded-full border border-amber-300/40 bg-amber-400/15 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-200">
                 Admin
               </span>
             )}
@@ -138,7 +138,7 @@ export function HomeScreen() {
           <div className="pointer-events-none absolute -right-10 -top-10 w-36 h-36 rounded-full bg-amber-400/20 blur-2xl" />
           <div className="flex items-start justify-between gap-3">
             <div>
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400/15 border border-amber-300/30 text-[10px] font-semibold text-amber-200 uppercase tracking-wider mb-1.5">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400/15 border border-amber-300/30 text-[11px] font-semibold text-amber-200 uppercase tracking-wider mb-1.5">
                 <Flame className="w-3 h-3 text-amber-300" />
                 <span>Pagelle Partita • {votingMatch.mode}</span>
               </div>
@@ -157,7 +157,7 @@ export function HomeScreen() {
               <span className="text-xs font-bold text-white">
                 {votingProgress.submitted}/{votingProgress.total}
               </span>
-              <span className="block text-[10px] text-slate-400">voti dati</span>
+              <span className="block text-[11px] text-slate-400">voti dati</span>
             </div>
           </div>
 
@@ -232,7 +232,7 @@ export function HomeScreen() {
         <section className="liquid-glass rounded-[32px] p-5 relative overflow-hidden">
           <div className="flex items-center justify-between mb-3">
             <span
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-semibold ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[12px] font-semibold ${
                 upcomingMatch.mode === '5v5'
                   ? 'bg-emerald-400/15 border-emerald-300/30 text-emerald-300'
                   : 'bg-cyan-400/15 border-cyan-300/30 text-cyan-300'
@@ -267,33 +267,33 @@ export function HomeScreen() {
                 href={gennaroUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-emerald-300/40 bg-emerald-400/15 px-2 py-1 text-[10px] font-bold text-emerald-200 transition active:scale-95"
+                className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-emerald-300/40 bg-emerald-400/15 px-2 py-1 text-[11px] font-bold text-emerald-200 transition active:scale-95"
                 aria-label="Prenota il campo Innaro su WhatsApp con Gennaro"
               >
                 <MessageCircle className="h-3.5 w-3.5" /> Prenota su WhatsApp
               </a>
             )}
             {upcomingIsInnaro && !gennaroUrl && isAdmin && (
-              <span className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-amber-300/30 bg-amber-400/10 px-2 py-1 text-[10px] font-semibold text-amber-200">
+              <span className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-amber-300/30 bg-amber-400/10 px-2 py-1 text-[11px] font-semibold text-amber-200">
                 <MessageCircle className="h-3.5 w-3.5" /> WhatsApp Gennaro: numero da inserire
               </span>
             )}
           </div>
-          <p className="text-[10px] text-slate-400 mt-1">Creata da {upcomingMatch.createdByName}</p>
+          <p className="text-[11px] text-slate-400 mt-1">Creata da {upcomingMatch.createdByName}</p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className={`px-2.5 py-1 rounded-full border text-[11px] font-bold ${mySelectionStatus.kind === 'selected' ? 'bg-emerald-400/15 border-emerald-300/40 text-emerald-200' : mySelectionStatus.kind === 'waitlist' ? 'bg-amber-400/15 border-amber-300/40 text-amber-200' : 'bg-white/10 border-white/15 text-slate-300'}`}>
+            <span className={`px-2.5 py-1 rounded-full border text-[12px] font-bold ${mySelectionStatus.kind === 'selected' ? 'bg-emerald-400/15 border-emerald-300/40 text-emerald-200' : mySelectionStatus.kind === 'waitlist' ? 'bg-amber-400/15 border-amber-300/40 text-amber-200' : 'bg-white/10 border-white/15 text-slate-300'}`}>
               {mySelectionStatus.kind === 'selected'
                 ? 'Convocato'
                 : mySelectionStatus.kind === 'waitlist'
                   ? `Lista d’attesa #${mySelectionStatus.position}`
                   : 'Non confermato'}
             </span>
-            <span className="text-[11px] text-slate-400">
+            <span className="text-[12px] text-slate-400">
               {totalReadyMatch}/{maxPlayersMatch} in campo
               {upcomingMatch.mode === '5v5' && guestCount > 0 ? ` (inclusi ${guestCount} esterni)` : ''}
             </span>
           </div>
-          <div className="mt-3 grid grid-cols-1 gap-2 text-[11px]">
+          <div className="mt-3 grid grid-cols-1 gap-2 text-[12px]">
             <p className="text-slate-300">
               <strong className="text-emerald-300">Convocati ({selectedPlayers.length}/{memberCapacity}):</strong>{' '}
               {selectedPlayers.length
@@ -316,7 +316,7 @@ export function HomeScreen() {
           </div>
 
           <div className="mt-4">
-            <p className="text-[11px] text-slate-400 mb-2 font-medium">La tua presenza:</p>
+            <p className="text-[12px] text-slate-400 mb-2 font-medium">La tua presenza:</p>
             <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
@@ -348,7 +348,7 @@ export function HomeScreen() {
                 <span className="text-xs font-semibold text-white block">
                   {selectedPlayerIds.length}/{memberCapacity} convocati Brotherhood + {guestCount} {guestCount === 1 ? 'esterno' : 'esterni'}
                 </span>
-                <span className="text-[10px] text-slate-400">{coreConfirmed} confermati · esterni 0-5 riducono i posti membri</span>
+                <span className="text-[11px] text-slate-400">{coreConfirmed} confermati · esterni 0-5 riducono i posti membri</span>
               </div>
               {canManageUpcoming ? (
               <div className="flex items-center gap-1.5">
@@ -371,7 +371,7 @@ export function HomeScreen() {
                 </button>
               </div>
               ) : (
-                <span className="text-[10px] text-slate-500">Gestiti da creatore/admin</span>
+                <span className="text-[11px] text-slate-500">Gestiti da creatore/admin</span>
               )}
             </div>
           )}
@@ -384,14 +384,14 @@ export function HomeScreen() {
                   name={player.name}
                   color={player.color}
                   avatarUrl={player.avatarUrl || undefined}
-                  className="w-8 h-8 border-2 border-[#0E1626] text-[11px]"
+                  className="w-8 h-8 border-2 border-[#0E1626] text-[12px]"
                 />
               ))}
               {selectedPlayers.length === 0 && (
-                <span className="text-[11px] text-slate-400">Nessun convocato</span>
+                <span className="text-[12px] text-slate-400">Nessun convocato</span>
               )}
               {upcomingMatch.mode === '5v5' && guestCount > 0 && (
-                <div className="w-8 h-8 rounded-full bg-slate-800 border-2 border-dashed border-slate-500 flex items-center justify-center text-[9px] font-bold text-slate-300">
+                <div className="w-8 h-8 rounded-full bg-slate-800 border-2 border-dashed border-slate-500 flex items-center justify-center text-[10px] font-bold text-slate-300">
                   +{guestCount}E
                 </div>
               )}
@@ -426,31 +426,31 @@ onClick={() => openMatchDetail(upcomingMatch.id)}
           <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
             I tuoi numeri in Brotherhood
           </h4>
-          <span className="text-[11px] text-emerald-300 font-medium">Aggiornati live</span>
+          <span className="text-[12px] text-emerald-300 font-medium">Aggiornati live</span>
         </div>
         <div className="grid grid-cols-3 gap-2.5">
           <div className="liquid-glass-subtle rounded-[24px] p-3.5 text-center">
-            <span className="text-[10px] font-medium text-slate-400 block">Presenze</span>
+            <span className="text-[11px] font-medium text-slate-400 block">Presenze</span>
             <span className="text-2xl font-extrabold text-white mt-0.5 block">{myStats.presenze}</span>
-            <span className="text-[10px] text-slate-400 mt-0.5 block">partite</span>
+            <span className="text-[11px] text-slate-400 mt-0.5 block">partite</span>
           </div>
           <div className="liquid-glass-subtle rounded-[24px] p-3.5 text-center">
-            <span className="text-[10px] font-medium text-slate-400 block">Gol Segnati</span>
+            <span className="text-[11px] font-medium text-slate-400 block">Gol Segnati</span>
             <span className="text-2xl font-extrabold text-emerald-300 mt-0.5 block">{myStats.gol}</span>
-            <span className="text-[10px] text-slate-400 mt-0.5 block">
+            <span className="text-[11px] text-slate-400 mt-0.5 block">
               {(myStats.gol / Math.max(1, myStats.presenze)).toFixed(1)} / gara
             </span>
           </div>
           <div className="liquid-glass-subtle rounded-[24px] p-3.5 text-center">
-            <span className="text-[10px] font-medium text-slate-400 block">Media Voto</span>
+            <span className="text-[11px] font-medium text-slate-400 block">Media Voto</span>
             <span className="text-2xl font-extrabold text-amber-300 mt-0.5 block">
               {myStats.mediaVoto.toFixed(2)}
             </span>
-            <span className="text-[10px] text-slate-400 mt-0.5 block">su {myStats.presenze} gare</span>
+            <span className="text-[11px] text-slate-400 mt-0.5 block">su {myStats.presenze} gare</span>
           </div>
         </div>
         {myStats.presenze === 0 && (
-          <p className="text-[11px] text-slate-400 text-center mt-2">
+          <p className="text-[12px] text-slate-400 text-center mt-2">
             Le statistiche partiranno dalla prima partita completata.
           </p>
         )}

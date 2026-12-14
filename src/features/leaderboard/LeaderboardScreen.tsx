@@ -80,37 +80,37 @@ function PlayerInfoPopup({
         <p className="mt-1 break-all text-sm text-slate-300/80">{player.email}</p>
 
         {isAdminEmail(player.email) && (
-          <span className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-amber-300/50 bg-amber-400/15 px-3.5 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-amber-200">
+          <span className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-amber-300/50 bg-amber-400/15 px-3.5 py-1.5 text-[12px] font-extrabold uppercase tracking-wider text-amber-200">
             <Shield className="h-3.5 w-3.5" /> Admin dell’app
           </span>
         )}
 
-        <p className="mt-4 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+        <p className="mt-4 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
           {filterLabel}
         </p>
         <div className="mt-2 grid grid-cols-3 gap-2 rounded-3xl border border-white/10 bg-black/30 p-4">
           <div>
             <span className="block text-2xl font-extrabold text-white">{player.stats.presenze}</span>
-            <span className="mt-0.5 block text-[11px] text-slate-400">Presenze</span>
+            <span className="mt-0.5 block text-[12px] text-slate-400">Presenze</span>
           </div>
           <div>
             <span className="block text-2xl font-extrabold text-emerald-300">{player.stats.gol}</span>
-            <span className="mt-0.5 block text-[11px] text-slate-400">Gol</span>
+            <span className="mt-0.5 block text-[12px] text-slate-400">Gol</span>
           </div>
           <div>
             <span className="block text-2xl font-extrabold text-amber-300">
               {player.stats.mediaVoto.toFixed(2)}
             </span>
-            <span className="mt-0.5 block text-[11px] text-slate-400">Media Voto</span>
+            <span className="mt-0.5 block text-[12px] text-slate-400">Media Voto</span>
           </div>
         </div>
 
         <div className="mt-4 text-left">
-          <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+          <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
             Storico voti partita
           </span>
           {player.stats.matches.length === 0 ? (
-            <p className="mt-1.5 text-[11px] text-slate-400">
+            <p className="mt-1.5 text-[12px] text-slate-400">
               Nessuna partita completata in questo periodo.
             </p>
           ) : (
@@ -118,7 +118,7 @@ function PlayerInfoPopup({
               {player.stats.matches.map((match) => (
                 <div
                   key={match.matchId}
-                  className="flex items-center justify-between rounded-xl bg-black/30 px-2.5 py-1.5 text-[11px]"
+                  className="flex items-center justify-between rounded-xl bg-black/30 px-2.5 py-1.5 text-[12px]"
                 >
                   <span className="text-slate-300">{match.label}</span>
                   <span className="flex items-center gap-3">
@@ -162,7 +162,7 @@ export function LeaderboardScreen() {
                     <h3 className="text-base font-bold text-white">
                       Classifica Brotherhood
                     </h3>
-                    <p className="text-[11px] text-slate-400">
+                    <p className="text-[12px] text-slate-400">
                       {filterStartDate || filterEndDate
                         ? 'Intervallo personalizzato attivo'
                         : 'Intero storico • Solo membri fissi'}
@@ -176,7 +176,7 @@ export function LeaderboardScreen() {
                         setFilterStartDate('');
                         setFilterEndDate('');
                       }}
-                      className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-[10px] font-semibold text-emerald-300 transition-colors"
+                      className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-semibold text-emerald-300 transition-colors"
                     >
                       Reset date
                     </button>
@@ -186,7 +186,7 @@ export function LeaderboardScreen() {
                 {/* Selettore Data Inizio - Data Fine */}
                 <div className="grid grid-cols-2 gap-2 mb-3.5 p-2.5 rounded-2xl bg-black/30 border border-white/10">
                   <div className="min-w-0">
-                    <label className="block text-[10px] font-medium text-slate-400 mb-1 ml-1">
+                    <label className="block text-[11px] font-medium text-slate-400 mb-1 ml-1">
                       Data inizio
                     </label>
                     <input
@@ -198,7 +198,7 @@ export function LeaderboardScreen() {
                     />
                   </div>
                   <div className="min-w-0">
-                    <label className="block text-[10px] font-medium text-slate-400 mb-1 ml-1">
+                    <label className="block text-[11px] font-medium text-slate-400 mb-1 ml-1">
                       Data fine
                     </label>
                     <input
@@ -212,7 +212,7 @@ export function LeaderboardScreen() {
                 </div>
 
                 {/* Filtri ordinamento decrescente per le 3 metriche */}
-                <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                   Ordina per (dal più alto al più basso)
                 </p>
                 <div className="grid grid-cols-3 gap-2 mb-4" role="group" aria-label="Ordina classifica">
@@ -265,11 +265,11 @@ export function LeaderboardScreen() {
                           <div>
                             <p className="text-xs font-bold text-white">
                               {player.name}{' '}
-                              <span className="text-[10px] text-slate-400 font-normal">
+                              <span className="text-[11px] text-slate-400 font-normal">
                                 ({player.role})
                               </span>
                             </p>
-                            <p className="text-[11px] text-slate-300/80 mt-0.5">
+                            <p className="text-[12px] text-slate-300/80 mt-0.5">
                               <strong className="text-white">
                                 {player.stats.presenze}
                               </strong>{' '}
@@ -286,7 +286,7 @@ export function LeaderboardScreen() {
                           <span className="px-2.5 py-1 rounded-xl bg-amber-400/15 border border-amber-300/30 text-xs font-extrabold text-amber-300 block">
                             {player.stats.mediaVoto.toFixed(2)}
                           </span>
-                          <span className="text-[9px] text-slate-400 mt-0.5 block">
+                          <span className="text-[10px] text-slate-400 mt-0.5 block">
                             media voto
                           </span>
                         </div>

@@ -51,9 +51,9 @@ export function ProfileScreen() {
                 <p className="text-xs text-emerald-300 font-medium">
                   Ruoli preferiti: {profile?.favoriteRoles.join(' • ') || 'Da impostare'}
                 </p>
-                <p className="text-[11px] text-slate-400 mt-0.5">{authUser?.email}</p>
+                <p className="text-[12px] text-slate-400 mt-0.5">{authUser?.email}</p>
                 {isAdmin && (
-                  <span className="mt-2 inline-flex items-center gap-1 rounded-full border border-amber-300/40 bg-amber-400/15 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-amber-200">
+                  <span className="mt-2 inline-flex items-center gap-1 rounded-full border border-amber-300/40 bg-amber-400/15 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-amber-200">
                     <ShieldCheck className="h-3 w-3" /> Admin dell’app
                   </span>
                 )}
@@ -63,19 +63,19 @@ export function ProfileScreen() {
                     <span className="text-base font-extrabold text-white block">
                       {myStats.presenze}
                     </span>
-                    <span className="text-[10px] text-slate-400">Presenze</span>
+                    <span className="text-[11px] text-slate-400">Presenze</span>
                   </div>
                   <div>
                     <span className="text-base font-extrabold text-emerald-300 block">
                       {myStats.gol}
                     </span>
-                    <span className="text-[10px] text-slate-400">Gol</span>
+                    <span className="text-[11px] text-slate-400">Gol</span>
                   </div>
                   <div>
                     <span className="text-base font-extrabold text-amber-300 block">
                       {myStats.mediaVoto.toFixed(2)}
                     </span>
-                    <span className="text-[10px] text-slate-400">Media Voto</span>
+                    <span className="text-[11px] text-slate-400">Media Voto</span>
                   </div>
                 </div>
 
@@ -100,7 +100,7 @@ export function ProfileScreen() {
                     ownerNames={avatarClaimOwnerNames}
                   />
                   {avatarClaimWarning && (
-                    <p className="mt-2 rounded-2xl border border-amber-300/30 bg-amber-400/10 px-3 py-2 text-center text-[11px] leading-relaxed text-amber-100">
+                    <p className="mt-2 rounded-2xl border border-amber-300/30 bg-amber-400/10 px-3 py-2 text-center text-[12px] leading-relaxed text-amber-100">
                       {avatarClaimWarning}
                     </p>
                   )}
@@ -126,7 +126,7 @@ export function ProfileScreen() {
                     </span>
                     <div className="min-w-0">
                       <h4 className="text-sm font-bold text-white">Notifiche</h4>
-                      <p className="text-[11px] leading-relaxed text-slate-300/85 mt-0.5">
+                      <p className="text-[12px] leading-relaxed text-slate-300/85 mt-0.5">
                         {pushStatus === 'subscribed' &&
                           'Attive su questo dispositivo per nuova partita e pagelle aperte.'}
                         {(pushStatus === 'default' || pushStatus === 'granted-unsubscribed') &&

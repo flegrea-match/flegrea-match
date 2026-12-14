@@ -49,7 +49,7 @@ export function BottomDock() {
                     }`}
                   />
                   <span
-                    className={`text-[10px] tracking-tight ${
+                    className={`text-[11px] tracking-tight ${
                       isActive ? 'font-bold text-white' : 'font-medium'
                     }`}
                   >

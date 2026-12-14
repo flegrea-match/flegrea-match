@@ -40,7 +40,7 @@ export function OnboardingScreen() {
               <ArrowLeft className="w-3.5 h-3.5" /> Torna al profilo
             </button>
           )}
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-400/15 border border-emerald-300/30 text-[11px] font-semibold text-emerald-300 mb-2">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-400/15 border border-emerald-300/30 text-[12px] font-semibold text-emerald-300 mb-2">
             <Sparkles className="w-3.5 h-3.5" />
             <span>{isEditingProfile ? 'Modifica Profilo' : 'Primo Accesso • Benvenuto'}</span>
           </div>
@@ -101,7 +101,7 @@ export function OnboardingScreen() {
                 ownerNames={avatarClaimOwnerNames}
               />
               {avatarClaimWarning && (
-                <p className="mt-2 rounded-2xl border border-amber-300/30 bg-amber-400/10 px-3 py-2 text-center text-[11px] leading-relaxed text-amber-100">
+                <p className="mt-2 rounded-2xl border border-amber-300/30 bg-amber-400/10 px-3 py-2 text-center text-[12px] leading-relaxed text-amber-100">
                   {avatarClaimWarning}
                 </p>
               )}
@@ -111,7 +111,7 @@ export function OnboardingScreen() {
           {/* Nome e Numero di Maglia */}
           <div className="grid grid-cols-3 gap-2.5">
             <div className="col-span-2">
-              <label className="block text-[11px] font-medium text-slate-300 mb-1 ml-1">
+              <label className="block text-[12px] font-medium text-slate-300 mb-1 ml-1">
                 Come ti chiami
               </label>
               <div className="relative">
@@ -128,7 +128,7 @@ export function OnboardingScreen() {
             </div>
 
             <div>
-              <label className="block text-[11px] font-medium text-slate-300 mb-1 ml-1">
+              <label className="block text-[12px] font-medium text-slate-300 mb-1 ml-1">
                 Numero
               </label>
               <div className="relative">
@@ -150,10 +150,10 @@ export function OnboardingScreen() {
           {/* Ruoli Favoriti (Multi-selezione non fissa) */}
           <div>
             <div className="flex items-center justify-between mb-1.5 ml-1 mr-1">
-              <label className="text-[11px] font-medium text-slate-300">
+              <label className="text-[12px] font-medium text-slate-300">
                 Ruoli favoriti
               </label>
-              <span className="text-[10px] text-slate-400">
+              <span className="text-[11px] text-slate-400">
                 Anche più di uno, non vincolanti
               </span>
             </div>
@@ -194,7 +194,7 @@ export function OnboardingScreen() {
           </button>
         </form>
 
-        <p className="text-center text-[11px] text-slate-400">
+        <p className="text-center text-[12px] text-slate-400">
           Potrai modificare ruoli, avatar e numero in qualsiasi momento dal tuo Profilo.
         </p>
       </div>

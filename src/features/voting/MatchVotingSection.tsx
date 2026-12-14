@@ -42,7 +42,7 @@ function VoteSliderRow({
                 ({getEffectiveMatchRole(match, player)})
               </span>
             </h4>
-            <span className="text-[11px] font-medium text-emerald-300">
+            <span className="text-[12px] font-medium text-emerald-300">
               {goals} {goals === 1 ? 'gol segnato' : 'gol segnati'}
             </span>
           </div>
@@ -83,7 +83,7 @@ function VoteSliderRow({
           <Plus className="h-4 w-4" />
         </button>
       </div>
-      <div className="mx-12 mt-1.5 flex justify-between text-[9px] font-semibold text-slate-500">
+      <div className="mx-12 mt-1.5 flex justify-between text-[10px] font-semibold text-slate-500">
         <span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span>
       </div>
     </div>
@@ -123,12 +123,12 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
           <h3 className="flex items-center gap-1.5 text-sm font-bold text-white">
             <Star className="h-4 w-4 text-amber-300" /> Voti e pagelle
           </h3>
-          <p className="mt-0.5 text-[11px] text-slate-400">
+          <p className="mt-0.5 text-[12px] text-slate-400">
             Scorri la barra da 4.0 a 10.0. Gli esterni non registrati non si possono votare.
           </p>
         </div>
         {match.status === 'voting' && (
-          <span className="shrink-0 rounded-full border border-amber-300/30 bg-amber-400/15 px-2.5 py-1 text-[10px] font-bold text-amber-200">
+          <span className="shrink-0 rounded-full border border-amber-300/30 bg-amber-400/15 px-2.5 py-1 text-[11px] font-bold text-amber-200">
             {selectedMatchVotingProgress.submitted}/{selectedMatchVotingProgress.total} voti dati
           </span>
         )}
@@ -176,7 +176,7 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
           </div>
           {myVotes.length > 0 && (
             <div className="liquid-glass-subtle space-y-1.5 rounded-[24px] p-4">
-              <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <h4 className="text-[12px] font-bold uppercase tracking-wider text-slate-400">
                 I voti che hai dato
               </h4>
               {myVotes.map((vote) => (
@@ -221,7 +221,7 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
               Completa partita
             </button>
             ) : (
-              <p className="mt-3 text-[11px] text-slate-400">La chiusura è gestita da creatore o admin.</p>
+              <p className="mt-3 text-[12px] text-slate-400">La chiusura è gestita da creatore o admin.</p>
             )}
           </div>
         )}
@@ -261,7 +261,7 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
 
       {match.status === 'completed' && (
         <div className="space-y-2">
-          <p className="px-1 text-[11px] text-slate-400">
+          <p className="px-1 text-[12px] text-slate-400">
             Pagelle chiuse: media dei voti ricevuti dai compagni che hanno giocato.
           </p>
           {[...playedPlayers]
@@ -286,7 +286,7 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
                   />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-bold text-white">{player.name}</p>
-                    <p className="text-[11px] text-slate-400">
+                    <p className="text-[12px] text-slate-400">
                       {getEffectiveMatchRole(match, player)} • {goals} {goals === 1 ? 'gol' : 'gol'}
                     </p>
                   </div>

@@ -115,7 +115,7 @@ export function ResultScreen() {
         </button>
         <div className="text-center">
           <h2 className="text-sm font-bold text-white">Risultato partita</h2>
-          <span className="text-[10px] text-emerald-300 font-medium">
+          <span className="text-[11px] text-emerald-300 font-medium">
             {resultMatch.dateLabel} • {resultMatch.mode}
           </span>
         </div>
@@ -158,7 +158,7 @@ export function ResultScreen() {
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
             Giocanti e marcatori
           </h3>
-          <p className="text-[11px] text-slate-400 mt-1 mb-3">
+          <p className="text-[12px] text-slate-400 mt-1 mb-3">
             Conferma chi ha effettivamente giocato (massimo {memberCapacity} membri) e inserisci i gol. Solo i giocanti potranno votare, essere votati e accumulare statistiche.
           </p>
           {confirmedPlayers.length === 0 ? (
@@ -193,9 +193,9 @@ export function ResultScreen() {
                     />
                     <div className="flex-1 min-w-0">
                       <p className="text-xs font-bold text-white truncate">{player.name}</p>
-                      <p className="text-[10px] text-slate-400">{selectionLabel} • {getEffectiveMatchRole(resultMatch, player)}</p>
+                      <p className="text-[11px] text-slate-400">{selectionLabel} • {getEffectiveMatchRole(resultMatch, player)}</p>
                     </div>
-                    <label className="flex items-center gap-1.5 text-[10px] text-slate-400">
+                    <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
                       Gol
                       <input
                         type="number"

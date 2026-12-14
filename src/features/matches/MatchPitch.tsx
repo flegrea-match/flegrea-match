@@ -48,10 +48,10 @@ function PitchSlot({
               name={assignment.player.name}
               color={assignment.player.color}
               avatarUrl={assignment.player.avatarUrl}
-              className={`h-9 w-9 border-2 text-[10px] shadow-lg ${selected ? 'border-amber-200 ring-2 ring-amber-300 ring-offset-2 ring-offset-emerald-950/40' : isOwn ? 'border-emerald-300 ring-2 ring-emerald-300/80 ring-offset-2 ring-offset-emerald-950/40' : 'border-white/70'}`}
+              className={`h-9 w-9 border-2 text-[11px] shadow-lg ${selected ? 'border-amber-200 ring-2 ring-amber-300 ring-offset-2 ring-offset-emerald-950/40' : isOwn ? 'border-emerald-300 ring-2 ring-emerald-300/80 ring-offset-2 ring-offset-emerald-950/40' : 'border-white/70'}`}
             />
           ) : (
-            <span className={`flex h-9 w-9 items-center justify-center rounded-full text-[10px] font-extrabold shadow-lg ${toneClass} ${selected ? 'ring-2 ring-amber-300 ring-offset-2 ring-offset-emerald-950/40' : isOwn ? 'ring-2 ring-emerald-300 ring-offset-2 ring-offset-emerald-950/40' : ''}`}>
+            <span className={`flex h-9 w-9 items-center justify-center rounded-full text-[11px] font-extrabold shadow-lg ${toneClass} ${selected ? 'ring-2 ring-amber-300 ring-offset-2 ring-offset-emerald-950/40' : isOwn ? 'ring-2 ring-emerald-300 ring-offset-2 ring-offset-emerald-950/40' : ''}`}>
               {assignment.player.name.slice(0, 2).toUpperCase()}
             </span>
           )}
@@ -61,7 +61,7 @@ function PitchSlot({
             </span>
           )}
         </span>
-        <span className={`mt-0.5 max-w-[92px] truncate rounded px-1.5 text-[9px] font-semibold text-white ${selected ? 'bg-amber-950/90 ring-1 ring-amber-300' : isOwn ? 'bg-emerald-950/85 ring-1 ring-emerald-300/60' : 'bg-black/60'}`}>
+        <span className={`mt-0.5 max-w-[92px] truncate rounded px-1.5 text-[10px] font-semibold text-white ${selected ? 'bg-amber-950/90 ring-1 ring-amber-300' : isOwn ? 'bg-emerald-950/85 ring-1 ring-emerald-300/60' : 'bg-black/60'}`}>
           {assignment.player.name} • {assignment.slot.label}
         </span>
       </>
@@ -90,7 +90,7 @@ function PitchSlot({
   const content = (
     <>
       <span
-        className={`flex h-9 w-9 items-center justify-center rounded-full text-[9px] font-extrabold shadow-lg ${
+        className={`flex h-9 w-9 items-center justify-center rounded-full text-[10px] font-extrabold shadow-lg ${
           selected
             ? 'border-2 border-amber-200 bg-amber-300/35 text-amber-50 ring-2 ring-amber-300/70'
             : movable
@@ -100,7 +100,7 @@ function PitchSlot({
       >
         {assignment.kind === 'guest' ? 'EST' : saving ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : '+'}
       </span>
-      <span className={`mt-0.5 max-w-[86px] truncate rounded px-1.5 text-[9px] font-semibold ${selected ? 'bg-amber-950/90 text-amber-100 ring-1 ring-amber-300' : movable ? 'bg-emerald-950/85 text-emerald-100 ring-1 ring-emerald-300/50' : 'bg-black/60 text-amber-100'}`}>
+      <span className={`mt-0.5 max-w-[86px] truncate rounded px-1.5 text-[10px] font-semibold ${selected ? 'bg-amber-950/90 text-amber-100 ring-1 ring-amber-300' : movable ? 'bg-emerald-950/85 text-emerald-100 ring-1 ring-emerald-300/50' : 'bg-black/60 text-amber-100'}`}>
         {assignment.kind === 'guest' ? `Esterno ${assignment.guestIndex}` : 'Slot libero'} • {assignment.slot.label}
       </span>
     </>
@@ -290,7 +290,7 @@ export function MatchPitch({
           <div className="pointer-events-none absolute bottom-2.5 left-1/2 h-12 w-32 -translate-x-1/2 rounded-t-xl border-x border-t border-white/20" />
 
           <div className="relative z-10 flex h-[47%] flex-col justify-between pt-0.5">
-            <span className="absolute left-1 top-0 rounded-full bg-white/90 px-2 py-0.5 text-[9px] font-bold uppercase text-slate-950 shadow">
+            <span className="absolute left-1 top-0 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-950 shadow">
               Bianchi
             </span>
             <div className="flex justify-center">{renderPitchSlot(whiteSlots[0], 'white')}</div>
@@ -303,7 +303,7 @@ export function MatchPitch({
           </div>
 
           <div className="relative z-10 flex h-[47%] flex-col justify-between pb-0.5">
-            <span className="absolute bottom-0 right-1 rounded-full border border-emerald-400/60 bg-slate-950 px-2 py-0.5 text-[9px] font-bold uppercase text-emerald-300 shadow">
+            <span className="absolute bottom-0 right-1 rounded-full border border-emerald-400/60 bg-slate-950 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-300 shadow">
               Neri
             </span>
             <div className="flex justify-center">{renderPitchSlot(blackSlots[4], 'dark')}</div>
@@ -323,16 +323,16 @@ export function MatchPitch({
           <div className="pointer-events-none absolute bottom-2.5 left-1/2 h-12 w-36 -translate-x-1/2 rounded-t-xl border-x border-t border-white/20" />
 
           <div className="relative z-10 flex h-[31%] flex-col items-center justify-center pt-1 text-center">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/40 bg-rose-500/25 px-3 py-1 text-[10px] font-bold text-rose-200 shadow">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/40 bg-rose-500/25 px-3 py-1 text-[11px] font-bold text-rose-200 shadow">
               <Swords className="h-3 w-3" /> Avversari Esterni (8 giocatori)
             </span>
-            <p className="mt-1.5 max-w-[230px] text-[10px] text-slate-300/80">
+            <p className="mt-1.5 max-w-[230px] text-[11px] text-slate-300/80">
               Squadra esterna non censita • Si registra solo il punteggio finale
             </p>
           </div>
 
           <div className="relative z-10 flex h-[66%] flex-col justify-between pb-1">
-            <span className="self-end rounded-full bg-emerald-400 px-2 py-0.5 text-[9px] font-bold uppercase text-slate-950 shadow">
+            <span className="self-end rounded-full bg-emerald-400 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-950 shadow">
               Brotherhood (3-2-2)
             </span>
             <div className="flex justify-center gap-12">
@@ -354,19 +354,19 @@ export function MatchPitch({
       )}
       {editable && selectedOccupant ? (
         <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-300/35 bg-amber-400/15 px-3 py-2">
-          <p className="text-[11px] font-semibold text-amber-100">
+          <p className="text-[12px] font-semibold text-amber-100">
             {selectedOccupant.label} selezionato: tocca uno slot libero per spostarlo.
           </p>
           <button
             type="button"
             onClick={() => setSelectedOccupant(null)}
-            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-bold text-white active:scale-95"
+            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-bold text-white active:scale-95"
           >
             <X className="h-3 w-3" /> Annulla
           </button>
         </div>
       ) : editable && (ownAssignment || isAdmin || canManageGuests) ? (
-        <p className="px-1 text-center text-[10px] font-semibold text-emerald-200/90">
+        <p className="px-1 text-center text-[11px] font-semibold text-emerald-200/90">
           {isAdmin
             ? 'Tocca un giocatore o un esterno, poi uno slot libero per spostarlo.'
             : canManageGuests
@@ -375,7 +375,7 @@ export function MatchPitch({
         </p>
       ) : null}
       {!editable && (
-        <p className="px-1 text-center text-[10px] font-semibold text-slate-400">
+        <p className="px-1 text-center text-[11px] font-semibold text-slate-400">
           Formazione in sola lettura: la partita è terminata.
         </p>
       )}

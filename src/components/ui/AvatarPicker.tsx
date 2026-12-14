@@ -26,10 +26,10 @@ export function AvatarPicker({
 }: AvatarPickerProps) {
   return (
     <div className="w-full">
-      <p className="text-[13px] font-semibold text-slate-200 mb-1 text-center">
+      <p className="text-[14px] font-semibold text-slate-200 mb-1 text-center">
         Scegli un campione
       </p>
-      <p className="text-[10px] leading-snug text-slate-400 mb-3 text-center">
+      <p className="text-[11px] leading-snug text-slate-400 mb-3 text-center">
         20 campioni per ruolo. Ogni campione può appartenere a un solo membro.
       </p>
       <div className="grid grid-cols-4 gap-x-2 gap-y-3">
@@ -97,7 +97,7 @@ export function AvatarPicker({
                 )}
               </span>
               <span
-                className={`w-full truncate text-[10px] leading-[13px] font-semibold text-center ${
+                className={`w-full truncate text-[11px] leading-[14px] font-semibold text-center ${
                   selected && !occupiedByOther
                     ? 'text-emerald-300'
                     : occupiedByOther
@@ -108,7 +108,7 @@ export function AvatarPicker({
                 {preset.label}
               </span>
               <span
-                className={`w-full truncate text-[9px] leading-[11px] font-medium text-center ${
+                className={`w-full truncate text-[10px] leading-[12px] font-medium text-center ${
                   status.kind === 'mine'
                     ? 'text-emerald-300/90'
                     : occupiedByOther

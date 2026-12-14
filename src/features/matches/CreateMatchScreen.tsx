@@ -35,7 +35,7 @@ export function CreateMatchScreen() {
 
           <div className="text-center">
             <h2 className="text-sm font-bold text-white">Nuova Partita</h2>
-            <span className="text-[10px] text-emerald-300 font-medium">
+            <span className="text-[11px] text-emerald-300 font-medium">
               Organizzata da {profile?.name || 'membro'}
             </span>
           </div>
@@ -47,7 +47,7 @@ export function CreateMatchScreen() {
           <form onSubmit={handleCreateMatchSubmit} className="liquid-glass rounded-[32px] p-5 space-y-4">
             {/* Formato Partita */}
             <div>
-              <label className="block text-[11px] font-medium text-slate-300 mb-1.5 ml-1">
+              <label className="block text-[12px] font-medium text-slate-300 mb-1.5 ml-1">
                 Formato partita
               </label>
               <div className="grid grid-cols-2 gap-2.5">
@@ -61,7 +61,7 @@ export function CreateMatchScreen() {
                   }`}
                 >
                   <span className="text-xs font-bold block">5 vs 5 Interna</span>
-                  <span className="text-[10px] text-slate-300/80 block mt-0.5">
+                  <span className="text-[11px] text-slate-300/80 block mt-0.5">
                     Tra noi + 0-5 esterni
                   </span>
                 </button>
@@ -76,7 +76,7 @@ export function CreateMatchScreen() {
                   }`}
                 >
                   <span className="text-xs font-bold block">8 vs 8 Esterna</span>
-                  <span className="text-[10px] text-slate-300/80 block mt-0.5">
+                  <span className="text-[11px] text-slate-300/80 block mt-0.5">
                     Noi 8 vs avversari
                   </span>
                 </button>
@@ -86,7 +86,7 @@ export function CreateMatchScreen() {
             {/* Data e Ora */}
             <div className="grid grid-cols-2 gap-2.5">
               <div className="min-w-0">
-                <label className="block text-[11px] font-medium text-slate-300 mb-1 ml-1">
+                <label className="block text-[12px] font-medium text-slate-300 mb-1 ml-1">
                   Data
                 </label>
                 <input
@@ -98,7 +98,7 @@ export function CreateMatchScreen() {
                 />
               </div>
               <div className="min-w-0">
-                <label className="block text-[11px] font-medium text-slate-300 mb-1 ml-1">
+                <label className="block text-[12px] font-medium text-slate-300 mb-1 ml-1">
                   Orario
                 </label>
                 <input
@@ -113,7 +113,7 @@ export function CreateMatchScreen() {
 
             {/* Campo / Struttura */}
             <div>
-              <label className="block text-[11px] font-medium text-slate-300 mb-1 ml-1">
+              <label className="block text-[12px] font-medium text-slate-300 mb-1 ml-1">
                 Campo di gioco
               </label>
               <div className="relative">

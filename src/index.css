@@ -37,6 +37,8 @@ body,
 }
 
 html {
+  /* Leggibilità mobile: base 17px, le utility rem Tailwind scalano ~+6%. */
+  font-size: 17px;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }

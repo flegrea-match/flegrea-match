@@ -67,7 +67,7 @@ export function MatchManagementSection({ match, isEnded }: MatchManagementSectio
         <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-300">
           <ShieldCheck className="h-4 w-4 text-amber-300" /> Gestione partita
         </h3>
-        <span className="rounded-full border border-amber-300/35 bg-amber-400/15 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-amber-200">
+        <span className="rounded-full border border-amber-300/35 bg-amber-400/15 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-amber-200">
           {isAdmin ? 'Admin' : 'Creatore'}
         </span>
       </div>
@@ -85,7 +85,7 @@ export function MatchManagementSection({ match, isEnded }: MatchManagementSectio
       {canEdit && editing && (
         <form onSubmit={(event) => void submitEdit(event)} className="space-y-3 rounded-2xl border border-white/10 bg-black/25 p-3">
           <div className="grid grid-cols-2 gap-2.5">
-            <label className="min-w-0 text-[11px] font-semibold text-slate-300">
+            <label className="min-w-0 text-[12px] font-semibold text-slate-300">
               Giorno
               <input
                 type="date"
@@ -95,7 +95,7 @@ export function MatchManagementSection({ match, isEnded }: MatchManagementSectio
                 className="liquid-input liquid-date-time mt-1 px-3 py-2.5 text-white"
               />
             </label>
-            <label className="min-w-0 text-[11px] font-semibold text-slate-300">
+            <label className="min-w-0 text-[12px] font-semibold text-slate-300">
               Orario
               <input
                 type="time"
@@ -106,7 +106,7 @@ export function MatchManagementSection({ match, isEnded }: MatchManagementSectio
               />
             </label>
           </div>
-          <label className="block text-[11px] font-semibold text-slate-300">
+          <label className="block text-[12px] font-semibold text-slate-300">
             Campo di gioco
             <input
               type="text"
@@ -143,7 +143,7 @@ export function MatchManagementSection({ match, isEnded }: MatchManagementSectio
             <p className="flex items-center gap-1.5 text-xs font-bold text-white">
               <Users className="h-3.5 w-3.5 text-emerald-300" /> Esterni temporanei
             </p>
-            <p className="mt-0.5 text-[10px] leading-relaxed text-slate-400">
+            <p className="mt-0.5 text-[11px] leading-relaxed text-slate-400">
               Tocca un esterno sul campo, poi uno slot libero per spostarlo.
             </p>
           </div>
@@ -209,7 +209,7 @@ export function MatchManagementSection({ match, isEnded }: MatchManagementSectio
       {canDelete && confirmingDelete && (
         <div className="space-y-2 rounded-2xl border border-rose-400/40 bg-rose-500/15 p-3" role="alert">
           <p className="text-xs font-bold text-rose-100">Eliminare definitivamente questa partita?</p>
-          <p className="text-[11px] leading-relaxed text-rose-100/80">
+          <p className="text-[12px] leading-relaxed text-rose-100/80">
             Verranno rimossi anche voti e pagelle collegati. L’azione non si può annullare.
           </p>
           <div className="grid grid-cols-2 gap-2">

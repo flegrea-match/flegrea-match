@@ -31,7 +31,7 @@ export function LoginScreen() {
             <FootballEmblem className="w-10 h-10 text-emerald-300 drop-shadow-[0_0_12px_rgba(52,211,153,0.6)]" />
           </div>
 
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[11px] font-medium text-emerald-300 mb-2">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[12px] font-medium text-emerald-300 mb-2">
             <ShieldCheck className="w-3.5 h-3.5" />
             <span>Accesso Riservato ai Membri</span>
           </div>
@@ -47,7 +47,7 @@ export function LoginScreen() {
         <div className="liquid-glass rounded-[34px] p-6 my-6">
           <form onSubmit={handleAuthSubmit} className="space-y-4">
             <div>
-              <label className="block text-[11px] font-medium text-slate-300 mb-1.5 ml-1">
+              <label className="block text-[12px] font-medium text-slate-300 mb-1.5 ml-1">
                 Email
               </label>
               <div className="relative">
@@ -66,14 +66,14 @@ export function LoginScreen() {
 
             <div>
               <div className="flex items-center justify-between mb-1.5 ml-1 mr-1">
-                <label className="text-[11px] font-medium text-slate-300">
+                <label className="text-[12px] font-medium text-slate-300">
                   Password
                 </label>
                 <button
                   type="button"
                   disabled={authLoading}
                   onClick={() => void handlePasswordReset()}
-                  className="text-[11px] text-emerald-300 hover:text-emerald-200"
+                  className="text-[12px] text-emerald-300 hover:text-emerald-200"
                 >
                   Dimenticata?
                 </button>
@@ -127,7 +127,7 @@ export function LoginScreen() {
         </div>
 
         <div className="text-center space-y-2">
-          <p className="text-[11px] text-slate-400">
+          <p className="text-[12px] text-slate-400">
             Account gestiti dall&apos;amministratore • Firebase Auth
           </p>
         </div>

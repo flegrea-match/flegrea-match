@@ -19,8 +19,8 @@ export function TopBar() {
   } = useBrotherhood();
 
   return (
-        <header className="relative z-10 px-4 pt-[calc(env(safe-area-inset-top)+32px)] pb-3 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2.5">
+        <header className="relative z-10 px-3.5 pt-[calc(env(safe-area-inset-top)+32px)] pb-3 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex min-w-0 items-center gap-2">
             <div className="liquid-glass relative h-10 w-10 shrink-0 rounded-2xl p-0.5">
               <img
                 src="/icon-192.png"
@@ -31,16 +31,16 @@ export function TopBar() {
             </div>
             <div>
               <div className="flex items-baseline gap-1.5">
-                <h2 className="whitespace-nowrap text-[15px] font-bold tracking-tight text-white leading-none">
+                <h2 className="whitespace-nowrap text-[16px] font-bold tracking-tight text-white leading-none">
                   FlegreaMatch
                 </h2>
-                <span className="shrink-0 whitespace-nowrap text-[9px] font-semibold uppercase tracking-wide text-emerald-300/70">
+                <span className="shrink-0 whitespace-nowrap text-[10px] font-semibold uppercase tracking-wide text-emerald-300/70">
                   {APP_VERSION_LABEL}
                 </span>
               </div>
               <button
                 onClick={handleCopyInvite}
-                className="mt-1 inline-flex items-center gap-1 text-[11px] text-slate-300/80 hover:text-emerald-300 transition-colors"
+                className="mt-1 inline-flex items-center gap-1 text-[12px] text-slate-300/80 hover:text-emerald-300 transition-colors"
               >
                 <span className="text-emerald-300/90 font-medium">
                   {friends.length} {friends.length === 1 ? 'membro' : 'membri'}
@@ -51,10 +51,10 @@ export function TopBar() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               onClick={() => void handleSignOut()}
-              className="liquid-glass-subtle px-3 py-2 rounded-full text-[11px] font-medium text-slate-200 hover:text-white flex items-center gap-1.5 active:scale-95 transition-transform"
+              className="liquid-glass-subtle px-2.5 py-2 rounded-full text-[12px] font-medium text-slate-200 hover:text-white flex items-center gap-1.5 active:scale-95 transition-transform"
             >
               <LogOut className="w-3.5 h-3.5 text-emerald-300" />
               <span>Esci</span>
