@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
   assignFormationPlayers,
   assignPitchSlots,
-  canEditOwnPitchRole,
   canMoveToPitchSlot,
   getEffectiveMatchRole,
   getPitchSlots,
   nextRoleOverrides,
+  guestIdForIndex,
+  isPitchSlotExplicitlyOccupied,
+  nextGuestSlotOverrides,
   nextSlotOverrides,
+  pruneGuestSlotOverrides,
   sortPlayersByMatchRole,
 } from './matchRoles';
 import type { MatchRecord, Player, Role } from './types';
@@ -99,21 +102,6 @@ describe('ruolo tattico nella singola partita', () => {
     ]);
   });
 
-  it('rende modificabile dal campo solo il proprio gettone da convocato', () => {
-    expect(canEditOwnPitchRole(match, match.selectedPlayerIds!, 'domenico', 'domenico')).toBe(true);
-    expect(canEditOwnPitchRole(match, match.selectedPlayerIds!, 'andrea', 'domenico')).toBe(false);
-    expect(canEditOwnPitchRole(match, ['andrea', 'marco'], 'domenico', 'domenico')).toBe(false);
-    expect(
-      canEditOwnPitchRole(
-        { status: 'voting' },
-        match.selectedPlayerIds!,
-        'domenico',
-        'domenico',
-      ),
-    ).toBe(false);
-    expect(canEditOwnPitchRole(match, match.selectedPlayerIds!, 'domenico', null)).toBe(false);
-  });
-
   it('aggiorna solo la propria chiave preservando gli override altrui', () => {
     expect(nextRoleOverrides({ andrea: 'POR' }, 'domenico', 'ATT')).toEqual({
       andrea: 'POR',
@@ -196,6 +184,52 @@ describe('ruolo tattico nella singola partita', () => {
     expect(
       explicit.find((assignment) => assignment.kind === 'player')?.slot.id,
     ).toBe('brotherhood-att-right');
+  });
+
+  it('esterni hanno identità stabile, slot esplicito e movimento senza duplicati', () => {
+    const domenico = player('domenico', 'Domenico', ['EST']);
+    const assignments = assignPitchSlots(
+      {
+        ...match,
+        guestCount: 2,
+        slotOverrides: { domenico: 'white-es' },
+        guestSlotOverrides: { 'guest-1': 'black-att' },
+      },
+      [domenico],
+    );
+    const guests = assignments.filter((assignment) => assignment.kind === 'guest');
+    expect(guestIdForIndex(1)).toBe('guest-1');
+    expect(guests).toHaveLength(2);
+    expect(guests.find((assignment) => assignment.kind === 'guest' && assignment.guestId === 'guest-1')).toMatchObject({
+      slot: { id: 'black-att' },
+      explicit: true,
+    });
+    expect(new Set(assignments.map((assignment) => assignment.slot.id)).size).toBe(10);
+    expect(nextGuestSlotOverrides({ 'guest-1': 'black-att' }, 'guest-2', 'white-por')).toEqual({
+      'guest-1': 'black-att',
+      'guest-2': 'white-por',
+    });
+    expect(pruneGuestSlotOverrides({ 'guest-1': 'black-att', 'guest-3': 'white-por' }, 2)).toEqual({
+      'guest-1': 'black-att',
+    });
+  });
+
+  it('slot esplicito di giocatore o esterno non è rubabile', () => {
+    const occupied = {
+      slotOverrides: { domenico: 'white-es' },
+      guestSlotOverrides: { 'guest-1': 'black-att' },
+    };
+    expect(isPitchSlotExplicitlyOccupied(occupied, 'white-es')).toBe(true);
+    expect(isPitchSlotExplicitlyOccupied(occupied, 'black-att')).toBe(true);
+    expect(
+      isPitchSlotExplicitlyOccupied(occupied, 'black-att', {
+        kind: 'guest',
+        guestId: 'guest-1',
+        guestIndex: 1,
+        label: 'Esterno 1',
+      }),
+    ).toBe(false);
+    expect(isPitchSlotExplicitlyOccupied(occupied, 'white-por')).toBe(false);
   });
 
   it('aggiorna solo la propria chiave slot preservando gli altri', () => {

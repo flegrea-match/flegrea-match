@@ -14,15 +14,16 @@ import {
   X,
 } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
-import { MatchRoleSelector } from '../../components/ui/MatchRoleSelector';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
+import { canManageMatchOperations } from '../../domain/matchManagement';
 import { getEffectiveMatchRole } from '../../domain/matchRoles';
 
 export function HomeScreen() {
   const {
     setScreenMode,
     profile,
-    currentPlayer,
+    authUser,
+    isAdmin,
     friends,
     upcomingMatch,
     votingMatch,
@@ -33,8 +34,6 @@ export function HomeScreen() {
     votingProgress,
     openMatchDetail,
     handleRsvpChange,
-    handleMatchRoleChange,
-    roleSavingMatchId,
     handleGuestCountChange,
     handleCloseVoting,
     openResultEntry,
@@ -62,12 +61,23 @@ export function HomeScreen() {
       ? { teamA: 'Brotherhood', teamB: 'Esterni' }
       : { teamA: 'Bianchi', teamB: 'Neri' };
 
+  const canManageUpcoming = upcomingMatch
+    ? canManageMatchOperations(upcomingMatch, authUser?.uid, authUser?.email)
+    : false;
+
   return (
     <>
       <div className="flex items-center justify-between px-1">
         <div>
           <span className="text-[11px] text-slate-400 block">Spogliatoio attivo</span>
-          <h3 className="text-base font-bold text-white">Ciao, {profile?.name || 'membro'}</h3>
+          <h3 className="text-base font-bold text-white">
+            Ciao, {profile?.name || 'membro'}
+            {isAdmin && (
+              <span className="ml-2 align-middle rounded-full border border-amber-300/40 bg-amber-400/15 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-amber-200">
+                Admin
+              </span>
+            )}
+          </h3>
         </div>
         <button
           type="button"
@@ -142,6 +152,7 @@ export function HomeScreen() {
                 <Check className="w-4 h-4" />
                 <span>Voti inviati! Medie aggiornate in Classifica.</span>
               </div>
+{canManageMatchOperations(votingMatch, authUser?.uid, authUser?.email) && (
               <button
                 type="button"
                 onClick={() => void handleCloseVoting()}
@@ -149,6 +160,7 @@ export function HomeScreen() {
               >
                 Chiudi pagelle e completa la partita
               </button>
+              )}
             </div>
           )}
         </section>
@@ -275,15 +287,6 @@ export function HomeScreen() {
             </div>
           </div>
 
-          {myRsvp === 'in' && currentPlayer && (
-            <MatchRoleSelector
-              match={upcomingMatch}
-              player={currentPlayer}
-              saving={roleSavingMatchId === upcomingMatch.id}
-              onChange={handleMatchRoleChange}
-            />
-          )}
-
           {upcomingMatch.mode === '5v5' && (
             <div className="mt-4 p-3 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-between">
               <div>
@@ -292,10 +295,12 @@ export function HomeScreen() {
                 </span>
                 <span className="text-[10px] text-slate-400">{coreConfirmed} confermati · esterni 0-5 riducono i posti membri</span>
               </div>
+              {canManageUpcoming ? (
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => void handleGuestCountChange(Math.max(0, guestCount - 1))}
+                  aria-label="Rimuovi un esterno"
+                  onClick={() => void handleGuestCountChange(upcomingMatch.id, Math.max(0, guestCount - 1))}
                   className="w-7 h-7 rounded-xl bg-white/10 text-xs font-bold"
                 >
                   -
@@ -303,12 +308,16 @@ export function HomeScreen() {
                 <span className="w-5 text-center text-xs font-bold text-emerald-300">{guestCount}</span>
                 <button
                   type="button"
-                  onClick={() => void handleGuestCountChange(Math.min(5, guestCount + 1))}
+                  aria-label="Aggiungi un esterno"
+                  onClick={() => void handleGuestCountChange(upcomingMatch.id, Math.min(5, guestCount + 1))}
                   className="w-7 h-7 rounded-xl bg-emerald-500/25 border border-emerald-400/40 text-emerald-300 text-xs font-bold"
                 >
                   +
                 </button>
               </div>
+              ) : (
+                <span className="text-[10px] text-slate-500">Gestiti da creatore/admin</span>
+              )}
             </div>
           )}
 
@@ -333,6 +342,7 @@ export function HomeScreen() {
               )}
             </div>
             <div className="flex items-center gap-3 shrink-0">
+{canManageUpcoming && (
               <button
                 type="button"
                 onClick={() => openResultEntry(upcomingMatch.id)}
@@ -340,6 +350,7 @@ export function HomeScreen() {
               >
                 <ClipboardList className="w-3.5 h-3.5" /> Risultato
               </button>
+              )}
               <button
                 type="button"
 onClick={() => openMatchDetail(upcomingMatch.id)}

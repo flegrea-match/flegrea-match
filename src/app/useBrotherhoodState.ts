@@ -16,6 +16,8 @@ import {
   type AvatarPreset,
 } from '../domain/avatars';
 import { AVATAR_GRADIENTS } from '../domain/constants';
+import { formatMatchDateLabel, isAdminEmail } from '../domain/matchManagement';
+import { canEditYoutubeLinks } from '../domain/youtubeLinks';
 import {
   canVoteInMatch,
   getDerivedMatchState,
@@ -36,6 +38,7 @@ import type {
   AppTab,
   AuthUser,
   MatchMode,
+  EditMatchInput,
   MatchRecord,
   MatchResultInput,
   MatchVote,
@@ -62,16 +65,6 @@ function todayIso(): string {
 }
 
 
-function formatDateLabel(isoDate: string): string {
-  const parsed = new Date(`${isoDate}T12:00:00`);
-  if (Number.isNaN(parsed.getTime())) return isoDate;
-  const label = parsed.toLocaleDateString('it-IT', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-  });
-  return label.charAt(0).toUpperCase() + label.slice(1);
-}
 
 async function compressAvatar(file: File): Promise<string> {
   const objectUrl = URL.createObjectURL(file);
@@ -148,7 +141,6 @@ export function useBrotherhoodState() {
   const [newMatchTime, setNewMatchTime] = useState('21:00');
   const [newMatchLocation, setNewMatchLocation] = useState('');
   const [matchSaving, setMatchSaving] = useState(false);
-  const [roleSavingMatchId, setRoleSavingMatchId] = useState<string | null>(null);
   const [slotSavingMatchId, setSlotSavingMatchId] = useState<string | null>(null);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -353,6 +345,8 @@ export function useBrotherhoodState() {
     [authUser?.uid, friends],
   );
 
+  const isAdmin = isAdminEmail(authUser?.email);
+  const isVideoEditor = canEditYoutubeLinks(authUser?.email);
   const sortedMatches = useMemo(() => sortMatchesDescending(matches), [matches]);
   const scheduledMatches = useMemo(
     () => matches.filter((match) => match.status === 'scheduled'),
@@ -833,38 +827,22 @@ export function useBrotherhoodState() {
     }
   };
 
-  const handleMatchRoleChange = async (
-    matchId: string,
-    role: Role,
-  ): Promise<boolean> => {
-    if (!authUser) return false;
-    setRoleSavingMatchId(matchId);
-    try {
-      await repositories.matches.setMatchRole(matchId, authUser.uid, role);
-      triggerToast(`Ruolo in questa partita: ${role}`);
-      return true;
-    } catch (error) {
-      triggerToast(
-        error instanceof Error && error.message
-          ? error.message
-          : 'Ruolo non salvato. Riprova.',
-      );
-      return false;
-    } finally {
-      setRoleSavingMatchId(null);
-    }
-  };
-
   const handleMatchSlotChange = async (
     matchId: string,
+    playerId: string,
     slotId: string,
     slotLabel: string,
+    playerName?: string,
   ): Promise<boolean> => {
     if (!authUser) return false;
     setSlotSavingMatchId(matchId);
     try {
-      await repositories.matches.setMatchSlot(matchId, authUser.uid, slotId);
-      triggerToast(`Ti sei spostato nello slot ${slotLabel}.`);
+      await repositories.matches.setMatchSlot(matchId, playerId, slotId);
+      triggerToast(
+        playerId === authUser.uid
+          ? `Ti sei spostato nello slot ${slotLabel}.`
+          : `${playerName ?? 'Giocatore'} spostato nello slot ${slotLabel}.`,
+      );
       return true;
     } catch (error) {
       triggerToast(
@@ -878,12 +856,104 @@ export function useBrotherhoodState() {
     }
   };
 
-  const handleGuestCountChange = async (nextCount: number) => {
-    if (!upcomingMatch) return;
+  const handleGuestSlotChange = async (
+    matchId: string,
+    guestId: string,
+    guestIndex: number,
+    slotId: string,
+    slotLabel: string,
+  ): Promise<boolean> => {
+    if (!authUser) return false;
+    setSlotSavingMatchId(matchId);
     try {
-      await repositories.matches.setGuestCount(upcomingMatch.id, nextCount);
-    } catch {
-      triggerToast('Numero esterni non salvato. Riprova.');
+      await repositories.matches.setGuestSlot(matchId, guestId, slotId);
+      triggerToast(`Esterno ${guestIndex} spostato nello slot ${slotLabel}.`);
+      return true;
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Spostamento esterno non salvato. Riprova.',
+      );
+      return false;
+    } finally {
+      setSlotSavingMatchId(null);
+    }
+  };
+
+  const handleGuestCountChange = async (matchId: string, nextCount: number) => {
+    try {
+      await repositories.matches.setGuestCount(matchId, nextCount);
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Numero esterni non salvato. Riprova.',
+      );
+    }
+  };
+
+  const handleUpdateMatch = async (
+    matchId: string,
+    input: EditMatchInput,
+  ): Promise<boolean> => {
+    setMatchSaving(true);
+    try {
+      await repositories.matches.updateMatchDetails(matchId, input);
+      triggerToast('Partita aggiornata: giorno, orario e campo salvati.');
+      return true;
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Modifica partita non salvata. Riprova.',
+      );
+      return false;
+    } finally {
+      setMatchSaving(false);
+    }
+  };
+
+  const handleDeleteMatch = async (matchId: string): Promise<boolean> => {
+    setMatchSaving(true);
+    try {
+      await repositories.matches.deleteMatch(matchId);
+      setSelectedMatchId(null);
+      setSelectedResultMatchId(null);
+      setScreenMode('app');
+      setActiveTab('matches');
+      triggerToast('Partita eliminata.');
+      return true;
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Eliminazione non riuscita. Riprova.',
+      );
+      return false;
+    } finally {
+      setMatchSaving(false);
+    }
+  };
+
+  const handleSaveYoutubeLinks = async (
+    matchId: string,
+    links: string[],
+  ): Promise<boolean> => {
+    setMatchSaving(true);
+    try {
+      await repositories.matches.setYoutubeLinks(matchId, links);
+      triggerToast('Video YouTube della partita aggiornati.');
+      return true;
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Video non salvati. Riprova.',
+      );
+      return false;
+    } finally {
+      setMatchSaving(false);
     }
   };
 
@@ -940,8 +1010,12 @@ export function useBrotherhoodState() {
       setActiveTab('matches');
       setScreenMode('matchDetail');
       triggerToast('Pagelle chiuse e partita conclusa!');
-    } catch {
-      triggerToast('Chiusura pagelle non riuscita. Riprova.');
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Chiusura pagelle non riuscita. Riprova.',
+      );
     } finally {
       setMatchSaving(false);
     }
@@ -964,7 +1038,7 @@ export function useBrotherhoodState() {
       const matchId = await repositories.matches.createMatch(ACTIVE_GROUP_ID, {
         mode: newMatchMode,
         isoDate: newMatchDate,
-        dateLabel: formatDateLabel(newMatchDate),
+        dateLabel: formatMatchDateLabel(newMatchDate),
         time: newMatchTime,
         location: newMatchLocation.trim(),
         createdBy: authUser.uid,
@@ -1017,8 +1091,12 @@ export function useBrotherhoodState() {
           ? 'Risultato salvato: pagelle aperte!'
           : 'Risultato salvato, ma notifiche pagelle non inviate.',
       );
-    } catch {
-      triggerToast('Risultato non salvato. Controlla la connessione e riprova.');
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Risultato non salvato. Controlla la connessione e riprova.',
+      );
     } finally {
       setMatchSaving(false);
     }
@@ -1050,6 +1128,8 @@ export function useBrotherhoodState() {
     authUser,
     profile,
     currentPlayer,
+    isAdmin,
+    isVideoEditor,
     dataError,
     isEditingProfile,
     email,
@@ -1098,7 +1178,6 @@ export function useBrotherhoodState() {
     newMatchLocation,
     setNewMatchLocation,
     matchSaving,
-    roleSavingMatchId,
     slotSavingMatchId,
     pushStatus,
     pushLoading,
@@ -1132,9 +1211,12 @@ export function useBrotherhoodState() {
     openProfileEditor,
     cancelProfileEditor,
     handleRsvpChange,
-    handleMatchRoleChange,
     handleMatchSlotChange,
+    handleGuestSlotChange,
     handleGuestCountChange,
+    handleUpdateMatch,
+    handleDeleteMatch,
+    handleSaveYoutubeLinks,
     handleConfirmAllRatings,
     handleCloseVoting,
     handleCopyInvite,

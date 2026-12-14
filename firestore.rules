@@ -3,7 +3,8 @@ rules_version = '2';
 // Regole Firestore per Flegrea Match (gruppo Brotherhood).
 // Gli account sono creati dall'admin in Firebase Authentication:
 // non esiste registrazione pubblica. Solo utenti autenticati accedono
-// ai dati; ogni membro scrive solo il proprio profilo e i propri voti.
+// ai dati. Admin app: domenico.colandrea007@gmail.com. Solo Antonio
+// (antoniopalumb34@gmail.com) può scrivere i link YouTube partita.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -14,6 +15,29 @@ service cloud.firestore {
 
     function isSelf(uid) {
       return signedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return signedIn()
+        && request.auth.token.email == 'domenico.colandrea007@gmail.com';
+    }
+
+    function isVideoEditor() {
+      return signedIn()
+        && request.auth.token.email == 'antoniopalumb34@gmail.com';
+    }
+
+    function isMatchCreator() {
+      return signedIn() && resource.data.createdBy == request.auth.uid;
+    }
+
+    function canManageMatch() {
+      return isAdmin() || isMatchCreator();
+    }
+
+    function canEditMatchDetails() {
+      return isAdmin()
+        || (isMatchCreator() && resource.data.status != 'completed');
     }
 
     function validProfile(data) {
@@ -52,46 +76,188 @@ service cloud.firestore {
 
     function validRoleOverrides(data) {
       return !('roleOverrides' in data)
-        || (data.roleOverrides is map && data.roleOverrides.size() <= 50);
+        || (data.roleOverrides is map
+          && data.roleOverrides.size() <= 50
+          && data.roleOverrides.values().hasOnly(['POR', 'DIF', 'EST', 'CEN', 'ATT']));
     }
 
-    // Ogni membro può cambiare solo la propria chiave roleOverrides.
-    // Le altre chiavi devono restare identiche; il proprio valore, se
-    // presente, deve essere uno dei cinque ruoli tattici.
-    function roleOverridesUpdateIsOwnOnly() {
-      let oldOverrides = resource.data.get('roleOverrides', {});
-      let newOverrides = request.resource.data.get('roleOverrides', {});
-      return oldOverrides is map
-        && newOverrides is map
-        && newOverrides.diff(oldOverrides).affectedKeys()
-          .hasOnly([request.auth.uid])
-        && (!(request.auth.uid in newOverrides)
-          || newOverrides[request.auth.uid] in ['POR', 'DIF', 'EST', 'CEN', 'ATT']);
+    function validSlotId(value) {
+      return value in [
+        'white-por', 'white-dc', 'white-es', 'white-ed', 'white-att',
+        'black-por', 'black-dc', 'black-es', 'black-ed', 'black-att',
+        'brotherhood-por', 'brotherhood-ts', 'brotherhood-dc',
+        'brotherhood-td', 'brotherhood-cen-left',
+        'brotherhood-cen-right', 'brotherhood-att-left',
+        'brotherhood-att-right'
+      ];
     }
 
     function validSlotOverrides(data) {
       return !('slotOverrides' in data)
-        || (data.slotOverrides is map && data.slotOverrides.size() <= 50);
-    }
-
-    // Ogni membro può cambiare solo la propria chiave slotOverrides,
-    // scegliendo uno slot grafico valido per 5v5 o 8v8.
-    function slotOverridesUpdateIsOwnOnly() {
-      let oldOverrides = resource.data.get('slotOverrides', {});
-      let newOverrides = request.resource.data.get('slotOverrides', {});
-      return oldOverrides is map
-        && newOverrides is map
-        && newOverrides.diff(oldOverrides).affectedKeys()
-          .hasOnly([request.auth.uid])
-        && (!(request.auth.uid in newOverrides)
-          || newOverrides[request.auth.uid] in [
+        || (data.slotOverrides is map
+          && data.slotOverrides.size() <= 50
+          && data.slotOverrides.values().hasOnly([
             'white-por', 'white-dc', 'white-es', 'white-ed', 'white-att',
             'black-por', 'black-dc', 'black-es', 'black-ed', 'black-att',
             'brotherhood-por', 'brotherhood-ts', 'brotherhood-dc',
             'brotherhood-td', 'brotherhood-cen-left',
             'brotherhood-cen-right', 'brotherhood-att-left',
             'brotherhood-att-right'
-          ]);
+          ]));
+    }
+
+    function validGuestSlotOverrides(data) {
+      return !('guestSlotOverrides' in data)
+        || (data.guestSlotOverrides is map
+          && data.guestSlotOverrides.size() <= 5
+          && data.guestSlotOverrides.keys().hasOnly([
+            'guest-1', 'guest-2', 'guest-3', 'guest-4', 'guest-5'
+          ])
+          && data.guestSlotOverrides.values().hasOnly([
+            'white-por', 'white-dc', 'white-es', 'white-ed', 'white-att',
+            'black-por', 'black-dc', 'black-es', 'black-ed', 'black-att',
+            'brotherhood-por', 'brotherhood-ts', 'brotherhood-dc',
+            'brotherhood-td', 'brotherhood-cen-left',
+            'brotherhood-cen-right', 'brotherhood-att-left',
+            'brotherhood-att-right'
+          ]));
+    }
+
+    // Link salvati dal client in forma canonica watch?v=<id 11 caratteri>.
+    function validYoutubeLinks(data) {
+      return !('youtubeLinks' in data)
+        || (data.youtubeLinks is list
+          && data.youtubeLinks.size() <= 10
+          && (
+            data.youtubeLinks.size() == 0
+            || data.youtubeLinks[0].matches(
+              '^https://www[.]youtube[.]com/watch[?]v=[A-Za-z0-9_-]{11}$'
+            )
+          )
+          && (
+            data.youtubeLinks.size() <= 1
+            || data.youtubeLinks[1].matches(
+              '^https://www[.]youtube[.]com/watch[?]v=[A-Za-z0-9_-]{11}$'
+            )
+          )
+          && (
+            data.youtubeLinks.size() <= 2
+            || data.youtubeLinks[2].matches(
+              '^https://www[.]youtube[.]com/watch[?]v=[A-Za-z0-9_-]{11}$'
+            )
+          )
+          && (
+            data.youtubeLinks.size() <= 3
+            || data.youtubeLinks[3].matches(
+              '^https://www[.]youtube[.]com/watch[?]v=[A-Za-z0-9_-]{11}$'
+            )
+          )
+          && (
+            data.youtubeLinks.size() <= 4
+            || data.youtubeLinks[4].matches(
+              '^https://www[.]youtube[.]com/watch[?]v=[A-Za-z0-9_-]{11}$'
+            )
+          )
+          && (
+            data.youtubeLinks.size() <= 5
+            || data.youtubeLinks[5].matches(
+              '^https://www[.]youtube[.]com/watch[?]v=[A-Za-z0-9_-]{11}$'
+            )
+          )
+          && (
+            data.youtubeLinks.size() <= 6
+            || data.youtubeLinks[6].matches(
+              '^https://www[.]youtube[.]com/watch[?]v=[A-Za-z0-9_-]{11}$'
+            )
+          )
+          && (
+            data.youtubeLinks.size() <= 7
+            || data.youtubeLinks[7].matches(
+              '^https://www[.]youtube[.]com/watch[?]v=[A-Za-z0-9_-]{11}$'
+            )
+          )
+          && (
+            data.youtubeLinks.size() <= 8
+            || data.youtubeLinks[8].matches(
+              '^https://www[.]youtube[.]com/watch[?]v=[A-Za-z0-9_-]{11}$'
+            )
+          )
+          && (
+            data.youtubeLinks.size() <= 9
+            || data.youtubeLinks[9].matches(
+              '^https://www[.]youtube[.]com/watch[?]v=[A-Za-z0-9_-]{11}$'
+            )
+          ));
+    }
+
+    // Membro normale: solo propria chiave slot/ruolo. Admin: qualsiasi
+    // giocatore registrato. Valori già validati da validMatch.
+    function slotRoleUpdateIsAllowed() {
+      let oldRoles = resource.data.get('roleOverrides', {});
+      let newRoles = request.resource.data.get('roleOverrides', {});
+      let oldSlots = resource.data.get('slotOverrides', {});
+      let newSlots = request.resource.data.get('slotOverrides', {});
+      return isAdmin()
+        || (
+          oldRoles is map && newRoles is map
+          && oldSlots is map && newSlots is map
+          && newRoles.diff(oldRoles).affectedKeys().hasOnly([request.auth.uid])
+          && newSlots.diff(oldSlots).affectedKeys().hasOnly([request.auth.uid])
+        );
+    }
+
+    function matchChangedOnly(fields) {
+      return request.resource.data.diff(resource.data).affectedKeys()
+        .hasOnly(fields.concat(['updatedAt']));
+    }
+
+    function youtubeLinksUpdateIsAllowed() {
+      return !request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(['youtubeLinks'])
+        || (isVideoEditor() && matchChangedOnly(['youtubeLinks']));
+    }
+
+    function playedPlayerIdsForRules(data) {
+      return ('playedPlayerIds' in data
+          && data.playedPlayerIds is list
+          && data.playedPlayerIds.size() > 0)
+        ? data.playedPlayerIds
+        : (('selectedPlayerIds' in data
+            && data.selectedPlayerIds is list
+            && data.selectedPlayerIds.size() > 0)
+          ? data.selectedPlayerIds
+          : data.attendance.in);
+    }
+
+    // Update partita a campi limitati: ogni operazione può toccare solo
+    // i campi previsti. In particolare youtubeLinks cambia solo Antonio
+    // e solo in un update dedicato.
+    function matchUpdateIsAllowed() {
+      return youtubeLinksUpdateIsAllowed()
+        && (
+          // Presenza propria e convocati ricalcolati.
+          matchChangedOnly(['attendance', 'selectedPlayerIds'])
+          // Spostamento slot/ruolo: proprio membro o admin.
+          || (matchChangedOnly(['slotOverrides', 'roleOverrides'])
+            && slotRoleUpdateIsAllowed())
+          // Esterni: numero, slot esterni e convocati, solo creatore/admin.
+          || (matchChangedOnly(['guestCount', 'guestSlotOverrides', 'selectedPlayerIds'])
+            && canManageMatch())
+          // Modifica giorno/orario/campo.
+          || (matchChangedOnly(['isoDate', 'dateLabel', 'time', 'location'])
+            && canEditMatchDetails())
+          // Risultato/marcatori/giocanti: creatore/admin.
+          || (matchChangedOnly([
+              'status', 'score', 'goalsByUser', 'playedPlayerIds', 'selectedPlayerIds'
+            ]) && canManageMatch())
+          // Medie pagelle / chiusura automatica da parte di un giocante.
+          || (matchChangedOnly(['finalMatchVotes', 'status'])
+            && request.auth.uid in playedPlayerIdsForRules(resource.data))
+          // Chiusura pagelle manuale: creatore/admin.
+          || (matchChangedOnly(['status']) && canManageMatch())
+          // Video YouTube: solo Antonio, update dedicato.
+          || (matchChangedOnly(['youtubeLinks']) && isVideoEditor())
+        );
     }
 
     function validScore(score) {
@@ -106,7 +272,8 @@ service cloud.firestore {
           'groupId', 'mode', 'isoDate', 'dateLabel', 'time', 'location',
           'createdBy', 'createdByName', 'status', 'attendance',
           'playedPlayerIds', 'selectedPlayerIds', 'roleOverrides', 'slotOverrides',
-          'guestCount', 'score', 'goalsByUser', 'finalMatchVotes',
+          'guestSlotOverrides', 'guestCount', 'youtubeLinks',
+          'score', 'goalsByUser', 'finalMatchVotes',
           'createdAt', 'updatedAt'
         ])
         && data.groupId == 'brotherhood'
@@ -132,6 +299,8 @@ service cloud.firestore {
             && data.selectedPlayerIds.size() <= memberCapacity(data)))
         && validRoleOverrides(data)
         && validSlotOverrides(data)
+        && validGuestSlotOverrides(data)
+        && validYoutubeLinks(data)
         && data.guestCount is int
         && data.guestCount >= 0 && data.guestCount <= 5
         && validScore(data.score)
@@ -222,9 +391,8 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Partite: ogni membro autenticato può crearle e aggiornarle
-    // (presenze, esterni, risultato, tabellino, chiusura pagelle).
-    // Gruppo, creatore e data di creazione non sono modificabili.
+    // Partite: creazione da membro autenticato; update a campi limitati
+    // secondo matchUpdateIsAllowed; eliminazione solo admin.
     match /matches/{matchId} {
       allow read: if signedIn();
       allow create: if signedIn()
@@ -237,9 +405,13 @@ service cloud.firestore {
           || request.resource.data.roleOverrides.size() == 0)
         && (!('slotOverrides' in request.resource.data)
           || request.resource.data.slotOverrides.size() == 0)
+        && (!('guestSlotOverrides' in request.resource.data)
+          || request.resource.data.guestSlotOverrides.size() == 0)
         && request.resource.data.attendance.maybe.size() == 0
         && request.resource.data.attendance.out.size() == 0
         && request.resource.data.guestCount == 0
+        && (!('youtubeLinks' in request.resource.data)
+          || request.resource.data.youtubeLinks.size() == 0)
         && request.resource.data.score.teamA == 0
         && request.resource.data.score.teamB == 0
         && request.resource.data.goalsByUser.size() == 0
@@ -249,13 +421,14 @@ service cloud.firestore {
       allow update: if signedIn()
         && validMatch(request.resource.data)
         && request.resource.data.groupId == resource.data.groupId
+        && request.resource.data.mode == resource.data.mode
         && request.resource.data.createdBy == resource.data.createdBy
-        && roleOverridesUpdateIsOwnOnly()
-        && slotOverridesUpdateIsOwnOnly()
+        && request.resource.data.createdByName == resource.data.createdByName
+        && matchUpdateIsAllowed()
         && (!('createdAt' in resource.data)
           || request.resource.data.createdAt == resource.data.createdAt)
         && request.resource.data.updatedAt == request.time;
-      allow delete: if false;
+      allow delete: if isAdmin();
 
       // Pagelle: si vota solo a proprio nome, solo tra chi ha giocato
       // (fallback selected/attendance per vecchie partite),
@@ -306,7 +479,7 @@ service cloud.firestore {
           && (!('createdAt' in resource.data)
           || request.resource.data.createdAt == resource.data.createdAt)
           && request.resource.data.updatedAt == request.time;
-        allow delete: if false;
+        allow delete: if isAdmin();
       }
     }
     // Subscription Web Push: i membri autenticati possono leggerle per
@@ -352,7 +525,8 @@ service cloud.firestore {
         && request.resource.data.matchId.size() <= 128
         && eventId == request.resource.data.matchId + '_' + request.resource.data.type
         && request.resource.data.createdAt is timestamp;
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isAdmin();
     }
 
   }

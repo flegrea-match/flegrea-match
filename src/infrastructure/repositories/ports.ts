@@ -1,11 +1,11 @@
 import type {
   AuthUser,
   CreateMatchInput,
+  EditMatchInput,
   MatchRecord,
   MatchResultInput,
   MatchVote,
   Player,
-  Role,
   RsvpStatus,
   UserProfile,
 } from '../../domain/types';
@@ -78,14 +78,21 @@ export interface MatchRepository {
   ): Unsubscribe;
   createMatch(groupId: string, match: CreateMatchInput): Promise<string>;
   setRsvp(matchId: string, playerId: string, status: RsvpStatus): Promise<void>;
+  /** Solo creatore/admin. Riducendo gli esterni rimuove i loro slot extra. */
   setGuestCount(matchId: string, guestCount: number): Promise<void>;
-  /** Cambia solo il ruolo tattico del proprietario in questa partita. */
-  setMatchRole(matchId: string, playerId: string, role: Role): Promise<void>;
   /**
-   * Sposta il proprietario in uno slot libero del campo, in transazione:
-   * se un altro membro ha appena preso lo stesso slot, lancia errore.
+   * Sposta un giocatore registrato in uno slot libero, in transazione.
+   * Utente normale: solo sé stesso. Admin: qualsiasi convocato.
    */
   setMatchSlot(matchId: string, playerId: string, slotId: string): Promise<void>;
+  /** Sposta un esterno stabile (guest-1..guest-5); solo creatore/admin. */
+  setGuestSlot(matchId: string, guestId: string, slotId: string): Promise<void>;
+  /** Modifica giorno/orario/campo; creatore non su conclusa, admin sempre. */
+  updateMatchDetails(matchId: string, input: EditMatchInput): Promise<void>;
+  /** Elimina partita e voti collegati; solo admin. */
+  deleteMatch(matchId: string): Promise<void>;
+  /** Solo Antonio può salvare i link YouTube della partita. */
+  setYoutubeLinks(matchId: string, links: string[]): Promise<void>;
   saveResult(matchId: string, result: MatchResultInput): Promise<void>;
   submitVotes(matchId: string, voterId: string, votes: Record<string, number>): Promise<void>;
   closeVoting(matchId: string): Promise<void>;

@@ -1,9 +1,10 @@
-import { LoaderCircle, Swords } from 'lucide-react';
+import { useState } from 'react';
+import { LoaderCircle, Swords, X } from 'lucide-react';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
 import {
   assignPitchSlots,
-  canMoveToPitchSlot,
   getOwnPitchAssignment,
+  type PitchOccupantRef,
   type PitchSlotAssignment,
 } from '../../domain/matchRoles';
 import type { MatchRecord, Player } from '../../domain/types';
@@ -13,8 +14,11 @@ interface PitchSlotProps {
   tone: 'white' | 'dark' | 'emerald';
   isOwn?: boolean;
   movable?: boolean;
+  selectable?: boolean;
+  selected?: boolean;
   saving?: boolean;
   onMove?: () => void;
+  onSelect?: () => void;
 }
 
 function PitchSlot({
@@ -22,8 +26,11 @@ function PitchSlot({
   tone,
   isOwn = false,
   movable = false,
+  selectable = false,
+  selected = false,
   saving = false,
   onMove,
+  onSelect,
 }: PitchSlotProps) {
   const toneClass =
     tone === 'white'
@@ -33,18 +40,18 @@ function PitchSlot({
         : 'bg-emerald-400 text-slate-950';
 
   if (assignment.kind === 'player') {
-    return (
-      <div className="flex min-w-0 flex-col items-center" aria-current={isOwn ? 'true' : undefined}>
+    const playerContent = (
+      <>
         <span className="relative block">
           {assignment.player.avatarUrl ? (
             <PlayerAvatar
               name={assignment.player.name}
               color={assignment.player.color}
               avatarUrl={assignment.player.avatarUrl}
-              className={`h-9 w-9 border-2 text-[10px] shadow-lg ${isOwn ? 'border-emerald-300 ring-2 ring-emerald-300/80 ring-offset-2 ring-offset-emerald-950/40' : 'border-white/70'}`}
+              className={`h-9 w-9 border-2 text-[10px] shadow-lg ${selected ? 'border-amber-200 ring-2 ring-amber-300 ring-offset-2 ring-offset-emerald-950/40' : isOwn ? 'border-emerald-300 ring-2 ring-emerald-300/80 ring-offset-2 ring-offset-emerald-950/40' : 'border-white/70'}`}
             />
           ) : (
-            <span className={`flex h-9 w-9 items-center justify-center rounded-full text-[10px] font-extrabold shadow-lg ${toneClass} ${isOwn ? 'ring-2 ring-emerald-300 ring-offset-2 ring-offset-emerald-950/40' : ''}`}>
+            <span className={`flex h-9 w-9 items-center justify-center rounded-full text-[10px] font-extrabold shadow-lg ${toneClass} ${selected ? 'ring-2 ring-amber-300 ring-offset-2 ring-offset-emerald-950/40' : isOwn ? 'ring-2 ring-emerald-300 ring-offset-2 ring-offset-emerald-950/40' : ''}`}>
               {assignment.player.name.slice(0, 2).toUpperCase()}
             </span>
           )}
@@ -54,9 +61,28 @@ function PitchSlot({
             </span>
           )}
         </span>
-        <span className={`mt-0.5 max-w-[92px] truncate rounded px-1.5 text-[9px] font-semibold text-white ${isOwn ? 'bg-emerald-950/85 ring-1 ring-emerald-300/60' : 'bg-black/60'}`}>
+        <span className={`mt-0.5 max-w-[92px] truncate rounded px-1.5 text-[9px] font-semibold text-white ${selected ? 'bg-amber-950/90 ring-1 ring-amber-300' : isOwn ? 'bg-emerald-950/85 ring-1 ring-emerald-300/60' : 'bg-black/60'}`}>
           {assignment.player.name} • {assignment.slot.label}
         </span>
+      </>
+    );
+    if (selectable) {
+      return (
+        <button
+          type="button"
+          disabled={saving}
+          onClick={onSelect}
+          aria-pressed={selected}
+          aria-label={`${selected ? 'Deseleziona' : 'Seleziona'} ${assignment.player.name} per spostarlo`}
+          className="flex min-w-0 flex-col items-center rounded-2xl px-1 py-0.5 transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200 disabled:opacity-80"
+        >
+          {playerContent}
+        </button>
+      );
+    }
+    return (
+      <div className="flex min-w-0 flex-col items-center" aria-current={isOwn ? 'true' : undefined}>
+        {playerContent}
       </div>
     );
   }
@@ -65,18 +91,35 @@ function PitchSlot({
     <>
       <span
         className={`flex h-9 w-9 items-center justify-center rounded-full text-[9px] font-extrabold shadow-lg ${
-          movable
-            ? 'animate-pulse border-2 border-dashed border-emerald-200 bg-emerald-300/25 text-emerald-100'
-            : 'border border-dashed border-white/60 bg-white/15 text-white'
+          selected
+            ? 'border-2 border-amber-200 bg-amber-300/35 text-amber-50 ring-2 ring-amber-300/70'
+            : movable
+              ? 'animate-pulse border-2 border-dashed border-emerald-200 bg-emerald-300/25 text-emerald-100'
+              : 'border border-dashed border-white/60 bg-white/15 text-white'
         }`}
       >
         {assignment.kind === 'guest' ? 'EST' : saving ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : '+'}
       </span>
-      <span className={`mt-0.5 max-w-[86px] truncate rounded px-1.5 text-[9px] font-semibold ${movable ? 'bg-emerald-950/85 text-emerald-100 ring-1 ring-emerald-300/50' : 'bg-black/60 text-amber-100'}`}>
+      <span className={`mt-0.5 max-w-[86px] truncate rounded px-1.5 text-[9px] font-semibold ${selected ? 'bg-amber-950/90 text-amber-100 ring-1 ring-amber-300' : movable ? 'bg-emerald-950/85 text-emerald-100 ring-1 ring-emerald-300/50' : 'bg-black/60 text-amber-100'}`}>
         {assignment.kind === 'guest' ? `Esterno ${assignment.guestIndex}` : 'Slot libero'} • {assignment.slot.label}
       </span>
     </>
   );
+
+  if (assignment.kind === 'guest' && selectable) {
+    return (
+      <button
+        type="button"
+        disabled={saving}
+        onClick={onSelect}
+        aria-pressed={selected}
+        aria-label={`${selected ? 'Deseleziona' : 'Seleziona'} Esterno ${assignment.guestIndex} per spostarlo`}
+        className="flex min-w-0 flex-col items-center rounded-2xl px-1 py-0.5 transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200 disabled:opacity-80"
+      >
+        {content}
+      </button>
+    );
+  }
 
   if (movable) {
     return (
@@ -84,8 +127,8 @@ function PitchSlot({
         type="button"
         disabled={saving}
         onClick={onMove}
-        aria-label={`Spostati nello slot libero ${assignment.slot.label}`}
-        title="Tocca per spostarti in questo slot"
+        aria-label={`Sposta nello slot libero ${assignment.slot.label}`}
+        title="Tocca per spostare qui il giocatore selezionato"
         className="flex min-w-0 flex-col items-center rounded-2xl px-1 py-0.5 transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-200 disabled:cursor-wait disabled:opacity-80"
       >
         {content}
@@ -101,21 +144,47 @@ export interface MatchPitchProps {
   /** Membri registrati da mettere in campo (convocati o giocanti). */
   players: Player[];
   currentUserId?: string | null;
+  /** Admin: può selezionare e spostare qualsiasi giocatore registrato. */
+  isAdmin?: boolean;
+  /** Creatore/admin: può selezionare e spostare gli esterni. */
+  canManageGuests?: boolean;
   /** false dopo Terminata: formazione in sola lettura. */
   editable: boolean;
   slotSaving: boolean;
-  onMove: (slotId: string, slotLabel: string) => void;
+  onMovePlayer: (
+    playerId: string,
+    playerName: string,
+    slotId: string,
+    slotLabel: string,
+  ) => Promise<boolean> | void;
+  onMoveGuest: (
+    guestId: string,
+    guestIndex: number,
+    slotId: string,
+    slotLabel: string,
+  ) => Promise<boolean> | void;
 }
 
 export function MatchPitch({
   match,
   players,
   currentUserId,
+  isAdmin = false,
+  canManageGuests = false,
   editable,
   slotSaving,
-  onMove,
+  onMovePlayer,
+  onMoveGuest,
 }: MatchPitchProps) {
-  const playerIds = players.map((player) => player.id);
+  const [selection, setSelection] = useState<{
+    matchId: string;
+    occupant: PitchOccupantRef;
+  } | null>(null);
+  const selectedOccupant =
+    editable && selection?.matchId === match.id ? selection.occupant : null;
+  const setSelectedOccupant = (occupant: PitchOccupantRef | null) =>
+    setSelection(occupant ? { matchId: match.id, occupant } : null);
+
   const assignments = assignPitchSlots(match, players);
   const slotsForTeam = (team: 'white' | 'black' | 'brotherhood') =>
     assignments.filter((assignment) => assignment.slot.team === team);
@@ -124,13 +193,67 @@ export function MatchPitch({
   const eightSlots = slotsForTeam('brotherhood');
   const ownAssignment = getOwnPitchAssignment(assignments, currentUserId);
 
+  const occupantForAssignment = (assignment: PitchSlotAssignment): PitchOccupantRef | null => {
+    if (assignment.kind === 'player') {
+      return { kind: 'player', playerId: assignment.player.id, label: assignment.player.name };
+    }
+    if (assignment.kind === 'guest') {
+      return {
+        kind: 'guest',
+        guestId: assignment.guestId,
+        guestIndex: assignment.guestIndex,
+        label: `Esterno ${assignment.guestIndex}`,
+      };
+    }
+    return null;
+  };
+
+  const isSelected = (assignment: PitchSlotAssignment): boolean => {
+    if (!selectedOccupant) return false;
+    if (assignment.kind === 'player') {
+      return selectedOccupant.kind === 'player' && selectedOccupant.playerId === assignment.player.id;
+    }
+    if (assignment.kind === 'guest') {
+      return selectedOccupant.kind === 'guest' && selectedOccupant.guestId === assignment.guestId;
+    }
+    return false;
+  };
+
+  const canSelect = (assignment: PitchSlotAssignment): boolean => {
+    if (!editable) return false;
+    if (assignment.kind === 'player') {
+      return isAdmin || assignment.player.id === currentUserId;
+    }
+    if (assignment.kind === 'guest') return canManageGuests;
+    return false;
+  };
+
+  const moveSelectedToSlot = async (assignment: PitchSlotAssignment) => {
+    if (assignment.kind !== 'empty') return;
+    const occupant =
+      selectedOccupant ??
+      (ownAssignment
+        ? { kind: 'player' as const, playerId: ownAssignment.player.id, label: ownAssignment.player.name }
+        : null);
+    if (!occupant) return;
+    const moved =
+      occupant.kind === 'player'
+        ? await onMovePlayer(occupant.playerId, occupant.label, assignment.slot.id, assignment.slot.label)
+        : await onMoveGuest(occupant.guestId, occupant.guestIndex, assignment.slot.id, assignment.slot.label);
+    if (moved !== false) setSelectedOccupant(null);
+  };
+
   const renderPitchSlot = (
     assignment: PitchSlotAssignment | undefined,
     tone: 'white' | 'dark' | 'emerald',
   ) => {
     if (!assignment) return null;
+    const occupant = occupantForAssignment(assignment);
+    const selectable = canSelect(assignment);
     const movable =
-      editable && canMoveToPitchSlot(match, playerIds, assignment, currentUserId);
+      editable &&
+      assignment.kind === 'empty' &&
+      Boolean(selectedOccupant || ownAssignment);
     return (
       <PitchSlot
         key={assignment.slot.id}
@@ -138,8 +261,20 @@ export function MatchPitch({
         tone={tone}
         isOwn={assignment.kind === 'player' && assignment.player.id === currentUserId}
         movable={movable}
+        selectable={selectable}
+        selected={isSelected(assignment)}
         saving={slotSaving}
-        onMove={() => onMove(assignment.slot.id, assignment.slot.label)}
+        onMove={() => void moveSelectedToSlot(assignment)}
+        onSelect={() => {
+          if (!occupant) return;
+          setSelectedOccupant(
+            selectedOccupant &&
+              ((selectedOccupant.kind === 'player' && occupant.kind === 'player' && selectedOccupant.playerId === occupant.playerId) ||
+                (selectedOccupant.kind === 'guest' && occupant.kind === 'guest' && selectedOccupant.guestId === occupant.guestId))
+              ? null
+              : occupant,
+          );
+        }}
       />
     );
   };
@@ -217,11 +352,28 @@ export function MatchPitch({
           </div>
         </div>
       )}
-      {editable && ownAssignment && (
+      {editable && selectedOccupant ? (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-300/35 bg-amber-400/15 px-3 py-2">
+          <p className="text-[11px] font-semibold text-amber-100">
+            {selectedOccupant.label} selezionato: tocca uno slot libero per spostarlo.
+          </p>
+          <button
+            type="button"
+            onClick={() => setSelectedOccupant(null)}
+            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-bold text-white active:scale-95"
+          >
+            <X className="h-3 w-3" /> Annulla
+          </button>
+        </div>
+      ) : editable && (ownAssignment || isAdmin || canManageGuests) ? (
         <p className="px-1 text-center text-[10px] font-semibold text-emerald-200/90">
-          Tocca uno slot libero per spostarti.
+          {isAdmin
+            ? 'Tocca un giocatore o un esterno, poi uno slot libero per spostarlo.'
+            : canManageGuests
+              ? 'Tocca uno slot libero per spostarti, oppure tocca un esterno per spostarlo.'
+              : 'Tocca uno slot libero per spostarti.'}
         </p>
-      )}
+      ) : null}
       {!editable && (
         <p className="px-1 text-center text-[10px] font-semibold text-slate-400">
           Formazione in sola lettura: la partita è terminata.

@@ -1,4 +1,4 @@
-import { Bell, BellOff, BellRing, Camera, LogOut, Send } from 'lucide-react';
+import { Bell, BellOff, BellRing, Camera, LogOut, Send, ShieldCheck } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { AvatarPicker } from '../../components/ui/AvatarPicker';
 import { AVATAR_GRADIENTS } from '../../domain/constants';
@@ -6,6 +6,7 @@ import { AVATAR_GRADIENTS } from '../../domain/constants';
 export function ProfileScreen() {
   const {
     authUser,
+    isAdmin,
     profile,
     avatarPreview,
     avatarPresetId,
@@ -61,6 +62,11 @@ export function ProfileScreen() {
                   Ruoli preferiti: {profile?.favoriteRoles.join(' • ') || 'Da impostare'}
                 </p>
                 <p className="text-[11px] text-slate-400 mt-0.5">{authUser?.email}</p>
+                {isAdmin && (
+                  <span className="mt-2 inline-flex items-center gap-1 rounded-full border border-amber-300/40 bg-amber-400/15 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-amber-200">
+                    <ShieldCheck className="h-3 w-3" /> Admin dell’app
+                  </span>
+                )}
 
                 <div className="grid grid-cols-3 gap-2 mt-5 p-3 rounded-2xl bg-black/30 border border-white/10">
                   <div>

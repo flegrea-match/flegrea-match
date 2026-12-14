@@ -1,8 +1,15 @@
 import type { Role } from './types';
 
 /** Versione corrente dell'app, mostrata in piccolo nella TopBar. */
-export const APP_VERSION = '0.3.0';
-export const APP_VERSION_LABEL = 'Beta 0.3';
+export const APP_VERSION = '0.4.0';
+export const APP_VERSION_LABEL = 'Beta 0.4';
+
+/** Admin dell'app: stessa email deve essere presente nelle regole Firestore. */
+export const ADMIN_EMAIL = 'domenico.colandrea007@gmail.com';
+
+/** Solo Antonio può aggiungere/modificare i video YouTube delle partite. */
+export const VIDEO_EDITOR_EMAIL = 'antoniopalumb34@gmail.com';
+export const MAX_YOUTUBE_LINKS = 10;
 
 /** Nome del gruppo/spogliatoio. L'app si chiama Flegrea Match. */
 export const GROUP_NAME = 'Brotherhood';

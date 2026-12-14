@@ -2,6 +2,7 @@ import { Check, ClipboardList, Star } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
 import { VOTE_MAX, VOTE_MIN, VOTE_STEP } from '../../domain/constants';
+import { canManageMatchOperations } from '../../domain/matchManagement';
 import { getDerivedMatchState } from '../../domain/matchState';
 import { getEffectiveMatchRole } from '../../domain/matchRoles';
 import { getPlayedPlayerIds } from '../../domain/selection';
@@ -96,6 +97,7 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
   } = useBrotherhood();
 
   const derived = getDerivedMatchState(match, now);
+  const canManage = canManageMatchOperations(match, authUser?.uid, authUser?.email);
   const playerById = new Map(friends.map((player) => [player.id, player]));
   const playedPlayers = getPlayedPlayerIds(match)
     .map((id) => playerById.get(id))
@@ -130,8 +132,11 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
         <div className="liquid-glass rounded-[24px] border-amber-300/30 p-4">
           <h4 className="text-sm font-bold text-white">Partita terminata</h4>
           <p className="mt-1 text-xs text-slate-300">
-            Inserisci risultato, giocanti e marcatori: subito dopo si apriranno le pagelle con la barra scorrevole.
+            {canManage
+              ? 'Inserisci risultato, giocanti e marcatori: subito dopo si apriranno le pagelle con la barra scorrevole.'
+              : 'Il risultato sarà inserito da chi ha creato la partita o dall’admin; poi si apriranno le pagelle.'}
           </p>
+          {canManage && (
           <button
             type="button"
             onClick={() => openResultEntry(match.id)}
@@ -139,6 +144,7 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
           >
             <ClipboardList className="h-4 w-4" /> Inserisci risultato
           </button>
+          )}
         </div>
       )}
 
@@ -171,6 +177,7 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
               ))}
             </div>
           )}
+{canManage && (
           <button
             type="button"
             disabled={matchSaving}
@@ -179,6 +186,7 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
           >
             Chiudi pagelle e completa la partita
           </button>
+          )}
         </div>
       )}
 
@@ -191,6 +199,7 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
             <p className="mt-1 text-xs text-slate-300">
               Risulti l’unico membro registrato che ha giocato: puoi completare la partita.
             </p>
+{canManage ? (
             <button
               type="button"
               disabled={matchSaving}
@@ -199,6 +208,9 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
             >
               Completa partita
             </button>
+            ) : (
+              <p className="mt-3 text-[11px] text-slate-400">La chiusura è gestita da creatore o admin.</p>
+            )}
           </div>
         )}
 

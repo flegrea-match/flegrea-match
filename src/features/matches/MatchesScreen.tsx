@@ -60,14 +60,17 @@ function MatchListCard({ match, now }: { match: MatchRecord; now: number }) {
             {match.mode === '5v5' ? <Users className="h-5 w-5" /> : <Swords className="h-5 w-5" />}
           </span>
           <div className="min-w-0">
-            <h3 className="truncate text-sm font-bold text-white">
-              {match.mode} • {title}
+            <h3 className="truncate text-base font-extrabold tracking-tight text-white">
+              {match.dateLabel}
             </h3>
-            <p className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-300">
-              <CalendarDays className="h-3 w-3 shrink-0 text-emerald-300" />
-              <span className="truncate">{match.dateLabel}</span>
+            <p className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold text-slate-300">
+              <span className={match.mode === '5v5' ? 'text-emerald-300' : 'text-cyan-300'}>
+                {match.mode}
+              </span>
+              <span className="text-slate-500">•</span>
+              <span className="truncate">{title}</span>
               <Clock className="ml-1 h-3 w-3 shrink-0 text-emerald-300" />
-              {match.time}
+              <span>Ore {match.time}</span>
             </p>
             <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-slate-400">
               <MapPin className="h-3 w-3 shrink-0 text-cyan-300" />

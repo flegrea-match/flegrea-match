@@ -4,12 +4,12 @@ import {
   Share2,
 } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
-import { FootballEmblem } from '../../components/ui/FootballEmblem';
 import { APP_VERSION_LABEL } from '../../domain/constants';
 
 export function TopBar() {
   const {
     profile,
+    isAdmin,
     friends,
     votingMatch,
     hasVotedLastMatch,
@@ -22,9 +22,13 @@ export function TopBar() {
   return (
         <header className="px-5 pt-[calc(env(safe-area-inset-top)+12px)] pb-3 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
-            <div className="liquid-glass w-11 h-11 rounded-2xl flex items-center justify-center relative">
-              <FootballEmblem className="w-6 h-6 text-emerald-300" />
-              <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 border-2 border-[#070C16]" />
+            <div className="liquid-glass relative h-11 w-11 shrink-0 rounded-2xl p-0.5">
+              <img
+                src="/icon-192.png"
+                alt="Logo Flegrea Match"
+                className="h-full w-full rounded-[14px] object-cover"
+              />
+              <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[#070C16] bg-emerald-400" />
             </div>
             <div>
               <div className="flex items-baseline gap-1.5">
@@ -34,6 +38,11 @@ export function TopBar() {
                 <span className="text-[9px] font-semibold uppercase tracking-wide text-emerald-300/70">
                   {APP_VERSION_LABEL}
                 </span>
+                {isAdmin && (
+                  <span className="rounded-full border border-amber-300/40 bg-amber-400/15 px-1.5 py-px text-[8px] font-extrabold uppercase tracking-wider text-amber-200">
+                    Admin
+                  </span>
+                )}
               </div>
               <button
                 onClick={handleCopyInvite}

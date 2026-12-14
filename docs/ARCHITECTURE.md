@@ -64,7 +64,8 @@ matches/{matchId}           groupId, mode (5v5|8v8), isoDate, dateLabel,
                             selectedPlayerIds[], playedPlayerIds[],
                             roleOverrides { uid: POR|DIF|EST|CEN|ATT },
                             slotOverrides { uid: slotId },
-                            guestCount (0..5),
+                            guestSlotOverrides { guest-1..5: slotId },
+                            guestCount (0..5), youtubeLinks[] (max 10),
                             score { teamA, teamB }, goalsByUser{},
                             finalMatchVotes{}, createdAt, updatedAt
 matches/{matchId}/votes/{voterUid}_{targetUid}
@@ -112,8 +113,18 @@ preset sono file statici e le foto caricate vengono compresse lato client
   precedenza, poi la lavagna auto-assegna gli altri convocati ed esterni.
   Senza slot si usa il primo ruolo favorito per l'auto-assegnazione.
   `domain/matchRoles.ts` definisce gli slot stabili 5v5/8v8 e calcola
-  assegnazioni; le rules impediscono modifiche alle chiavi altrui tramite
-  `diff().affectedKeys().hasOnly([request.auth.uid])`.
+  assegnazioni. Gli esterni sono `guest-1`..`guest-5` con
+  `guestSlotOverrides`; assegnazione iniziale deterministica, poi
+  creatore/admin li seleziona e li sposta in uno slot libero.
+- Permessi Beta 0.4 (`domain/matchManagement.ts` + rules su email Auth):
+  admin Domenico modifica qualsiasi partita (giorno/orario/campo),
+  elimina partite/voti, sposta qualsiasi giocatore ed esterno, gestisce
+  esterni/risultato/chiusura pagelle. Il creatore gestisce la propria e
+  la modifica finché non è conclusa; eliminazione solo admin. Update
+  Firestore a campi limitati per operazione. Solo Antonio
+  (`antoniopalumb34@gmail.com`, `domain/youtubeLinks.ts`) scrive
+  `youtubeLinks` (max 10, URL canonici, embed youtube-nocookie); admin e
+  altri membri possono solo vedere/aprire i video.
 - Altezza PWA iOS: `src/appHeight.ts` misura innerHeight,
   visualViewport e clientHeight, aggiorna `--app-height` su
   resize/orientation/visualViewport e, in standalone, colma scarti
@@ -138,8 +149,8 @@ preset sono file statici e le foto caricate vengono compresse lato client
   automaticamente senza rubarlo se è di un altro.
 - Gli esterni temporanei compaiono in formazione ma non vengono votati
   né salvati nelle statistiche: solo i membri fissi sono `Player`.
-- Le icone PWA sono per ora un unico SVG (`public/icon.svg`); prima del
-  lancio conviene aggiungere le PNG 192/512 per la massima compatibilità.
+- Logo PWA e TopBar usano `public/icon-192.png` (pin verde con pallone);
+  restano anche apple-touch-icon e icon-512 per installazione.
 
 ## Notifiche Web Push
 

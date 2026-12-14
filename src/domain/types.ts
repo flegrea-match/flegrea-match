@@ -100,7 +100,14 @@ export interface MatchRecord {
    * partite: la lavagna assegna automaticamente gli slot rimasti.
    */
   slotOverrides?: Record<string, string>;
+  /**
+   * Slot scelto per ogni esterno temporaneo (`guest-1`..`guest-5` ->
+   * slotId). Assente nelle vecchie partite: assegnazione deterministica.
+   */
+  guestSlotOverrides?: Record<string, string>;
   guestCount: number;
+  /** Link YouTube canonici gestiti solo da Antonio; assenti nelle vecchie partite. */
+  youtubeLinks?: string[];
   score: MatchScore;
   goalsByUser: Record<string, number>;
   finalMatchVotes: Record<string, number>;
@@ -117,6 +124,12 @@ export interface CreateMatchInput {
   location: string;
   createdBy: string;
   createdByName: string;
+}
+
+export interface EditMatchInput {
+  isoDate: string;
+  time: string;
+  location: string;
 }
 
 export interface MatchResultInput {

@@ -12,9 +12,10 @@ import {
   getDocs,
   onSnapshot,
   query,
+  getDoc,
   runTransaction,
   serverTimestamp,
-  updateDoc,
+  writeBatch,
   where,
   type DocumentData,
   type QueryDocumentSnapshot,
@@ -30,11 +31,24 @@ import {
 import { AVATAR_GRADIENTS, ROLES } from '../../domain/constants';
 import { getDerivedMatchState } from '../../domain/matchState';
 import {
+  canDeleteMatch,
+  canEditMatch,
+  canManageMatchOperations,
+  canMoveRegisteredPlayer,
+  isAdminEmail,
+  validateMatchEdit,
+} from '../../domain/matchManagement';
+import {
   getPitchSlot,
+  guestIndexFromId,
+  isGuestId,
+  isPitchSlotExplicitlyOccupied,
   isPitchSlotId,
   isRole,
+  nextGuestSlotOverrides,
   nextRoleOverrides,
   nextSlotOverrides,
+  pruneGuestSlotOverrides,
 } from '../../domain/matchRoles';
 import {
   getMemberCapacity,
@@ -42,6 +56,7 @@ import {
   nextAttendance,
   selectedFromAttendance,
 } from '../../domain/selection';
+import { canEditYoutubeLinks, sanitizeYoutubeLinks } from '../../domain/youtubeLinks';
 import type {
   MatchAttendance,
   MatchMode,
@@ -114,6 +129,41 @@ function slotRecord(value: unknown, mode: MatchMode): Record<string, string> {
       (entry): entry is [string, string] => isPitchSlotId(mode, entry[1]),
     ),
   );
+}
+
+function guestSlotRecord(value: unknown, mode: MatchMode): Record<string, string> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, string] =>
+        isGuestId(entry[0]) && isPitchSlotId(mode, entry[1]),
+    ),
+  );
+}
+
+async function currentActor(): Promise<{ uid: string; email: string }> {
+  const auth = await getFirebaseAuth();
+  const user = auth.currentUser;
+  if (!user) throw new Error('Sessione scaduta: accedi di nuovo.');
+  return { uid: user.uid, email: user.email ?? '' };
+}
+
+function matchManagerSource(data: DocumentData): { createdBy: string; status: MatchStatus } {
+  return {
+    createdBy: stringValue(data.createdBy),
+    status:
+      data.status === 'voting' || data.status === 'completed' ? data.status : 'scheduled',
+  };
+}
+
+function assertCanManageMatch(
+  data: DocumentData,
+  actor: { uid: string; email: string },
+  action: string,
+): void {
+  if (!canManageMatchOperations(matchManagerSource(data), actor.uid, actor.email)) {
+    throw new Error(`Solo chi ha creato la partita o l’admin può ${action}.`);
+  }
 }
 
 function numberRecord(value: unknown): Record<string, number> {
@@ -222,7 +272,14 @@ function mapMatch(snapshot: QueryDocumentSnapshot<DocumentData>): MatchRecord {
       !Array.isArray(data.slotOverrides)
         ? slotRecord(data.slotOverrides, mode)
         : undefined,
+    guestSlotOverrides:
+      typeof data.guestSlotOverrides === 'object' &&
+      data.guestSlotOverrides !== null &&
+      !Array.isArray(data.guestSlotOverrides)
+        ? guestSlotRecord(data.guestSlotOverrides, mode)
+        : undefined,
     guestCount: Math.min(5, Math.max(0, numberValue(data.guestCount))),
+    youtubeLinks: sanitizeYoutubeLinks(data.youtubeLinks),
     score: { teamA: numberValue(score.teamA), teamB: numberValue(score.teamB) },
     goalsByUser: numberRecord(data.goalsByUser),
     finalMatchVotes: numberRecord(data.finalMatchVotes),
@@ -502,7 +559,9 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           selectedPlayerIds: [match.createdBy],
           roleOverrides: {},
           slotOverrides: {},
+          guestSlotOverrides: {},
           guestCount: 0,
+          youtubeLinks: [],
           score: { teamA: 0, teamB: 0 },
           goalsByUser: {},
           finalMatchVotes: {},
@@ -513,6 +572,10 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
       },
 
       async setRsvp(matchId, playerId, status) {
+        const actor = await currentActor();
+        if (actor.uid !== playerId) {
+          throw new Error('Puoi modificare solo la tua presenza.');
+        }
         const db = getFirebaseDb();
         const ref = doc(db, 'matches', matchId);
         await runTransaction(db, async (transaction) => {
@@ -532,53 +595,38 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
       },
 
       async setGuestCount(matchId, guestCount) {
+        const actor = await currentActor();
         const db = getFirebaseDb();
         const ref = doc(db, 'matches', matchId);
-        const safeGuestCount = Math.min(5, Math.max(0, guestCount));
+        const safeGuestCount = Math.min(5, Math.max(0, Math.floor(guestCount)));
         await runTransaction(db, async (transaction) => {
           const snapshot = await transaction.get(ref);
           if (!snapshot.exists()) throw new Error('Partita non trovata.');
           const data = snapshot.data();
+          assertCanManageMatch(data, actor, 'gestire gli esterni');
+          if (data.status !== 'scheduled' || matchIsEnded(data)) {
+            throw new Error('La partita è terminata: gli esterni non si possono più modificare.');
+          }
           const mode: MatchMode = data.mode === '8v8' ? '8v8' : '5v5';
+          if (mode !== '5v5') throw new Error('Gli esterni temporanei valgono solo nel 5v5.');
           const attendance = mapAttendance(data.attendance);
           transaction.update(ref, {
             guestCount: safeGuestCount,
+            guestSlotOverrides: pruneGuestSlotOverrides(
+              guestSlotRecord(data.guestSlotOverrides, mode),
+              safeGuestCount,
+            ),
             selectedPlayerIds: selectedFromAttendance(mode, safeGuestCount, attendance),
             updatedAt: serverTimestamp(),
           });
         });
       },
 
-      async setMatchRole(matchId, playerId, role) {
-        const db = getFirebaseDb();
-        const ref = doc(db, 'matches', matchId);
-        await runTransaction(db, async (transaction) => {
-          const snapshot = await transaction.get(ref);
-          if (!snapshot.exists()) throw new Error('Partita non trovata.');
-          const data = snapshot.data();
-          if (data.status !== 'scheduled' || matchIsEnded(data)) {
-            throw new Error('La partita è terminata: il ruolo non si può più cambiare.');
-          }
-          const attendance = mapAttendance(data.attendance);
-          if (!attendance.in.includes(playerId)) {
-            throw new Error('Conferma prima la presenza per scegliere il ruolo.');
-          }
-          const mode: MatchMode = data.mode === '8v8' ? '8v8' : '5v5';
-          const nextSlots = { ...slotRecord(data.slotOverrides, mode) };
-          // La scelta categoria da Home/selettore libera lo slot grafico:
-          // la lavagna riassegnerà il giocatore in base al nuovo ruolo.
-          delete nextSlots[playerId];
-          transaction.update(ref, {
-            // Solo le chiavi del proprietario: gli override degli altri
-            // membri vengono preservati anche con cambi simultanei.
-            roleOverrides: nextRoleOverrides(roleRecord(data.roleOverrides), playerId, role),
-            slotOverrides: nextSlots,
-            updatedAt: serverTimestamp(),
-          });
-        });
-      },
-
       async setMatchSlot(matchId, playerId, slotId) {
+        const actor = await currentActor();
+        if (!canMoveRegisteredPlayer(playerId, actor.uid, actor.email)) {
+          throw new Error('Puoi spostare solo il tuo avatar. Solo l’admin può spostare gli altri giocatori.');
+        }
         const db = getFirebaseDb();
         const ref = doc(db, 'matches', matchId);
         await runTransaction(db, async (transaction) => {
@@ -596,19 +644,23 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           const selectedPlayerIds = selectedFromAttendance(mode, guestCount, attendance);
           if (!selectedPlayerIds.includes(playerId)) {
             throw new Error(
-              'Sei in lista d’attesa: potrai scegliere uno slot quando sarai convocato.',
+              actor.uid === playerId
+                ? 'Sei in lista d’attesa: potrai scegliere uno slot quando sarai convocato.'
+                : 'Questo giocatore è in lista d’attesa e non può occupare uno slot.',
             );
           }
           const currentSlots = slotRecord(data.slotOverrides, mode);
-          const occupantId = Object.entries(currentSlots).find(
-            ([uid, occupiedSlotId]) => uid !== playerId && occupiedSlotId === slotId,
-          )?.[0];
-          if (occupantId && selectedPlayerIds.includes(occupantId)) {
-            throw new Error('Questo slot è appena stato preso da un altro membro. Scegline un altro.');
+          const currentGuestSlots = guestSlotRecord(data.guestSlotOverrides, mode);
+          if (
+            isPitchSlotExplicitlyOccupied(
+              { slotOverrides: currentSlots, guestSlotOverrides: currentGuestSlots },
+              slotId,
+              { kind: 'player', playerId, label: playerId },
+            )
+          ) {
+            throw new Error('Questo slot è già occupato. Scegline uno libero.');
           }
           transaction.update(ref, {
-            // Solo le chiavi del proprietario: slot scelto e ruolo
-            // derivato, preservando scelte e ruoli degli altri.
             slotOverrides: nextSlotOverrides(currentSlots, playerId, slotId),
             roleOverrides: nextRoleOverrides(roleRecord(data.roleOverrides), playerId, slot.role),
             updatedAt: serverTimestamp(),
@@ -616,13 +668,121 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         });
       },
 
-      async saveResult(matchId, result) {
+      async setGuestSlot(matchId, guestId, slotId) {
+        const actor = await currentActor();
+        const guestIndex = guestIndexFromId(guestId);
+        if (!guestIndex) throw new Error('Esterno non valido.');
         const db = getFirebaseDb();
         const ref = doc(db, 'matches', matchId);
         await runTransaction(db, async (transaction) => {
           const snapshot = await transaction.get(ref);
           if (!snapshot.exists()) throw new Error('Partita non trovata.');
           const data = snapshot.data();
+          assertCanManageMatch(data, actor, 'spostare gli esterni');
+          if (data.status !== 'scheduled' || matchIsEnded(data)) {
+            throw new Error('La partita è terminata: la formazione è in sola lettura.');
+          }
+          const mode: MatchMode = data.mode === '8v8' ? '8v8' : '5v5';
+          if (mode !== '5v5') throw new Error('Gli esterni temporanei valgono solo nel 5v5.');
+          const guestCount = Math.min(5, Math.max(0, numberValue(data.guestCount)));
+          if (guestIndex > guestCount) throw new Error('Questo esterno non è più in partita.');
+          const slot = getPitchSlot(mode, slotId);
+          if (!slot) throw new Error('Slot non valido per questa partita.');
+          const currentSlots = slotRecord(data.slotOverrides, mode);
+          const currentGuestSlots = guestSlotRecord(data.guestSlotOverrides, mode);
+          if (
+            isPitchSlotExplicitlyOccupied(
+              { slotOverrides: currentSlots, guestSlotOverrides: currentGuestSlots },
+              slotId,
+              { kind: 'guest', guestId, guestIndex, label: `Esterno ${guestIndex}` },
+            )
+          ) {
+            throw new Error('Questo slot è già occupato. Scegline uno libero.');
+          }
+          transaction.update(ref, {
+            guestSlotOverrides: nextGuestSlotOverrides(currentGuestSlots, guestId, slotId),
+            updatedAt: serverTimestamp(),
+          });
+        });
+      },
+
+      async updateMatchDetails(matchId, input) {
+        const actor = await currentActor();
+        const validated = validateMatchEdit(input);
+        if (!validated.ok) throw new Error(validated.error);
+        const db = getFirebaseDb();
+        const ref = doc(db, 'matches', matchId);
+        await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists()) throw new Error('Partita non trovata.');
+          const data = snapshot.data();
+          if (!canEditMatch(matchManagerSource(data), actor.uid, actor.email)) {
+            throw new Error(
+              data.status === 'completed'
+                ? 'La partita è conclusa: solo l’admin può modificarla.'
+                : 'Solo chi ha creato la partita o l’admin può modificarla.',
+            );
+          }
+          transaction.update(ref, {
+            isoDate: validated.value.isoDate,
+            dateLabel: validated.value.dateLabel,
+            time: validated.value.time,
+            location: validated.value.location,
+            updatedAt: serverTimestamp(),
+          });
+        });
+      },
+
+      async deleteMatch(matchId) {
+        const actor = await currentActor();
+        if (!canDeleteMatch(actor.email) || !isAdminEmail(actor.email)) {
+          throw new Error('Solo l’admin può eliminare una partita.');
+        }
+        const db = getFirebaseDb();
+        const ref = doc(db, 'matches', matchId);
+        const snapshot = await getDoc(ref);
+        if (!snapshot.exists()) throw new Error('Partita non trovata.');
+        const votesSnapshot = await getDocs(collection(db, 'matches', matchId, 'votes'));
+        const batch = writeBatch(db);
+        votesSnapshot.docs.forEach((voteDoc) => batch.delete(voteDoc.ref));
+        // Dedupe push collegati: se la partita viene ricreata non restano
+        // eventi orfani con lo stesso id casuale.
+        batch.delete(doc(db, 'notificationEvents', `${matchId}_newMatch`));
+        batch.delete(doc(db, 'notificationEvents', `${matchId}_votingOpen`));
+        batch.delete(ref);
+        await batch.commit();
+      },
+
+      async setYoutubeLinks(matchId, links) {
+        const actor = await currentActor();
+        if (!canEditYoutubeLinks(actor.email)) {
+          throw new Error('Solo Antonio può aggiungere o modificare i video YouTube.');
+        }
+        const safeLinks = sanitizeYoutubeLinks(links);
+        if (safeLinks.length !== links.length) {
+          throw new Error('Uno dei link YouTube non è valido o è duplicato.');
+        }
+        const db = getFirebaseDb();
+        const ref = doc(db, 'matches', matchId);
+        await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists()) throw new Error('Partita non trovata.');
+          transaction.update(ref, {
+            youtubeLinks: safeLinks,
+            updatedAt: serverTimestamp(),
+          });
+        });
+      },
+
+      async saveResult(matchId, result) {
+        const actor = await currentActor();
+        const db = getFirebaseDb();
+        const ref = doc(db, 'matches', matchId);
+        await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists()) throw new Error('Partita non trovata.');
+          const data = snapshot.data();
+          assertCanManageMatch(data, actor, 'inserire o modificare il risultato');
           const mode: MatchMode = data.mode === '8v8' ? '8v8' : '5v5';
           const guestCount = Math.min(5, Math.max(0, numberValue(data.guestCount)));
           const attendance = mapAttendance(data.attendance);
@@ -738,9 +898,21 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
       },
 
       async closeVoting(matchId) {
-        await updateDoc(doc(getFirebaseDb(), 'matches', matchId), {
-          status: 'completed',
-          updatedAt: serverTimestamp(),
+        const actor = await currentActor();
+        const db = getFirebaseDb();
+        const ref = doc(db, 'matches', matchId);
+        await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists()) throw new Error('Partita non trovata.');
+          const data = snapshot.data();
+          assertCanManageMatch(data, actor, 'chiudere le pagelle');
+          if (data.status !== 'voting') {
+            throw new Error('Le pagelle di questa partita non sono aperte.');
+          }
+          transaction.update(ref, {
+            status: 'completed',
+            updatedAt: serverTimestamp(),
+          });
         });
       },
     },

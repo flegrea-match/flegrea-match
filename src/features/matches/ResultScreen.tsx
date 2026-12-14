@@ -2,15 +2,20 @@ import { useMemo, useState } from 'react';
 import { ArrowLeft, Check, ClipboardList } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
+import { canManageMatchOperations } from '../../domain/matchManagement';
 import { getEffectiveMatchRole } from '../../domain/matchRoles';
 import { getMemberCapacity, getSelectedPlayerIds } from '../../domain/selection';
 
 export function ResultScreen() {
-  const { setScreenMode, closeResultEntry, friends, resultMatch, matchSaving, handleSaveResult } = useBrotherhood();
+  const { authUser, setScreenMode, closeResultEntry, friends, resultMatch, matchSaving, handleSaveResult } = useBrotherhood();
   const [teamA, setTeamA] = useState(() => String(resultMatch?.score.teamA ?? 0));
   const [teamB, setTeamB] = useState(() => String(resultMatch?.score.teamB ?? 0));
   const [playedIds, setPlayedIds] = useState<string[]>(() =>
-    resultMatch ? getSelectedPlayerIds(resultMatch) : [],
+    resultMatch
+      ? resultMatch.playedPlayerIds?.length
+        ? resultMatch.playedPlayerIds
+        : getSelectedPlayerIds(resultMatch)
+      : [],
   );
   const [goals, setGoals] = useState<Record<string, string>>(() =>
     Object.fromEntries(
@@ -41,6 +46,27 @@ export function ResultScreen() {
             className="liquid-btn-emerald mt-4 px-4 py-2.5 rounded-2xl text-xs font-bold text-white"
           >
             Crea partita
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!canManageMatchOperations(resultMatch, authUser?.uid, authUser?.email)) {
+    return (
+      <div className="relative z-10 flex-1 flex flex-col items-center justify-center px-6 text-center">
+        <div className="liquid-glass rounded-[30px] p-6">
+          <ClipboardList className="w-8 h-8 text-amber-300 mx-auto mb-3" />
+          <h2 className="text-base font-bold text-white">Risultato gestito da creatore o admin</h2>
+          <p className="text-xs text-slate-300 mt-1">
+            Solo chi ha creato la partita o l’admin può inserire o modificare risultato e marcatori.
+          </p>
+          <button
+            type="button"
+            onClick={closeResultEntry}
+            className="liquid-btn-emerald mt-4 px-4 py-2.5 rounded-2xl text-xs font-bold text-white"
+          >
+            Torna alla partita
           </button>
         </div>
       </div>
@@ -199,7 +225,7 @@ export function ResultScreen() {
           className="liquid-btn-emerald w-full py-3.5 rounded-2xl text-sm font-bold text-white flex items-center justify-center gap-2 disabled:opacity-50"
         >
           <Check className="w-4 h-4" />
-          {matchSaving ? 'Salvataggio…' : 'Salva risultato e apri pagelle'}
+          {matchSaving ? 'Salvataggio…' : resultMatch.status === 'scheduled' ? 'Salva risultato e apri pagelle' : 'Salva modifiche e riapri pagelle'}
         </button>
       </div>
     </div>

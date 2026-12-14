@@ -8,7 +8,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
-import { MatchRoleSelector } from '../../components/ui/MatchRoleSelector';
+import { canManageMatchOperations } from '../../domain/matchManagement';
 import { getDerivedMatchState } from '../../domain/matchState';
 import { getEffectiveMatchRole, sortPlayersByMatchRole } from '../../domain/matchRoles';
 import {
@@ -20,7 +20,9 @@ import {
 } from '../../domain/selection';
 import type { Player } from '../../domain/types';
 import { MatchVotingSection } from '../voting/MatchVotingSection';
+import { MatchManagementSection } from './MatchManagementSection';
 import { MatchPitch } from './MatchPitch';
+import { MatchVideoSection } from './MatchVideoSection';
 
 export function MatchDetailScreen() {
   const {
@@ -30,10 +32,9 @@ export function MatchDetailScreen() {
     selectedMatch: match,
     closeMatchDetail,
     openResultEntry,
-    currentPlayer,
-    handleMatchRoleChange,
+    isAdmin,
     handleMatchSlotChange,
-    roleSavingMatchId,
+    handleGuestSlotChange,
     slotSavingMatchId,
   } = useBrotherhood();
 
@@ -75,9 +76,7 @@ export function MatchDetailScreen() {
   const mySelectionStatus = authUser
     ? getSelectionStatus(match, authUser.uid)
     : { kind: 'not-confirmed' as const };
-  const currentUserOnPitch = Boolean(
-    authUser && pitchPlayers.some((player) => player.id === authUser.uid),
-  );
+  const canManage = canManageMatchOperations(match, authUser?.uid, authUser?.email);
   const title = match.mode === '5v5' ? 'Bianchi vs Neri' : 'Brotherhood vs Esterni';
   const scoreLabels =
     match.mode === '5v5'
@@ -152,7 +151,7 @@ export function MatchDetailScreen() {
             </div>
           )}
 
-          {match.status === 'scheduled' && state.isEnded && (
+          {canManage && match.status === 'scheduled' && state.isEnded && (
             <button
               type="button"
               onClick={() => openResultEntry(match.id)}
@@ -172,7 +171,11 @@ export function MatchDetailScreen() {
               <p className="text-[11px] text-slate-400">
                 {state.isEnded
                   ? 'Partita terminata: formazione in sola lettura.'
-                  : 'Tocca uno slot libero per spostare il tuo avatar.'}
+                  : isAdmin
+                    ? 'Tocca un giocatore o un esterno, poi uno slot libero.'
+                    : canManage
+                      ? 'Tocca uno slot libero per spostarti o un esterno per spostarlo.'
+                      : 'Tocca uno slot libero per spostare il tuo avatar.'}
               </p>
             </div>
             <span className="shrink-0 rounded-full bg-emerald-500/20 px-2.5 py-1 text-[10px] font-semibold text-emerald-300">
@@ -184,10 +187,15 @@ export function MatchDetailScreen() {
             match={match}
             players={pitchPlayers}
             currentUserId={authUser?.uid}
-            editable={!state.isEnded}
+            isAdmin={isAdmin}
+            canManageGuests={canManage}
+            editable={!state.isEnded && match.status === 'scheduled'}
             slotSaving={slotSavingMatchId === match.id}
-            onMove={(slotId, slotLabel) =>
-              void handleMatchSlotChange(match.id, slotId, slotLabel)
+            onMovePlayer={(playerId, playerName, slotId, slotLabel) =>
+              handleMatchSlotChange(match.id, playerId, slotId, slotLabel, playerName)
+            }
+            onMoveGuest={(guestId, guestIndex, slotId, slotLabel) =>
+              handleGuestSlotChange(match.id, guestId, guestIndex, slotId, slotLabel)
             }
           />
         </section>
@@ -237,18 +245,6 @@ export function MatchDetailScreen() {
                       .join(' · ')
                   : 'nessuno'}
               </p>
-              {!state.isEnded &&
-                authUser &&
-                match.attendance.in.includes(authUser.uid) &&
-                !currentUserOnPitch &&
-                currentPlayer && (
-                  <MatchRoleSelector
-                    match={match}
-                    player={currentPlayer}
-                    saving={roleSavingMatchId === match.id}
-                    onChange={handleMatchRoleChange}
-                  />
-                )}
               <p className="text-[10px] text-slate-500">
                 Entrano in campo i primi che confermano; se un convocato si ritira, sale il primo in lista d’attesa.
                 {mySelectionStatus.kind === 'waitlist'
@@ -258,6 +254,14 @@ export function MatchDetailScreen() {
             </>
           )}
         </section>
+
+        <MatchManagementSection
+          key={`${match.id}-${match.isoDate}-${match.time}-${match.location}`}
+          match={match}
+          isEnded={state.isEnded}
+        />
+
+        <MatchVideoSection match={match} />
 
         <MatchVotingSection match={match} />
       </main>
