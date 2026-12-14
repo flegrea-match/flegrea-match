@@ -38,7 +38,7 @@ function AppScreens() {
       {!loading && screenMode === 'app' && (
         <div className="relative z-10 flex-1 flex flex-col overflow-hidden">
           <TopBar />
-          <main className="flex-1 overflow-y-auto no-scrollbar px-5 pt-2 pb-[calc(env(safe-area-inset-bottom)+128px)] space-y-5">
+          <main className="flex-1 overflow-y-auto no-scrollbar px-4 pt-1 pb-[calc(env(safe-area-inset-bottom)+104px)] space-y-4">
             {activeTab === 'home' && <HomeScreen />}
             {activeTab === 'matches' && <MatchesScreen />}
             {activeTab === 'stats' && <LeaderboardScreen />}

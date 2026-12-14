@@ -41,7 +41,7 @@ function MatchCountdown({ match }: { match: MatchRecord }) {
     <span
       role="timer"
       aria-label={label}
-      className={`flex w-full items-center justify-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-center text-sm font-semibold tabular-nums ${
+      className={`flex w-full items-center justify-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-1.5 text-center text-sm font-semibold tabular-nums ${
         inProgress ? 'text-amber-200/90' : 'text-slate-400'
       }`}
     >
@@ -229,10 +229,10 @@ export function HomeScreen() {
           )}
         </section>
       ) : (
-        <section className="liquid-glass rounded-[32px] p-5 relative overflow-hidden">
-          <div className="flex items-center justify-between mb-3">
+        <section className="liquid-glass rounded-[32px] p-4 relative overflow-hidden">
+          <div className="flex items-center justify-between mb-2">
             <span
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[12px] font-semibold ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[12px] font-semibold ${
                 upcomingMatch.mode === '5v5'
                   ? 'bg-emerald-400/15 border-emerald-300/30 text-emerald-300'
                   : 'bg-cyan-400/15 border-cyan-300/30 text-cyan-300'
@@ -248,29 +248,29 @@ export function HomeScreen() {
                 </>
               )}
             </span>
-            <span className="text-xs font-bold px-2.5 py-1 rounded-full border bg-white/10 border-white/10 text-white">
+            <span className="text-xs font-bold px-2.5 py-0.5 rounded-full border bg-white/10 border-white/10 text-white">
               {selectedPlayerIds.length}/{memberCapacity} Convocati
             </span>
           </div>
 
-          <h3 className="text-xl font-bold text-white tracking-tight">{upcomingMatch.dateLabel}</h3>
-          <div className="flex items-center gap-2 mt-2 text-xs">
+          <h3 className="text-xl font-bold leading-tight text-white tracking-tight">{upcomingMatch.dateLabel}</h3>
+          <div className="flex items-center gap-1.5 mt-1.5 text-xs">
             <span className="inline-flex shrink-0 items-center gap-1 font-bold text-white">
               <Clock className="w-3.5 h-3.5 shrink-0 text-emerald-400" /> Ore {upcomingMatch.time}
             </span>
-            <span className="inline-flex min-w-0 items-center gap-1 font-bold text-white">
+            <span className="inline-flex shrink-0 items-center gap-1 font-bold text-white">
               <MapPin className="w-3.5 h-3.5 shrink-0 text-cyan-400" />
-              <span className="truncate">{upcomingMatch.location}</span>
+              <span className={upcomingIsInnaro ? 'whitespace-nowrap' : 'max-w-[5.5rem] truncate'}>{upcomingMatch.location}</span>
             </span>
             {upcomingIsInnaro && gennaroUrl && (
               <a
                 href={gennaroUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-emerald-300/40 bg-emerald-400/15 px-2 py-1 text-[11px] font-bold text-emerald-200 transition active:scale-95"
+                className="ml-auto inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full border border-emerald-300/40 bg-emerald-400/15 px-1.5 py-0.5 text-[10.5px] font-bold text-emerald-200 transition active:scale-95"
                 aria-label="Prenota il campo Innaro su WhatsApp con Gennaro"
               >
-                <MessageCircle className="h-3.5 w-3.5" /> Prenota su WhatsApp
+                <MessageCircle className="h-3 w-3 shrink-0" /> Prenota su WhatsApp
               </a>
             )}
             {upcomingIsInnaro && !gennaroUrl && isAdmin && (
@@ -279,9 +279,9 @@ export function HomeScreen() {
               </span>
             )}
           </div>
-          <p className="text-[11px] text-slate-400 mt-1">Creata da {upcomingMatch.createdByName}</p>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className={`px-2.5 py-1 rounded-full border text-[12px] font-bold ${mySelectionStatus.kind === 'selected' ? 'bg-emerald-400/15 border-emerald-300/40 text-emerald-200' : mySelectionStatus.kind === 'waitlist' ? 'bg-amber-400/15 border-amber-300/40 text-amber-200' : 'bg-white/10 border-white/15 text-slate-300'}`}>
+          <p className="text-[11px] leading-tight text-slate-400 mt-0.5">Creata da {upcomingMatch.createdByName}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <span className={`px-2.5 py-0.5 rounded-full border text-[12px] font-bold ${mySelectionStatus.kind === 'selected' ? 'bg-emerald-400/15 border-emerald-300/40 text-emerald-200' : mySelectionStatus.kind === 'waitlist' ? 'bg-amber-400/15 border-amber-300/40 text-amber-200' : 'bg-white/10 border-white/15 text-slate-300'}`}>
               {mySelectionStatus.kind === 'selected'
                 ? 'Convocato'
                 : mySelectionStatus.kind === 'waitlist'
@@ -293,7 +293,7 @@ export function HomeScreen() {
               {upcomingMatch.mode === '5v5' && guestCount > 0 ? ` (inclusi ${guestCount} esterni)` : ''}
             </span>
           </div>
-          <div className="mt-3 grid grid-cols-1 gap-2 text-[12px]">
+          <div className="mt-2 grid grid-cols-1 gap-1 text-[12px] leading-snug">
             <p className="text-slate-300">
               <strong className="text-emerald-300">Convocati ({selectedPlayers.length}/{memberCapacity}):</strong>{' '}
               {selectedPlayers.length
@@ -315,40 +315,40 @@ export function HomeScreen() {
             </p>
           </div>
 
-          <div className="mt-4">
-            <p className="text-[12px] text-slate-400 mb-2 font-medium">La tua presenza:</p>
-            <div className="grid grid-cols-3 gap-2">
+          <div className="mt-3">
+            <p className="text-[12px] text-slate-400 mb-1.5 font-medium">La tua presenza:</p>
+            <div className="grid grid-cols-3 gap-1.5">
               <button
                 type="button"
                 onClick={() => void handleRsvpChange('in')}
-                className={`py-2.5 px-2 rounded-2xl text-xs font-semibold flex items-center justify-center gap-1.5 ${myRsvp === 'in' ? 'liquid-btn-emerald text-white scale-[1.02]' : 'bg-white/5 border border-white/10 text-slate-300'}`}
+                className={`py-2 px-1 rounded-2xl text-xs font-semibold whitespace-nowrap flex items-center justify-center gap-1 ${myRsvp === 'in' ? 'liquid-btn-emerald text-white scale-[1.02]' : 'bg-white/5 border border-white/10 text-slate-300'}`}
               >
-                <Check className="w-3.5 h-3.5" /> Ci sono
+                <Check className="w-3 h-3 shrink-0" /> Ci sono
               </button>
               <button
                 type="button"
                 onClick={() => void handleRsvpChange('maybe')}
-                className={`py-2.5 px-2 rounded-2xl text-xs font-semibold flex items-center justify-center gap-1.5 ${myRsvp === 'maybe' ? 'bg-amber-500/80 border border-amber-300/60 text-white scale-[1.02]' : 'bg-white/5 border border-white/10 text-slate-300'}`}
+                className={`py-2 px-1 rounded-2xl text-xs font-semibold whitespace-nowrap flex items-center justify-center gap-1 ${myRsvp === 'maybe' ? 'bg-amber-500/80 border border-amber-300/60 text-white scale-[1.02]' : 'bg-white/5 border border-white/10 text-slate-300'}`}
               >
-                <HelpCircle className="w-3.5 h-3.5" /> In dubbio
+                <HelpCircle className="w-3 h-3 shrink-0" /> In dubbio
               </button>
               <button
                 type="button"
                 onClick={() => void handleRsvpChange('out')}
-                className={`py-2.5 px-2 rounded-2xl text-xs font-semibold flex items-center justify-center gap-1.5 ${myRsvp === 'out' ? 'bg-rose-500/80 border border-rose-300/60 text-white scale-[1.02]' : 'bg-white/5 border border-white/10 text-slate-300'}`}
+                className={`py-2 px-1 rounded-2xl text-xs font-semibold whitespace-nowrap flex items-center justify-center gap-1 ${myRsvp === 'out' ? 'bg-rose-500/80 border border-rose-300/60 text-white scale-[1.02]' : 'bg-white/5 border border-white/10 text-slate-300'}`}
               >
-                <X className="w-3.5 h-3.5" /> Assente
+                <X className="w-3 h-3 shrink-0" /> Assente
               </button>
             </div>
           </div>
 
           {upcomingMatch.mode === '5v5' && (
-            <div className="mt-4 p-3 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-between">
+            <div className="mt-3 p-2.5 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-between gap-2">
               <div>
                 <span className="text-xs font-semibold text-white block">
-                  {selectedPlayerIds.length}/{memberCapacity} convocati Brotherhood + {guestCount} {guestCount === 1 ? 'esterno' : 'esterni'}
+                  {selectedPlayerIds.length}/{memberCapacity} Brotherhood + {guestCount} {guestCount === 1 ? 'esterno' : 'esterni'}
                 </span>
-                <span className="text-[11px] text-slate-400">{coreConfirmed} confermati · esterni 0-5 riducono i posti membri</span>
+                <span className="text-[11px] text-slate-400">{coreConfirmed} confermati · esterni riducono i posti</span>
               </div>
               {canManageUpcoming ? (
               <div className="flex items-center gap-1.5">
@@ -376,7 +376,7 @@ export function HomeScreen() {
             </div>
           )}
 
-          <div className="mt-4 pt-3.5 border-t border-white/10 flex items-center justify-between gap-3">
+          <div className="mt-3 pt-2.5 border-t border-white/10 flex items-center justify-between gap-3">
             <div className="flex items-center -space-x-2 min-w-0">
               {selectedPlayers.slice(0, 5).map((player) => (
                 <PlayerAvatar
@@ -415,7 +415,7 @@ onClick={() => openMatchDetail(upcomingMatch.id)}
               </button>
             </div>
           </div>
-          <div className="mt-3 w-full">
+          <div className="mt-2 w-full">
             <MatchCountdown key={`${upcomingMatch.id}-${upcomingMatch.isoDate}-${upcomingMatch.time}`} match={upcomingMatch} />
           </div>
         </section>
