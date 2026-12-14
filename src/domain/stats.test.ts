@@ -57,6 +57,39 @@ describe('rankPlayers', () => {
     };
     expect(rankPlayers([player, other], 'mediaVoto')[0].name).toBe('Giocatore Due');
     expect(rankPlayers([player, other], 'gol')[0].name).toBe('Giocatore Uno');
+    expect(rankPlayers([other, player], 'presenze')[0].name).toBe('Giocatore Uno');
+  });
+
+  it('ordina sempre decrescente e spareggia con le altre metriche', () => {
+    const mk = (id: string, name: string, history: Player['history']): Player => ({
+      ...player,
+      id,
+      uid: id,
+      name,
+      history,
+    });
+    const a = mk('a', 'Alfa', [
+      { matchId: 'm1', isoDate: '2026-12-11', label: 'x', goals: 1, matchVote: 8 },
+    ]);
+    const b = mk('b', 'Beta', [
+      { matchId: 'm1', isoDate: '2026-12-11', label: 'x', goals: 3, matchVote: 8 },
+    ]);
+    const c = mk('c', 'Gamma', [
+      { matchId: 'm1', isoDate: '2026-12-11', label: 'x', goals: 0, matchVote: 6 },
+      { matchId: 'm2', isoDate: '2026-12-04', label: 'y', goals: 0, matchVote: 6 },
+    ]);
+    // A parità di media voto vince chi ha più gol; presenze decrescenti.
+    expect(rankPlayers([a, b, c], 'mediaVoto').map((p) => p.name)).toEqual([
+      'Beta',
+      'Alfa',
+      'Gamma',
+    ]);
+    expect(rankPlayers([a, b, c], 'gol').map((p) => p.name)).toEqual([
+      'Beta',
+      'Alfa',
+      'Gamma',
+    ]);
+    expect(rankPlayers([a, b, c], 'presenze')[0].name).toBe('Gamma');
   });
 });
 

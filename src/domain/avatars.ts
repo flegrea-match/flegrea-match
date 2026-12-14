@@ -6,18 +6,37 @@
  * vive solo la logica pura per interpretare claim e cambi avatar.
  */
 
+import type { Role } from './types';
+
 export interface AvatarPreset {
   id: string;
   label: string;
   src: string;
+  /** Ruolo suggerito del campione, mostrato nel selettore avatar. */
+  role: Role;
 }
 
 export const AVATAR_PRESETS: readonly AvatarPreset[] = [
-  { id: 'messi', label: 'Messi', src: '/avatars/messi.webp' },
-  { id: 'cristiano-ronaldo', label: 'CR7', src: '/avatars/cristiano-ronaldo.webp' },
-  { id: 'neymar', label: 'Neymar', src: '/avatars/neymar.webp' },
-  { id: 'mbappe', label: 'Mbappé', src: '/avatars/mbappe.webp' },
-  { id: 'joao-felix', label: 'João Félix', src: '/avatars/joao-felix.webp' },
+  { id: 'donnarumma', label: 'Donnarumma', src: '/avatars/donnarumma.webp', role: 'POR' },
+  { id: 'courtois', label: 'Courtois', src: '/avatars/courtois.webp', role: 'POR' },
+  { id: 'neuer', label: 'Neuer', src: '/avatars/neuer.webp', role: 'POR' },
+  { id: 'van-dijk', label: 'Van Dijk', src: '/avatars/van-dijk.webp', role: 'DIF' },
+  { id: 'sergio-ramos', label: 'Sergio Ramos', src: '/avatars/sergio-ramos.webp', role: 'DIF' },
+  { id: 'maldini', label: 'Maldini', src: '/avatars/maldini.webp', role: 'DIF' },
+  { id: 'vinicius-junior', label: 'Vinícius Júnior', src: '/avatars/vinicius-junior.webp', role: 'EST' },
+  { id: 'lamine-yamal', label: 'Lamine Yamal', src: '/avatars/lamine-yamal.webp', role: 'EST' },
+  { id: 'kvaratskhelia', label: 'Kvaratskhelia', src: '/avatars/kvaratskhelia.webp', role: 'EST' },
+  { id: 'neymar', label: 'Neymar', src: '/avatars/neymar.webp', role: 'EST' },
+  { id: 'joao-felix', label: 'João Félix', src: '/avatars/joao-felix.webp', role: 'EST' },
+  { id: 'bellingham', label: 'Bellingham', src: '/avatars/bellingham.webp', role: 'CEN' },
+  { id: 'fabian-ruiz', label: 'Fabián Ruiz', src: '/avatars/fabian-ruiz.webp', role: 'CEN' },
+  { id: 'de-bruyne', label: 'De Bruyne', src: '/avatars/de-bruyne.webp', role: 'CEN' },
+  { id: 'haaland', label: 'Haaland', src: '/avatars/haaland.webp', role: 'ATT' },
+  { id: 'lautaro-martinez', label: 'Lautaro Martínez', src: '/avatars/lautaro-martinez.webp', role: 'ATT' },
+  { id: 'lewandowski', label: 'Lewandowski', src: '/avatars/lewandowski.webp', role: 'ATT' },
+  { id: 'messi', label: 'Messi', src: '/avatars/messi.webp', role: 'ATT' },
+  { id: 'cristiano-ronaldo', label: 'CR7', src: '/avatars/cristiano-ronaldo.webp', role: 'ATT' },
+  { id: 'mbappe', label: 'Mbappé', src: '/avatars/mbappe.webp', role: 'ATT' },
 ] as const;
 
 export interface AvatarClaim {

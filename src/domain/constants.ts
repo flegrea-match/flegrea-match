@@ -1,8 +1,8 @@
 import type { Role } from './types';
 
 /** Versione corrente dell'app, mostrata in piccolo nella TopBar. */
-export const APP_VERSION = '0.5.0';
-export const APP_VERSION_LABEL = 'Beta 0.5';
+export const APP_VERSION = '0.6.0';
+export const APP_VERSION_LABEL = 'Beta 0.6';
 
 /** Admin dell'app: stessa email deve essere presente nelle regole Firestore. */
 export const ADMIN_EMAIL = 'domenico.colandrea007@gmail.com';
@@ -10,6 +10,13 @@ export const ADMIN_EMAIL = 'domenico.colandrea007@gmail.com';
 /** Solo Antonio può aggiungere/modificare i video YouTube delle partite. */
 export const VIDEO_EDITOR_EMAIL = 'antoniopalumb34@gmail.com';
 export const MAX_YOUTUBE_LINKS = 10;
+
+/**
+ * Numero WhatsApp di Gennaro, gestore del campo Innaro, in formato
+ * internazionale con sole cifre. Se svuotato, il tasto di
+ * prenotazione in Home non apre link rotti.
+ */
+export const GENNARO_WHATSAPP_NUMBER = '393391488964';
 
 /** Nome del gruppo/spogliatoio. L'app si chiama Flegrea Match. */
 export const GROUP_NAME = 'Brotherhood';

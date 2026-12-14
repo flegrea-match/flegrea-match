@@ -49,14 +49,24 @@ Solo Antonio (`antoniopalumb34@gmail.com`) aggiunge/modifica i link
 YouTube nel dettaglio; tutti gli altri, admin incluso, li vedono soltanto.
 La sezione Partite è un elenco ordinato per data e ora decrescente;
 toccando una partita si apre il dettaglio con formazione e, scorrendo
-sotto, video YouTube e pagelle a barra scorrevole 4.0–10.0 (step 0.5).
+sotto, video YouTube e pagelle a barra scorrevole 4.0–10.0 (step 0.5, con tasti −/+ ai lati).
 Nelle card dell'elenco il titolo principale è la data, con tipologia
 5v5/8v8, ora e campo sotto. Una partita è
 automaticamente «Terminata» un'ora dopo l'inizio anche se su Firestore
 resta `scheduled`; da quel momento la formazione è in sola lettura e si
 può inserire il risultato per aprire le pagelle. Gli avatar
-campione preinstallati sono unici: un campione appartiene a un solo
-membro e torna libero se il proprietario cambia avatar. Non ci sono giocatori, partite o voti
+campione preinstallati sono 20 (POR: Donnarumma, Courtois, Neuer; DIF:
+Van Dijk, Sergio Ramos, Maldini; EST: Vinícius Júnior, Lamine Yamal,
+Kvaratskhelia, Neymar, João Félix; CEN: Bellingham, Fabián Ruiz,
+De Bruyne; ATT: Haaland, Lautaro Martínez, Lewandowski, Messi, CR7,
+Mbappé) e sono unici: un campione appartiene a un solo membro e torna
+libero se il proprietario cambia avatar. In Classifiche si ordina in
+modo decrescente per media voto, gol fatti o presenze, mantenendo il
+filtro date. Se la prossima partita in Home è al campo Innaro
+(case-insensitive), vicino al luogo compare «Prenota su WhatsApp»:
+apre la chat di Gennaro (`GENNARO_WHATSAPP_NUMBER` in
+`src/domain/constants.ts`) con messaggio automatico oggi/stasera o
+giorno della settimana, data e ora. Non ci sono giocatori, partite o voti
 di esempio nel runtime.
 
 Per lo sviluppo locale copia `.env.example` in `.env.local` e compila le
@@ -104,6 +114,7 @@ storage.rules      Storage non usato: accesso negato
 - [x] Notifiche Web Push: solo nuova partita e pagelle aperte
 - [x] Convocati ai primi che confermano, con lista d’attesa
 - [x] Beta 0.4: slot giocatori/esterni, admin, modifica partita, video YouTube Antonio
+- [x] Beta 0.6: pagelle −/+, filtri Classifiche, 20 avatar, WhatsApp Gennaro Innaro
 - [x] Altezza PWA iOS da viewport reale (`--app-height`) senza banda nera
 - [x] Avatar campione unici con claim Firestore transazionali
 - [ ] Pubblicazione delle regole Firestore aggiornate in Firebase Console

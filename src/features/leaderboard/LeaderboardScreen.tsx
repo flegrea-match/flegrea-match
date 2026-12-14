@@ -72,15 +72,20 @@ export function LeaderboardScreen() {
                   </div>
                 </div>
 
-                {/* Filtri ordinamento per le 3 metriche richieste */}
-                <div className="grid grid-cols-3 gap-2 mb-4">
+                {/* Filtri ordinamento decrescente per le 3 metriche */}
+                <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  Ordina per (dal più alto al più basso)
+                </p>
+                <div className="grid grid-cols-3 gap-2 mb-4" role="group" aria-label="Ordina classifica">
                   {([
                     { key: 'mediaVoto', label: 'Media Voto' },
-                    { key: 'gol', label: 'Gol' },
+                    { key: 'gol', label: 'Gol fatti' },
                     { key: 'presenze', label: 'Presenze' },
                   ] as const).map((tab) => (
                     <button
                       key={tab.key}
+                      type="button"
+                      aria-pressed={sortBy === tab.key}
                       onClick={() => setSortBy(tab.key)}
                       className={`py-2 rounded-xl text-xs font-bold transition-all ${
                         sortBy === tab.key

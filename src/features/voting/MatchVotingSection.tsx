@@ -1,4 +1,4 @@
-import { Check, ClipboardList, Star } from 'lucide-react';
+import { Check, ClipboardList, Minus, Plus, Star } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
 import { VOTE_MAX, VOTE_MIN, VOTE_STEP } from '../../domain/constants';
@@ -52,10 +52,16 @@ function VoteSliderRow({
         </div>
       </div>
 
-      <div className="mt-4 flex items-center gap-3">
-        <span className="w-7 shrink-0 text-center text-[11px] font-bold text-slate-400">
-          {VOTE_MIN.toFixed(1)}
-        </span>
+      <div className="mt-4 flex items-center gap-2.5">
+        <button
+          type="button"
+          aria-label={`Diminuisci voto per ${player.name}`}
+          disabled={value <= VOTE_MIN}
+          onClick={() => onChange(Math.max(VOTE_MIN, Math.round((value - VOTE_STEP) * 10) / 10))}
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/10 text-white transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-35"
+        >
+          <Minus className="h-4 w-4" />
+        </button>
         <input
           type="range"
           min={VOTE_MIN}
@@ -67,11 +73,17 @@ function VoteSliderRow({
           className="vote-slider w-full"
           style={{ background: sliderBackground(value) }}
         />
-        <span className="w-8 shrink-0 text-center text-[11px] font-bold text-slate-400">
-          {VOTE_MAX.toFixed(1)}
-        </span>
+        <button
+          type="button"
+          aria-label={`Aumenta voto per ${player.name}`}
+          disabled={value >= VOTE_MAX}
+          onClick={() => onChange(Math.min(VOTE_MAX, Math.round((value + VOTE_STEP) * 10) / 10))}
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/10 text-white transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-35"
+        >
+          <Plus className="h-4 w-4" />
+        </button>
       </div>
-      <div className="mx-10 mt-1.5 flex justify-between text-[9px] font-semibold text-slate-500">
+      <div className="mx-12 mt-1.5 flex justify-between text-[9px] font-semibold text-slate-500">
         <span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span>
       </div>
     </div>

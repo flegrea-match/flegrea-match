@@ -70,12 +70,16 @@ export function rankPlayers(
 ): RankedPlayer[] {
   return players
     .map((player) => ({ ...player, stats: computePlayerStats(player, startDate, endDate) }))
-    .sort(
-      (a, b) =>
-        b.stats[sortBy] - a.stats[sortBy] ||
-        b.stats.presenze - a.stats.presenze ||
-        a.name.localeCompare(b.name, 'it'),
-    );
+    .sort((a, b) => {
+      // Ordinamento sempre decrescente: metrica scelta, poi le altre
+      // due come spareggio, infine nome per stabilità.
+      const keys = [...new Set<StatSortKey>([sortBy, 'mediaVoto', 'gol', 'presenze'])];
+      for (const key of keys) {
+        const diff = b.stats[key] - a.stats[key];
+        if (diff !== 0) return diff;
+      }
+      return a.name.localeCompare(b.name, 'it');
+    });
 }
 
 export function mergeMatchVote(

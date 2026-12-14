@@ -7,6 +7,7 @@ import {
   Flame,
   HelpCircle,
   MapPin,
+  MessageCircle,
   Plus,
   Star,
   Swords,
@@ -17,6 +18,7 @@ import { useBrotherhood } from '../../app/useBrotherhood';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
 import { canManageMatchOperations } from '../../domain/matchManagement';
 import { getEffectiveMatchRole } from '../../domain/matchRoles';
+import { gennaroWhatsappUrl, isInnaroLocation } from '../../domain/whatsappBooking';
 
 export function HomeScreen() {
   const {
@@ -47,6 +49,7 @@ export function HomeScreen() {
     maxPlayersMatch,
     myStats,
     dataError,
+    now,
   } = useBrotherhood();
 
   const playerById = new Map(friends.map((player) => [player.id, player]));
@@ -64,6 +67,10 @@ export function HomeScreen() {
   const canManageUpcoming = upcomingMatch
     ? canManageMatchOperations(upcomingMatch, authUser?.uid, authUser?.email)
     : false;
+  const gennaroUrl = upcomingMatch
+    ? gennaroWhatsappUrl(upcomingMatch, new Date(now))
+    : null;
+  const upcomingIsInnaro = upcomingMatch ? isInnaroLocation(upcomingMatch.location) : false;
 
   return (
     <>
@@ -223,6 +230,22 @@ export function HomeScreen() {
             <span className="inline-flex items-center gap-1">
               <MapPin className="w-3.5 h-3.5 text-cyan-400" /> {upcomingMatch.location}
             </span>
+            {upcomingIsInnaro && gennaroUrl && (
+              <a
+                href={gennaroUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300/40 bg-emerald-400/15 px-2.5 py-1 text-[11px] font-bold text-emerald-200 transition active:scale-95"
+                aria-label="Prenota il campo Innaro su WhatsApp con Gennaro"
+              >
+                <MessageCircle className="h-3.5 w-3.5" /> Prenota su WhatsApp
+              </a>
+            )}
+            {upcomingIsInnaro && !gennaroUrl && isAdmin && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/30 bg-amber-400/10 px-2.5 py-1 text-[10px] font-semibold text-amber-200">
+                <MessageCircle className="h-3.5 w-3.5" /> WhatsApp Gennaro: numero da inserire
+              </span>
+            )}
           </div>
           <p className="text-[10px] text-slate-400 mt-1">Creata da {upcomingMatch.createdByName}</p>
           <div className="mt-3 flex flex-wrap items-center gap-2">

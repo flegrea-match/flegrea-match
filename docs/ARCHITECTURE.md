@@ -102,7 +102,7 @@ preset sono file statici e le foto caricate vengono compresse lato client
   Conclusa con `completed`; `now` si aggiorna ogni 30 secondi e al
   ritorno in primo piano. Il tap apre `MatchDetailScreen`: formazione
   sopra (editabile solo prima di Terminata) e sotto `MatchVotingSection`
-  con slider 4.0–10.0 step 0.5; esterni non registrati, sé stesso e
+  con slider 4.0–10.0 step 0.5 e tasti −/+; esterni non registrati, sé stesso e
   non giocanti sono esclusi dai votabili. Deep link `?view=voting`
   apre il dettaglio della partita con pagelle aperte.
 - Slot/ruolo per partita: `slotOverrides[uid]` è facoltativo e vale
@@ -137,8 +137,19 @@ preset sono file statici e le foto caricate vengono compresse lato client
   chiusura manuale) → `completed`. Presenze, gol e media voto in
   classifica derivano solo da `playedPlayerIds` delle partite
   `completed` (fallback selected/attendance per vecchie partite).
-- Avatar campione unici: un preset (Messi, CR7, Neymar, Mbappé,
-  João Félix) appartiene a un solo utente tramite
+- Classifiche: `rankPlayers` ordina sempre in modo decrescente per
+  media voto, gol fatti o presenze (filtro date invariato), con le
+  altre metriche come spareggio e nome per stabilità.
+- Prenotazione Innaro: `domain/whatsappBooking.ts` riconosce il luogo
+  «innaro» case-insensitive e, solo in Home sulla prossima partita,
+  mostra «Prenota su WhatsApp» verso Gennaro
+  (`GENNARO_WHATSAPP_NUMBER` in `domain/constants.ts`, formato wa.me
+  con sole cifre) con messaggio oggi/stasera oppure giorno della
+  settimana italiano, data e ora. Numero vuoto = nessun link rotto.
+- Avatar campione unici: 20 preset con ruolo suggerito
+  POR/DIF/EST/CEN/ATT in `domain/avatars.ts` (file statici
+  `public/avatars/*.webp` 512×512); un preset appartiene a un solo
+  utente tramite
   `avatarClaims/{presetId}`. Onboarding/Profilo mostrano in realtime
   gli occupati disabilitati con proprietario; salvataggio profilo,
   claim del nuovo preset e rilascio del precedente avvengono in una

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AVATAR_PRESETS,
   avatarPresetFromUrl,
   getAvatarClaimStatus,
   isAvatarPresetOccupiedByOther,
@@ -13,6 +14,20 @@ const claims: AvatarClaim[] = [
 ];
 
 describe('avatar preset unici', () => {
+  it('ha 20 preset con id/src univoci e ruolo suggerito per ruolo', () => {
+    expect(AVATAR_PRESETS).toHaveLength(20);
+    expect(new Set(AVATAR_PRESETS.map((preset) => preset.id)).size).toBe(20);
+    expect(new Set(AVATAR_PRESETS.map((preset) => preset.src)).size).toBe(20);
+    for (const role of ['POR', 'DIF', 'EST', 'CEN', 'ATT'] as const) {
+      expect(AVATAR_PRESETS.some((preset) => preset.role === role)).toBe(true);
+    }
+    expect(avatarPresetFromUrl('/avatars/donnarumma.webp')).toMatchObject({
+      label: 'Donnarumma',
+      role: 'POR',
+    });
+    expect(avatarPresetFromUrl('/avatars/haaland.webp')?.role).toBe('ATT');
+  });
+
   it('riconosce solo i preset preinstallati, non foto personali o gradiente', () => {
     expect(avatarPresetFromUrl('/avatars/mbappe.webp')?.label).toBe('Mbappé');
     expect(avatarPresetFromUrl('data:image/jpeg;base64,abc')).toBeNull();

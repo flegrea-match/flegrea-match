@@ -30,7 +30,7 @@ export function AvatarPicker({
         Oppure scegli un campione
       </p>
       <p className="text-[10px] text-slate-400 mb-2 text-center">
-        Ogni campione può appartenere a un solo membro.
+        20 campioni per ruolo. Ogni campione può appartenere a un solo membro.
       </p>
       <div className="grid grid-cols-5 gap-2">
         {AVATAR_PRESETS.map((preset) => {
@@ -57,7 +57,7 @@ export function AvatarPicker({
               aria-label={
                 occupiedByOther
                   ? `Avatar ${preset.label} occupato${ownerName ? ` da ${ownerName}` : ''}`
-                  : `Scegli avatar ${preset.label}`
+                  : `Scegli avatar ${preset.label}, ruolo ${preset.role}`
               }
               title={
                 occupiedByOther
@@ -105,7 +105,7 @@ export function AvatarPicker({
                       : 'text-slate-400'
                 }`}
               >
-                {preset.label}
+                {preset.label} · {preset.role}
               </span>
               {statusLabel && (
                 <span

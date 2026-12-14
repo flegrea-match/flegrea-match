@@ -311,20 +311,50 @@ service cloud.firestore {
     }
 
     function avatarPresetIdForUrl(avatarUrl) {
-      return avatarUrl == '/avatars/messi.webp' ? 'messi'
-        : avatarUrl == '/avatars/cristiano-ronaldo.webp' ? 'cristiano-ronaldo'
+      return avatarUrl == '/avatars/donnarumma.webp' ? 'donnarumma'
+        : avatarUrl == '/avatars/courtois.webp' ? 'courtois'
+        : avatarUrl == '/avatars/neuer.webp' ? 'neuer'
+        : avatarUrl == '/avatars/van-dijk.webp' ? 'van-dijk'
+        : avatarUrl == '/avatars/sergio-ramos.webp' ? 'sergio-ramos'
+        : avatarUrl == '/avatars/maldini.webp' ? 'maldini'
+        : avatarUrl == '/avatars/vinicius-junior.webp' ? 'vinicius-junior'
+        : avatarUrl == '/avatars/lamine-yamal.webp' ? 'lamine-yamal'
+        : avatarUrl == '/avatars/kvaratskhelia.webp' ? 'kvaratskhelia'
         : avatarUrl == '/avatars/neymar.webp' ? 'neymar'
-        : avatarUrl == '/avatars/mbappe.webp' ? 'mbappe'
         : avatarUrl == '/avatars/joao-felix.webp' ? 'joao-felix'
+        : avatarUrl == '/avatars/bellingham.webp' ? 'bellingham'
+        : avatarUrl == '/avatars/fabian-ruiz.webp' ? 'fabian-ruiz'
+        : avatarUrl == '/avatars/de-bruyne.webp' ? 'de-bruyne'
+        : avatarUrl == '/avatars/haaland.webp' ? 'haaland'
+        : avatarUrl == '/avatars/lautaro-martinez.webp' ? 'lautaro-martinez'
+        : avatarUrl == '/avatars/lewandowski.webp' ? 'lewandowski'
+        : avatarUrl == '/avatars/messi.webp' ? 'messi'
+        : avatarUrl == '/avatars/cristiano-ronaldo.webp' ? 'cristiano-ronaldo'
+        : avatarUrl == '/avatars/mbappe.webp' ? 'mbappe'
         : '';
     }
 
     function avatarUrlForPresetId(presetId) {
-      return presetId == 'messi' ? '/avatars/messi.webp'
-        : presetId == 'cristiano-ronaldo' ? '/avatars/cristiano-ronaldo.webp'
+      return presetId == 'donnarumma' ? '/avatars/donnarumma.webp'
+        : presetId == 'courtois' ? '/avatars/courtois.webp'
+        : presetId == 'neuer' ? '/avatars/neuer.webp'
+        : presetId == 'van-dijk' ? '/avatars/van-dijk.webp'
+        : presetId == 'sergio-ramos' ? '/avatars/sergio-ramos.webp'
+        : presetId == 'maldini' ? '/avatars/maldini.webp'
+        : presetId == 'vinicius-junior' ? '/avatars/vinicius-junior.webp'
+        : presetId == 'lamine-yamal' ? '/avatars/lamine-yamal.webp'
+        : presetId == 'kvaratskhelia' ? '/avatars/kvaratskhelia.webp'
         : presetId == 'neymar' ? '/avatars/neymar.webp'
-        : presetId == 'mbappe' ? '/avatars/mbappe.webp'
         : presetId == 'joao-felix' ? '/avatars/joao-felix.webp'
+        : presetId == 'bellingham' ? '/avatars/bellingham.webp'
+        : presetId == 'fabian-ruiz' ? '/avatars/fabian-ruiz.webp'
+        : presetId == 'de-bruyne' ? '/avatars/de-bruyne.webp'
+        : presetId == 'haaland' ? '/avatars/haaland.webp'
+        : presetId == 'lautaro-martinez' ? '/avatars/lautaro-martinez.webp'
+        : presetId == 'lewandowski' ? '/avatars/lewandowski.webp'
+        : presetId == 'messi' ? '/avatars/messi.webp'
+        : presetId == 'cristiano-ronaldo' ? '/avatars/cristiano-ronaldo.webp'
+        : presetId == 'mbappe' ? '/avatars/mbappe.webp'
         : '';
     }
 
@@ -341,7 +371,13 @@ service cloud.firestore {
     function validAvatarClaim(presetId, data) {
       return data.keys().hasOnly(['uid', 'avatarUrl', 'createdAt', 'updatedAt'])
         && data.uid == request.auth.uid
-        && presetId in ['messi', 'cristiano-ronaldo', 'neymar', 'mbappe', 'joao-felix']
+        && presetId in [
+          'donnarumma', 'courtois', 'neuer', 'van-dijk', 'sergio-ramos',
+          'maldini', 'vinicius-junior', 'lamine-yamal', 'kvaratskhelia',
+          'neymar', 'joao-felix', 'bellingham', 'fabian-ruiz', 'de-bruyne',
+          'haaland', 'lautaro-martinez', 'lewandowski', 'messi',
+          'cristiano-ronaldo', 'mbappe'
+        ]
         && data.avatarUrl == avatarUrlForPresetId(presetId)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
