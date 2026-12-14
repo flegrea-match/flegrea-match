@@ -208,7 +208,7 @@ export function useBrotherhoodState() {
       },
       (error) => {
         setProfileSnapshot({ uid: authUser.uid, profile: null });
-        setDataError(error.message);
+        setDataError(`Profilo: ${error.message}`);
       },
     );
   }, [authUser]);
@@ -219,12 +219,12 @@ export function useBrotherhoodState() {
     // degli avatar campione già occupati.
     const unsubscribePlayers = repositories.players.observeGroupPlayers(
       ACTIVE_GROUP_ID,
-      setRawPlayers,
-      (error) => setDataError(error.message),
+      (players) => { setRawPlayers(players); },
+      (error) => setDataError(`Giocatori: ${error.message}`),
     );
     const unsubscribeAvatarClaims = repositories.profiles.observeAvatarClaims(
-      setAvatarClaims,
-      (error) => setDataError(error.message),
+      (claims) => { setAvatarClaims(claims); },
+      (error) => setDataError(`Avatar: ${error.message}`),
     );
     return () => {
       unsubscribePlayers();
@@ -240,7 +240,7 @@ export function useBrotherhoodState() {
         setMatches(nextMatches);
         setMatchesLoaded(true);
       },
-      (error) => setDataError(error.message),
+      (error) => setDataError(`Partite: ${error.message}`),
     );
   }, [authUser, profile?.isProfileCompleted]);
 
