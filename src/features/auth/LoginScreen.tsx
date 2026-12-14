@@ -37,10 +37,10 @@ export function LoginScreen() {
           </div>
 
           <h1 className="text-3xl font-bold tracking-tight text-white">
-            Brotherhood<span className="text-emerald-400">.</span>
+            FlegreaMatch<span className="text-emerald-400">.</span>
           </h1>
           <p className="text-sm text-slate-300/80 mt-1.5 max-w-[280px]">
-            Inserisci email e password assegnate dall&apos;amministratore per entrare nello spogliatoio.
+            Inserisci email e password assegnate dall&apos;amministratore per entrare nello spogliatoio Brotherhood.
           </p>
         </div>
 
@@ -118,7 +118,7 @@ export function LoginScreen() {
                 <span className="inline-block w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
               ) : (
                 <>
-                  <span>Accedi a Brotherhood</span>
+                  <span>Accedi a FlegreaMatch</span>
                   <ArrowRight className="w-4 h-4" />
                 </>
               )}

@@ -19,9 +19,9 @@ export function TopBar() {
   } = useBrotherhood();
 
   return (
-        <header className="px-5 pt-[calc(env(safe-area-inset-top)+12px)] pb-3 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="liquid-glass relative h-11 w-11 shrink-0 rounded-2xl p-0.5">
+        <header className="px-4 pt-[calc(env(safe-area-inset-top)+12px)] pb-3 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2.5">
+            <div className="liquid-glass relative h-10 w-10 shrink-0 rounded-2xl p-0.5">
               <img
                 src="/icon-192.png"
                 alt="Logo Flegrea Match"
@@ -31,8 +31,8 @@ export function TopBar() {
             </div>
             <div>
               <div className="flex items-baseline gap-1.5">
-                <h2 className="text-base font-bold tracking-tight text-white leading-none">
-                  Brotherhood
+                <h2 className="whitespace-nowrap text-[15px] font-bold tracking-tight text-white leading-none">
+                  FlegreaMatch
                 </h2>
                 <span className="shrink-0 whitespace-nowrap text-[9px] font-semibold uppercase tracking-wide text-emerald-300/70">
                   {APP_VERSION_LABEL}

@@ -26,13 +26,13 @@ export function AvatarPicker({
 }: AvatarPickerProps) {
   return (
     <div className="w-full">
-      <p className="text-[11px] font-medium text-slate-300 mb-2 text-center">
+      <p className="text-[11px] font-medium text-slate-300 mb-0.5 text-center">
         Oppure scegli un campione
       </p>
-      <p className="text-[10px] text-slate-400 mb-2 text-center">
+      <p className="text-[9px] leading-tight text-slate-400 mb-1.5 text-center">
         20 campioni per ruolo. Ogni campione può appartenere a un solo membro.
       </p>
-      <div className="grid grid-cols-5 gap-2">
+      <div className="grid grid-cols-5 gap-x-1 gap-y-1.5">
         {AVATAR_PRESETS.map((preset) => {
           const selected = selectedPresetId === preset.id;
           const status = getAvatarClaimStatus(claims, preset.id, currentUserId);
@@ -64,12 +64,12 @@ export function AvatarPicker({
                   ? `${preset.label} è già di ${ownerName ?? 'un altro membro'}`
                   : preset.label
               }
-              className={`group flex flex-col items-center gap-1 ${
+              className={`group flex min-w-0 flex-col items-center gap-0.5 py-0.5 ${
                 occupiedByOther ? 'cursor-not-allowed' : 'cursor-pointer'
               }`}
             >
               <span
-                className={`relative block w-full aspect-square rounded-full overflow-hidden border-2 transition-all ${
+                className={`relative block h-11 w-11 shrink-0 rounded-full overflow-hidden border-2 transition-all ${
                   selected && !occupiedByOther
                     ? 'border-emerald-300 scale-105 shadow-[0_0_18px_rgba(52,211,153,0.45)]'
                     : occupiedByOther
@@ -84,20 +84,20 @@ export function AvatarPicker({
                   loading="lazy"
                 />
                 {selected && !occupiedByOther && (
-                  <span className="absolute bottom-0.5 right-0.5 w-4 h-4 rounded-full bg-emerald-400 flex items-center justify-center shadow">
-                    <Check className="w-3 h-3 text-slate-950" strokeWidth={3.5} />
+                  <span className="absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full bg-emerald-400 flex items-center justify-center shadow">
+                    <Check className="w-2.5 h-2.5 text-slate-950" strokeWidth={3.5} />
                   </span>
                 )}
                 {occupiedByOther && (
                   <span className="absolute inset-0 flex items-center justify-center bg-slate-950/35">
-                    <span className="w-5 h-5 rounded-full bg-slate-950/75 border border-white/25 flex items-center justify-center">
-                      <Lock className="w-3 h-3 text-white" strokeWidth={2.5} />
+                    <span className="w-4 h-4 rounded-full bg-slate-950/75 border border-white/25 flex items-center justify-center">
+                      <Lock className="w-2.5 h-2.5 text-white" strokeWidth={2.5} />
                     </span>
                   </span>
                 )}
               </span>
               <span
-                className={`text-[9px] leading-tight font-semibold text-center ${
+                className={`w-full truncate text-[8px] leading-[10px] font-semibold text-center ${
                   selected && !occupiedByOther
                     ? 'text-emerald-300'
                     : occupiedByOther
@@ -105,17 +105,20 @@ export function AvatarPicker({
                       : 'text-slate-400'
                 }`}
               >
-                {preset.label} · {preset.role}
+                {preset.label}
               </span>
-              {statusLabel && (
-                <span
-                  className={`-mt-0.5 max-w-full truncate text-[8px] leading-tight font-medium text-center ${
-                    status.kind === 'mine' ? 'text-emerald-300/90' : 'text-amber-200/80'
-                  }`}
-                >
-                  {statusLabel}
-                </span>
-              )}
+              <span
+                className={`w-full truncate text-[7px] leading-[9px] font-medium text-center ${
+                  status.kind === 'mine'
+                    ? 'text-emerald-300/90'
+                    : occupiedByOther
+                      ? 'text-amber-200/80'
+                      : 'text-slate-500'
+                }`}
+              >
+                {preset.role}
+                {statusLabel ? ` · ${statusLabel}` : ''}
+              </span>
             </button>
           );
         })}
