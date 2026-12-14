@@ -1,0 +1,66 @@
+import {
+  LogOut,
+  Bell,
+  Share2,
+} from 'lucide-react';
+import { useBrotherhood } from '../../app/useBrotherhood';
+import { FootballEmblem } from '../../components/ui/FootballEmblem';
+
+export function TopBar() {
+  const {
+    setScreenMode,
+    jerseyNumber,
+    friends,
+    hasVotedLastMatch,
+    triggerToast,
+    handleCopyInvite,
+  } = useBrotherhood();
+
+  return (
+        <header className="px-5 pt-11 pb-3 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="liquid-glass w-11 h-11 rounded-2xl flex items-center justify-center relative">
+              <FootballEmblem className="w-6 h-6 text-emerald-300" />
+              <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 border-2 border-[#070C16]" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold tracking-tight text-white leading-none">
+                Brotherhood
+              </h2>
+              <button
+                onClick={handleCopyInvite}
+                className="mt-1 inline-flex items-center gap-1 text-[11px] text-slate-300/80 hover:text-emerald-300 transition-colors"
+              >
+                <span className="text-emerald-300/90 font-medium">
+                  {friends.length} membri fissi
+                </span>
+                <span>• #{jerseyNumber}</span>
+                <Share2 className="w-3 h-3 ml-0.5" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setScreenMode('auth')}
+              className="liquid-glass-subtle px-3 py-2 rounded-full text-[11px] font-medium text-slate-200 hover:text-white flex items-center gap-1.5 active:scale-95 transition-transform"
+            >
+              <LogOut className="w-3.5 h-3.5 text-emerald-300" />
+              <span>Login</span>
+            </button>
+            <button
+              onClick={() => triggerToast('Manca solo il tuo voto per chiudere le pagelle!')}
+              className="liquid-glass-subtle w-9 h-9 rounded-full flex items-center justify-center relative active:scale-95 transition-transform"
+            >
+              <Bell className="w-4 h-4 text-slate-200" />
+              {!hasVotedLastMatch && (
+                <>
+                  <span className="absolute top-2 right-2.5 w-2 h-2 rounded-full bg-amber-400 animate-ping" />
+                  <span className="absolute top-2 right-2.5 w-2 h-2 rounded-full bg-amber-400" />
+                </>
+              )}
+            </button>
+          </div>
+        </header>
+  );
+}

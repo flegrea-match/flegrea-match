@@ -1,0 +1,14 @@
+@import 'tailwindcss';
+@import './styles/liquid-glass.css';
+
+/*
+ * Punto di ingresso degli stili.
+ * Tailwind genera le utility usate nei componenti; il tema Liquid Glass
+ * (vetro, dock iOS, animazioni, slider) vive in styles/liquid-glass.css.
+ */
+
+html,
+body {
+  background-color: #04070d;
+  color: #ffffff;
+}

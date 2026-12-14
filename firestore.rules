@@ -1,0 +1,57 @@
+rules_version = '2';
+
+// Bozza regole Firestore per Flegrea Match (gruppo Brotherhood).
+// Da rivedere e pubblicare in Firebase Console quando il progetto
+// Firebase sarà creato. Principio: solo i membri autenticati del
+// gruppo leggono e scrivono; nessuno accede senza login.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isSelf(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // Profili giocatore: lettura per i membri, scrittura solo del proprio.
+    match /users/{uid} {
+      allow read: if signedIn();
+      allow create, update: if isSelf(uid);
+      allow delete: if false;
+    }
+
+    // Gruppi (spogliatoi): lettura per i membri, modifiche solo admin
+    // dalla console finché non esiste un ruolo admin nei documenti.
+    match /groups/{groupId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    // Partite: ogni membro autenticato può crearle e aggiornarle
+    // (presenze, esterni, risultato, tabellino).
+    match /matches/{matchId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.mode in ['5v5', '8v8']
+        && request.resource.data.guestCount >= 0
+        && request.resource.data.guestCount <= 5;
+      allow update: if signedIn();
+      allow delete: if false;
+
+      // Pagelle: si vota solo a proprio nome, voto tra 4.0 e 10.0.
+      match /votes/{voteId} {
+        allow read: if signedIn();
+        allow create, update: if signedIn()
+          && request.resource.data.voterUid == request.auth.uid
+          && request.resource.data.targetUid != request.auth.uid
+          && request.resource.data.vote >= 4.0
+          && request.resource.data.vote <= 10.0;
+        allow delete: if false;
+      }
+    }
+  }
+}

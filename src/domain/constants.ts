@@ -1,0 +1,24 @@
+import type { Role } from './types';
+
+/** Nome del gruppo/spogliatoio. L'app si chiama Flegrea Match. */
+export const GROUP_NAME = 'Brotherhood';
+
+/** Ruoli selezionabili in onboarding e profilo. */
+export const ROLES: readonly Role[] = ['POR', 'DIF', 'EST', 'CEN', 'ATT'];
+
+/** Gradienti avatar disponibili quando non viene caricata una foto. */
+export const AVATAR_GRADIENTS = [
+  'from-emerald-400 to-teal-600',
+  'from-sky-400 to-blue-600',
+  'from-amber-400 to-orange-600',
+  'from-rose-400 to-red-600',
+  'from-purple-400 to-indigo-600',
+] as const;
+
+/** Limiti delle pagelle post-partita. */
+export const VOTE_MIN = 4.0;
+export const VOTE_MAX = 10.0;
+export const VOTE_STEP = 0.5;
+
+/** Esterni temporanei aggiungibili a una sfida interna 5v5. */
+export const MAX_GUESTS_5V5 = 5;

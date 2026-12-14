@@ -1,0 +1,142 @@
+import {
+  MapPin,
+  ArrowLeft,
+  Plus,
+} from 'lucide-react';
+import { useBrotherhood } from '../../app/useBrotherhood';
+
+export function CreateMatchScreen() {
+  const {
+    setScreenMode,
+    playerName,
+    newMatchMode,
+    setNewMatchMode,
+    newMatchDate,
+    setNewMatchDate,
+    newMatchTime,
+    setNewMatchTime,
+    newMatchLocation,
+    setNewMatchLocation,
+    handleCreateMatchSubmit,
+  } = useBrotherhood();
+
+  return (
+      <div className="relative z-10 flex-1 flex flex-col overflow-hidden">
+        <header className="px-5 pt-11 pb-3 flex items-center justify-between shrink-0 border-b border-white/10">
+          <button
+            type="button"
+            onClick={() => setScreenMode('app')}
+            className="liquid-glass-subtle px-3 py-2 rounded-full text-xs font-semibold text-white flex items-center gap-1.5 active:scale-95 transition-transform"
+          >
+            <ArrowLeft className="w-4 h-4 text-emerald-300" />
+            <span>Annulla</span>
+          </button>
+
+          <div className="text-center">
+            <h2 className="text-sm font-bold text-white">Nuova Partita</h2>
+            <span className="text-[10px] text-emerald-300 font-medium">
+              Organizzata da {playerName || 'Domenico'}
+            </span>
+          </div>
+
+          <div className="w-16" />
+        </header>
+
+        <main className="flex-1 overflow-y-auto no-scrollbar px-5 py-5">
+          <form onSubmit={handleCreateMatchSubmit} className="liquid-glass rounded-[32px] p-5 space-y-4">
+            {/* Formato Partita */}
+            <div>
+              <label className="block text-[11px] font-medium text-slate-300 mb-1.5 ml-1">
+                Formato partita
+              </label>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setNewMatchMode('5v5')}
+                  className={`py-3 px-3 rounded-2xl text-left transition-all border ${
+                    newMatchMode === '5v5'
+                      ? 'ios-liquid-lens text-white border-emerald-300/60'
+                      : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                  }`}
+                >
+                  <span className="text-xs font-bold block">5 vs 5 Interna</span>
+                  <span className="text-[10px] text-slate-300/80 block mt-0.5">
+                    Tra noi + 0-5 esterni
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setNewMatchMode('8v8')}
+                  className={`py-3 px-3 rounded-2xl text-left transition-all border ${
+                    newMatchMode === '8v8'
+                      ? 'ios-liquid-lens text-white border-cyan-300/60'
+                      : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                  }`}
+                >
+                  <span className="text-xs font-bold block">8 vs 8 Esterna</span>
+                  <span className="text-[10px] text-slate-300/80 block mt-0.5">
+                    Noi 8 vs avversari
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* Data e Ora */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1 ml-1">
+                  Data
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={newMatchDate}
+                  onChange={(e) => setNewMatchDate(e.target.value)}
+                  className="liquid-input w-full px-3.5 py-3 rounded-2xl text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1 ml-1">
+                  Orario
+                </label>
+                <input
+                  type="time"
+                  required
+                  value={newMatchTime}
+                  onChange={(e) => setNewMatchTime(e.target.value)}
+                  className="liquid-input w-full px-3.5 py-3 rounded-2xl text-xs text-white"
+                />
+              </div>
+            </div>
+
+            {/* Campo / Struttura */}
+            <div>
+              <label className="block text-[11px] font-medium text-slate-300 mb-1 ml-1">
+                Campo di gioco
+              </label>
+              <div className="relative">
+                <MapPin className="w-4 h-4 text-emerald-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  required
+                  value={newMatchLocation}
+                  onChange={(e) => setNewMatchLocation(e.target.value)}
+                  placeholder="Es. Campetti Via Roma"
+                  className="liquid-input w-full pl-10 pr-4 py-3 rounded-2xl text-xs text-white placeholder-slate-500"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="liquid-btn-emerald w-full py-3.5 rounded-2xl font-bold text-sm text-white flex items-center justify-center gap-2 mt-2 active:scale-[0.98] transition-transform cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Pubblica Evento Partita</span>
+            </button>
+          </form>
+        </main>
+      </div>
+  );
+}
