@@ -9,7 +9,6 @@ import { APP_VERSION_LABEL } from '../../domain/constants';
 export function TopBar() {
   const {
     profile,
-    isAdmin,
     friends,
     votingMatch,
     hasVotedLastMatch,
@@ -35,14 +34,9 @@ export function TopBar() {
                 <h2 className="text-base font-bold tracking-tight text-white leading-none">
                   Brotherhood
                 </h2>
-                <span className="text-[9px] font-semibold uppercase tracking-wide text-emerald-300/70">
+                <span className="shrink-0 whitespace-nowrap text-[9px] font-semibold uppercase tracking-wide text-emerald-300/70">
                   {APP_VERSION_LABEL}
                 </span>
-                {isAdmin && (
-                  <span className="rounded-full border border-amber-300/40 bg-amber-400/15 px-1.5 py-px text-[8px] font-extrabold uppercase tracking-wider text-amber-200">
-                    Admin
-                  </span>
-                )}
               </div>
               <button
                 onClick={handleCopyInvite}
