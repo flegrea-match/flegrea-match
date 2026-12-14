@@ -24,7 +24,7 @@ export function LoginScreen() {
   } = useBrotherhood();
 
   return (
-      <div className="relative z-10 flex-1 overflow-y-auto no-scrollbar px-6 pt-14 pb-10 flex flex-col justify-between">
+      <div className="relative z-10 flex-1 overflow-y-auto no-scrollbar px-6 pt-[calc(env(safe-area-inset-top)+24px)] pb-[calc(env(safe-area-inset-bottom)+24px)] flex flex-col justify-between">
         <div className="flex flex-col items-center text-center mt-4">
           <div className="liquid-glass w-20 h-20 rounded-[28px] flex items-center justify-center mb-4 relative">
             <div className="absolute inset-0 rounded-[28px] bg-gradient-to-tr from-emerald-400/20 to-transparent" />

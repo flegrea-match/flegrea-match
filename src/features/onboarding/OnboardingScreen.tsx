@@ -31,7 +31,7 @@ export function OnboardingScreen() {
   } = useBrotherhood();
 
   return (
-      <div className="relative z-10 flex-1 overflow-y-auto no-scrollbar px-6 pt-12 pb-10 flex flex-col justify-between">
+      <div className="relative z-10 flex-1 overflow-y-auto no-scrollbar px-6 pt-[calc(env(safe-area-inset-top)+20px)] pb-[calc(env(safe-area-inset-bottom)+24px)] flex flex-col justify-between">
         <div className="text-center">
           {isEditingProfile && (
             <button type="button" onClick={cancelProfileEditor} className="mb-3 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300">

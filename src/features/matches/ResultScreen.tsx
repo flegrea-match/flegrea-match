@@ -67,7 +67,7 @@ export function ResultScreen() {
 
   return (
     <div className="relative z-10 flex-1 flex flex-col overflow-hidden">
-      <header className="px-5 pt-11 pb-3 flex items-center justify-between shrink-0 border-b border-white/10">
+      <header className="px-5 pt-[calc(env(safe-area-inset-top)+12px)] pb-3 flex items-center justify-between shrink-0 border-b border-white/10">
         <button
           type="button"
           onClick={() => setScreenMode('app')}

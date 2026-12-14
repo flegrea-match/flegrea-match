@@ -46,7 +46,7 @@ export function LeaderboardScreen() {
 
                 {/* Selettore Data Inizio - Data Fine */}
                 <div className="grid grid-cols-2 gap-2 mb-3.5 p-2.5 rounded-2xl bg-black/30 border border-white/10">
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-[10px] font-medium text-slate-400 mb-1 ml-1">
                       Data inizio
                     </label>
@@ -55,10 +55,10 @@ export function LeaderboardScreen() {
                       value={filterStartDate}
                       max={filterEndDate || undefined}
                       onChange={(e) => setFilterStartDate(e.target.value)}
-                      className="liquid-input w-full px-2.5 py-1.5 rounded-xl text-[11px] text-white"
+                      className="liquid-input liquid-date-time px-2.5 py-1.5 rounded-xl text-white"
                     />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-[10px] font-medium text-slate-400 mb-1 ml-1">
                       Data fine
                     </label>
@@ -67,7 +67,7 @@ export function LeaderboardScreen() {
                       value={filterEndDate}
                       min={filterStartDate || undefined}
                       onChange={(e) => setFilterEndDate(e.target.value)}
-                      className="liquid-input w-full px-2.5 py-1.5 rounded-xl text-[11px] text-white"
+                      className="liquid-input liquid-date-time px-2.5 py-1.5 rounded-xl text-white"
                     />
                   </div>
                 </div>

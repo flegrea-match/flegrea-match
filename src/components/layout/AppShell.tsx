@@ -10,8 +10,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { toastMessage } = useBrotherhood();
 
   return (
-    <div className="min-h-screen w-full bg-[#04070D] text-white flex items-center justify-center sm:p-4 font-sans selection:bg-emerald-400/30">
-      <div className="relative w-full max-w-[430px] h-[100dvh] sm:h-[852px] bg-[#070C16] sm:rounded-[52px] sm:border-[3px] sm:border-white/20 sm:shadow-[0_30px_100px_rgba(0,0,0,0.9)] overflow-hidden flex flex-col">
+    <div className="h-full w-full bg-[#070C16] text-white flex items-center justify-center sm:bg-[#04070D] sm:p-4 font-sans selection:bg-emerald-400/30">
+      <div className="relative h-full w-full max-w-none bg-[#070C16] overflow-hidden flex flex-col sm:h-[852px] sm:max-w-[430px] sm:rounded-[52px] sm:border-[3px] sm:border-white/20 sm:shadow-[0_30px_100px_rgba(0,0,0,0.9)]">
         {/* Sfondo ambientale dinamico */}
         <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
           <div className="animate-orb absolute -top-24 -left-20 w-80 h-80 rounded-full bg-emerald-500/25 blur-[85px]" />
@@ -34,7 +34,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         {/* Toast notifica flottante */}
         {toastMessage && (
-          <div className="absolute top-12 left-4 right-4 z-50 flex justify-center pointer-events-none">
+          <div className="absolute top-[calc(env(safe-area-inset-top)+12px)] left-4 right-4 z-50 flex justify-center pointer-events-none">
             <div className="liquid-glass px-4 py-2.5 rounded-full flex items-center gap-2.5 text-xs font-medium text-white shadow-2xl">
               <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
               <span>{toastMessage}</span>

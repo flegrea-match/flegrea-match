@@ -16,7 +16,7 @@ export function BottomDock() {
   return (
         <nav
           aria-label="Navigazione principale"
-          className="absolute bottom-5 inset-x-4 z-30 pb-[env(safe-area-inset-bottom)]"
+          className="absolute bottom-[calc(env(safe-area-inset-bottom)+12px)] inset-x-4 z-30"
         >
           <div className="ios-liquid-dock relative rounded-[32px] p-1.5 grid grid-cols-4 items-center">
             <div

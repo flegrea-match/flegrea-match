@@ -23,7 +23,7 @@ export function CreateMatchScreen() {
 
   return (
       <div className="relative z-10 flex-1 flex flex-col overflow-hidden">
-        <header className="px-5 pt-11 pb-3 flex items-center justify-between shrink-0 border-b border-white/10">
+        <header className="px-5 pt-[calc(env(safe-area-inset-top)+12px)] pb-3 flex items-center justify-between shrink-0 border-b border-white/10">
           <button
             type="button"
             onClick={() => setScreenMode('app')}
@@ -85,7 +85,7 @@ export function CreateMatchScreen() {
 
             {/* Data e Ora */}
             <div className="grid grid-cols-2 gap-2.5">
-              <div>
+              <div className="min-w-0">
                 <label className="block text-[11px] font-medium text-slate-300 mb-1 ml-1">
                   Data
                 </label>
@@ -94,10 +94,10 @@ export function CreateMatchScreen() {
                   required
                   value={newMatchDate}
                   onChange={(e) => setNewMatchDate(e.target.value)}
-                  className="liquid-input w-full px-3.5 py-3 rounded-2xl text-xs text-white"
+                  className="liquid-input liquid-date-time px-3.5 py-3 rounded-2xl text-white"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="block text-[11px] font-medium text-slate-300 mb-1 ml-1">
                   Orario
                 </label>
@@ -106,7 +106,7 @@ export function CreateMatchScreen() {
                   required
                   value={newMatchTime}
                   onChange={(e) => setNewMatchTime(e.target.value)}
-                  className="liquid-input w-full px-3.5 py-3 rounded-2xl text-xs text-white"
+                  className="liquid-input liquid-date-time px-3.5 py-3 rounded-2xl text-white"
                 />
               </div>
             </div>

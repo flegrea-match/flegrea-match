@@ -19,7 +19,7 @@ export function TopBar() {
   } = useBrotherhood();
 
   return (
-        <header className="px-5 pt-11 pb-3 flex items-center justify-between shrink-0">
+        <header className="px-5 pt-[calc(env(safe-area-inset-top)+12px)] pb-3 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <div className="liquid-glass w-11 h-11 rounded-2xl flex items-center justify-center relative">
               <FootballEmblem className="w-6 h-6 text-emerald-300" />
