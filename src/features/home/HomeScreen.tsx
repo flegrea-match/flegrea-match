@@ -14,11 +14,44 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
 import { canManageMatchOperations } from '../../domain/matchManagement';
 import { getEffectiveMatchRole } from '../../domain/matchRoles';
+import { formatMatchCountdown } from '../../domain/matchState';
+import type { MatchRecord } from '../../domain/types';
 import { gennaroWhatsappUrl, isInnaroLocation } from '../../domain/whatsappBooking';
+
+/**
+ * Countdown live della partita in Home: tick locale ogni secondo,
+ * così si ri-renderizza solo questa pillola e non tutta la schermata.
+ */
+function MatchCountdown({ match }: { match: MatchRecord }) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [match.id, match.isoDate, match.time]);
+
+  const label = formatMatchCountdown(match, nowMs);
+  if (!label) return null;
+  const inProgress = label.startsWith('In corso');
+  return (
+    <span
+      role="timer"
+      aria-label={label}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold tabular-nums ${
+        inProgress
+          ? 'border-amber-300/40 bg-amber-400/15 text-amber-200'
+          : 'border-emerald-300/30 bg-emerald-400/10 text-emerald-200'
+      }`}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${inProgress ? 'animate-pulse bg-amber-300' : 'bg-emerald-300'}`} />
+      {label}
+    </span>
+  );
+}
 
 export function HomeScreen() {
   const {
@@ -223,6 +256,7 @@ export function HomeScreen() {
           </div>
 
           <h3 className="text-xl font-bold text-white tracking-tight">{upcomingMatch.dateLabel}</h3>
+          <div className="mt-2"><MatchCountdown key={`${upcomingMatch.id}-${upcomingMatch.isoDate}-${upcomingMatch.time}`} match={upcomingMatch} /></div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1.5 text-xs text-slate-300">
             <span className="inline-flex items-center gap-1">
               <Clock className="w-3.5 h-3.5 text-emerald-400" /> Ore {upcomingMatch.time}

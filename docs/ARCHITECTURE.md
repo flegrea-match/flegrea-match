@@ -137,6 +137,19 @@ preset sono file statici e le foto caricate vengono compresse lato client
   chiusura manuale) → `completed`. Presenze, gol e media voto in
   classifica derivano solo da `playedPlayerIds` delle partite
   `completed` (fallback selected/attendance per vecchie partite).
+- Home Beta 0.7: `getNearestMatch` (`domain/matchState.ts`) sceglie
+  sempre la partita più vicina — priorità a quella in corso, poi la
+  prossima futura per data+ora, escluse terminate/voting/completed e
+  date non valide. RSVP e tasto WhatsApp Innaro seguono la stessa
+  partita. `formatMatchCountdown` + componente locale in `HomeScreen`
+  mostrano il countdown live (`Tra 2g 4h 12m`, `Tra 04:12:33`,
+  `In corso · finisce tra MM:SS`) con tick di 1s limitato alla pillola.
+- Scheda giocatore Beta 0.7: in Classifiche il tap su un giocatore apre
+  un popup Liquid Glass (`PlayerInfoPopup`) con avatar grande,
+  numero/nome, ruoli preferiti, email, badge Admin dell'app solo per
+  l'admin e Presenze/Gol/Media Voto coerenti col filtro date corrente
+  (indicato nel popup), più storico voti compatto. Chiusura X, tap
+  fuori o Esc; nessuna modifica dal popup.
 - Classifiche: `rankPlayers` ordina sempre in modo decrescente per
   media voto, gol fatti o presenze (filtro date invariato), con le
   altre metriche come spareggio e nome per stabilità.

@@ -123,3 +123,61 @@ export function getVotingTargets(
     (player) => player.id !== currentUserId && played.has(player.id),
   );
 }
+
+/**
+ * Partita da mostrare in Home: sempre la più vicina.
+ * Priorità a una partita in corso (inizio <= ora < inizio+1h), poi alla
+ * prossima futura più vicina per data+ora. Partite terminate, con
+ * pagelle aperte/concluse o con data non valida sono escluse; a parità
+ * di orario l'id dà un criterio stabile.
+ */
+export function getNearestMatch<T extends MatchStateSource & { id: string }>(
+  matches: readonly T[],
+  now: number | Date = Date.now(),
+): T | null {
+  const nowMs = now instanceof Date ? now.getTime() : now;
+  const candidates = matches
+    .filter((match) => match.status === 'scheduled')
+    .map((match) => ({ match, state: getDerivedMatchState(match, nowMs) }))
+    .filter(({ state }) => Number.isFinite(state.startTime) && !state.isEnded)
+    .sort((a, b) => {
+      const aInProgress = a.state.kind === 'inProgress' ? 0 : 1;
+      const bInProgress = b.state.kind === 'inProgress' ? 0 : 1;
+      return (
+        aInProgress - bInProgress ||
+        a.state.startTime - b.state.startTime ||
+        a.match.id.localeCompare(b.match.id, 'it')
+      );
+    });
+  return candidates[0]?.match ?? null;
+}
+
+function formatRemaining(ms: number): string {
+  const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
+  const days = Math.floor(totalSeconds / 86_400);
+  const hours = Math.floor((totalSeconds % 86_400) / 3_600);
+  const minutes = Math.floor((totalSeconds % 3_600) / 60);
+  const seconds = totalSeconds % 60;
+  if (days > 0) return `${days}g ${hours}h ${minutes}m`;
+  const pad = (value: number) => String(value).padStart(2, '0');
+  if (hours > 0) return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+  return `${pad(minutes)}:${pad(seconds)}`;
+}
+
+/**
+ * Countdown compatto per la card Home: "Tra 2g 4h 12m" oltre le 24h,
+ * "Tra 04:12:33" sotto le 24h, "In corso · finisce tra 42:10" durante
+ * la prima ora. Stringa vuota se la partita è terminata/non valida.
+ */
+export function formatMatchCountdown(
+  match: MatchStateSource,
+  now: number | Date = Date.now(),
+): string {
+  const nowMs = now instanceof Date ? now.getTime() : now;
+  const state = getDerivedMatchState(match, nowMs);
+  if (!Number.isFinite(state.startTime) || state.isEnded) return '';
+  if (state.kind === 'inProgress') {
+    return `In corso · finisce tra ${formatRemaining(state.endTime - nowMs)}`;
+  }
+  return `Tra ${formatRemaining(state.startTime - nowMs)}`;
+}

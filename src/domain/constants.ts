@@ -1,8 +1,8 @@
 import type { Role } from './types';
 
 /** Versione corrente dell'app, mostrata in piccolo nella TopBar. */
-export const APP_VERSION = '0.6.0';
-export const APP_VERSION_LABEL = 'Beta 0.6';
+export const APP_VERSION = '0.7.0';
+export const APP_VERSION_LABEL = 'Beta 0.7';
 
 /** Admin dell'app: stessa email deve essere presente nelle regole Firestore. */
 export const ADMIN_EMAIL = 'domenico.colandrea007@gmail.com';

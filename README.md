@@ -115,6 +115,7 @@ storage.rules      Storage non usato: accesso negato
 - [x] Convocati ai primi che confermano, con lista d’attesa
 - [x] Beta 0.4: slot giocatori/esterni, admin, modifica partita, video YouTube Antonio
 - [x] Beta 0.6: pagelle −/+, filtri Classifiche, 20 avatar, WhatsApp Gennaro Innaro
+- [x] Beta 0.7: Home con partita più vicina e countdown live, scheda giocatore popup da Classifiche
 - [x] Altezza PWA iOS da viewport reale (`--app-height`) senza banda nera
 - [x] Avatar campione unici con claim Firestore transazionali
 - [ ] Pubblicazione delle regole Firestore aggiornate in Firebase Console

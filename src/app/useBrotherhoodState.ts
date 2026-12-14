@@ -21,10 +21,8 @@ import { canEditYoutubeLinks } from '../domain/youtubeLinks';
 import {
   canVoteInMatch,
   getDerivedMatchState,
-  getMatchStartTime,
   getVotingTargets,
-  sortMatchesDescending,
-} from '../domain/matchState';
+  sortMatchesDescending, getNearestMatch } from '../domain/matchState';
 import type { PushNotificationType, PushStatus } from '../domain/push';
 import {
   getMemberCapacity,
@@ -356,13 +354,11 @@ export function useBrotherhoodState() {
     () => matches.filter((match) => match.status === 'scheduled'),
     [matches],
   );
+  // Home: sempre la partita più vicina (in corso prima, poi la
+  // prossima futura più vicina); RSVP e WhatsApp Innaro la seguono.
   const upcomingMatch = useMemo(
-    () =>
-      scheduledMatches
-        .filter((match) => !getDerivedMatchState(match, now).isEnded)
-        .sort((a, b) => getMatchStartTime(a) - getMatchStartTime(b) || a.id.localeCompare(b.id, 'it'))[0] ??
-      null,
-    [now, scheduledMatches],
+    () => getNearestMatch(matches, now),
+    [matches, now],
   );
   const votingMatch = useMemo(
     () => sortedMatches.find((match) => match.status === 'voting') ?? null,

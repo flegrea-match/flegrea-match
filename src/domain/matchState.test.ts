@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  formatMatchCountdown,
   getDerivedMatchState,
   getMatchStartTime,
+  getNearestMatch,
   getVotingTargets,
   sortMatchesDescending,
 } from './matchState.js';
@@ -110,5 +112,62 @@ describe('giocatori votabili', () => {
     expect(
       getVotingTargets(voting, [player('domenico'), player('andrea'), player('marco')], 'marco'),
     ).toEqual([]);
+  });
+});
+
+describe('partita più vicina in Home e countdown', () => {
+  const now = getMatchStartTime(match({ isoDate: '2026-12-16', time: '20:00' }));
+
+  it('sceglie la futura più vicina, non una più lontana', () => {
+    const nearest = getNearestMatch(
+      [
+        match({ id: 'lontana', isoDate: '2026-12-24', time: '21:00' }),
+        match({ id: 'vicina', isoDate: '2026-12-17', time: '21:00' }),
+        match({ id: 'media', isoDate: '2026-12-18', time: '21:00' }),
+      ],
+      now,
+    );
+    expect(nearest?.id).toBe('vicina');
+  });
+
+  it('dà priorità alla partita in corso rispetto alla prossima futura', () => {
+    const nearest = getNearestMatch(
+      [
+        match({ id: 'futura', isoDate: '2026-12-16', time: '21:00' }),
+        match({ id: 'in-corso', isoDate: '2026-12-16', time: '19:30' }),
+      ],
+      now,
+    );
+    expect(nearest?.id).toBe('in-corso');
+  });
+
+  it('esclude terminate, voting, completed e date non valide', () => {
+    const nearest = getNearestMatch(
+      [
+        match({ id: 'terminata', isoDate: '2026-12-16', time: '18:00' }),
+        match({ id: 'voting', isoDate: '2026-12-16', time: '20:30', status: 'voting' }),
+        match({ id: 'completed', isoDate: '2026-12-16', time: '20:15', status: 'completed' }),
+        match({ id: 'invalida', isoDate: 'non-una-data', time: '20:05' }),
+        match({ id: 'valida', isoDate: '2026-12-17', time: '21:00' }),
+      ],
+      now,
+    );
+    expect(nearest?.id).toBe('valida');
+    expect(getNearestMatch([], now)).toBeNull();
+  });
+
+  it('formatta il countdown oltre e sotto le 24 ore', () => {
+    const start = getMatchStartTime(match({ isoDate: '2026-12-18', time: '21:00' }));
+    expect(formatMatchCountdown(match({ isoDate: '2026-12-18', time: '21:00' }), start - (2 * 86_400 + 4 * 3_600 + 12 * 60) * 1000)).toBe('Tra 2g 4h 12m');
+    expect(formatMatchCountdown(match({ isoDate: '2026-12-18', time: '21:00' }), start - (4 * 3_600 + 12 * 60 + 33) * 1000)).toBe('Tra 04:12:33');
+    expect(formatMatchCountdown(match({ isoDate: '2026-12-18', time: '21:00' }), start - 90_000)).toBe('Tra 01:30');
+  });
+
+  it('durante la partita conta quanto manca alla fine, poi si spegne', () => {
+    const start = getMatchStartTime(match());
+    expect(formatMatchCountdown(match(), start + 17 * 60 * 1000 + 50_000)).toBe(
+      'In corso · finisce tra 42:10',
+    );
+    expect(formatMatchCountdown(match(), start + 60 * 60 * 1000)).toBe('');
   });
 });
