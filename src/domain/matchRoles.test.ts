@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   assignFormationPlayers,
+  canEditOwnPitchRole,
   getEffectiveMatchRole,
   nextRoleOverrides,
   sortPlayersByMatchRole,
@@ -92,6 +93,21 @@ describe('ruolo tattico nella singola partita', () => {
       { player: andrea, slotRole: 'POR', effectiveRole: 'POR' },
       { player: domenico, slotRole: 'DC', effectiveRole: 'CEN' },
     ]);
+  });
+
+  it('rende modificabile dal campo solo il proprio gettone da convocato', () => {
+    expect(canEditOwnPitchRole(match, match.selectedPlayerIds!, 'domenico', 'domenico')).toBe(true);
+    expect(canEditOwnPitchRole(match, match.selectedPlayerIds!, 'andrea', 'domenico')).toBe(false);
+    expect(canEditOwnPitchRole(match, ['andrea', 'marco'], 'domenico', 'domenico')).toBe(false);
+    expect(
+      canEditOwnPitchRole(
+        { status: 'voting' },
+        match.selectedPlayerIds!,
+        'domenico',
+        'domenico',
+      ),
+    ).toBe(false);
+    expect(canEditOwnPitchRole(match, match.selectedPlayerIds!, 'domenico', null)).toBe(false);
   });
 
   it('aggiorna solo la propria chiave preservando gli override altrui', () => {

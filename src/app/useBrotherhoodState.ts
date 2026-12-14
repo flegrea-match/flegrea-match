@@ -763,18 +763,23 @@ export function useBrotherhoodState() {
     }
   };
 
-  const handleMatchRoleChange = async (matchId: string, role: Role) => {
-    if (!authUser) return;
+  const handleMatchRoleChange = async (
+    matchId: string,
+    role: Role,
+  ): Promise<boolean> => {
+    if (!authUser) return false;
     setRoleSavingMatchId(matchId);
     try {
       await repositories.matches.setMatchRole(matchId, authUser.uid, role);
       triggerToast(`Ruolo in questa partita: ${role}`);
+      return true;
     } catch (error) {
       triggerToast(
         error instanceof Error && error.message
           ? error.message
           : 'Ruolo non salvato. Riprova.',
       );
+      return false;
     } finally {
       setRoleSavingMatchId(null);
     }

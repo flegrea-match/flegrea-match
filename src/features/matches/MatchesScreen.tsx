@@ -1,9 +1,12 @@
-import { CalendarPlus, ClipboardList, Plus, Swords } from 'lucide-react';
+import { CalendarPlus, ClipboardList, LoaderCircle, Pencil, Plus, Swords } from 'lucide-react';
+import { useState } from 'react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { MatchRoleSelector } from '../../components/ui/MatchRoleSelector';
+import { PitchRoleSheet } from '../../components/ui/PitchRoleSheet';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
 import {
   assignFormationPlayers,
+  canEditOwnPitchRole,
   getEffectiveMatchRole,
   sortPlayersByMatchRole,
 } from '../../domain/matchRoles';
@@ -20,7 +23,15 @@ type Slot =
   | { kind: 'guest'; label: string; roleLabel: string }
   | { kind: 'empty'; roleLabel: string };
 
-function PitchSlot({ slot, tone }: { slot: Slot; tone: 'white' | 'dark' | 'emerald' }) {
+interface PitchSlotProps {
+  slot: Slot;
+  tone: 'white' | 'dark' | 'emerald';
+  editable?: boolean;
+  saving?: boolean;
+  onEditRole?: () => void;
+}
+
+function PitchSlot({ slot, tone, editable = false, saving = false, onEditRole }: PitchSlotProps) {
   const toneClass =
     tone === 'white'
       ? 'bg-white text-slate-950'
@@ -29,25 +40,55 @@ function PitchSlot({ slot, tone }: { slot: Slot; tone: 'white' | 'dark' | 'emera
         : 'bg-emerald-400 text-slate-950';
 
   if (slot.kind === 'player') {
-    return (
-      <div className="flex flex-col items-center min-w-0">
-        {slot.player.avatarUrl ? (
-          <PlayerAvatar
-            name={slot.player.name}
-            color={slot.player.color}
-            avatarUrl={slot.player.avatarUrl}
-            className="w-9 h-9 border-2 border-white/70 text-[10px] shadow-lg"
-          />
-        ) : (
-          <div className={`w-9 h-9 rounded-full font-extrabold text-[10px] flex items-center justify-center shadow-lg ${toneClass}`}>
-            {slot.player.name.slice(0, 2).toUpperCase()}
-          </div>
-        )}
-        <span className="max-w-[86px] truncate text-[9px] font-semibold text-white bg-black/60 px-1.5 rounded mt-0.5">
-          {slot.player.name} • {slot.effectiveRole}
+    const content = (
+      <>
+        <span className="relative block">
+          {slot.player.avatarUrl ? (
+            <PlayerAvatar
+              name={slot.player.name}
+              color={slot.player.color}
+              avatarUrl={slot.player.avatarUrl}
+              className={`w-9 h-9 border-2 text-[10px] shadow-lg ${editable ? 'border-emerald-300 ring-2 ring-emerald-300/70 ring-offset-2 ring-offset-emerald-950/40' : 'border-white/70'}`}
+            />
+          ) : (
+            <span className={`w-9 h-9 rounded-full font-extrabold text-[10px] flex items-center justify-center shadow-lg ${toneClass} ${editable ? 'ring-2 ring-emerald-300 ring-offset-2 ring-offset-emerald-950/40' : ''}`}>
+              {slot.player.name.slice(0, 2).toUpperCase()}
+            </span>
+          )}
+          {editable && (
+            <span className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full border border-white/80 bg-emerald-400 text-slate-950 shadow-md" aria-hidden="true">
+              {saving ? (
+                <LoaderCircle className="h-2.5 w-2.5 animate-spin" />
+              ) : (
+                <Pencil className="h-2.5 w-2.5" />
+              )}
+            </span>
+          )}
         </span>
-      </div>
+        <span className={`max-w-[92px] truncate text-[9px] font-semibold text-white px-1.5 rounded mt-0.5 ${editable ? 'bg-emerald-950/85 ring-1 ring-emerald-300/60' : 'bg-black/60'}`}>
+          {slot.player.name} • {slot.effectiveRole}
+          {editable ? ' ✎' : ''}
+        </span>
+      </>
     );
+
+    if (editable) {
+      return (
+        <button
+          type="button"
+          disabled={saving}
+          onClick={onEditRole}
+          aria-haspopup="dialog"
+          aria-label={`Modifica il tuo ruolo, attuale ${slot.effectiveRole}`}
+          title="Tocca per modificare il tuo ruolo"
+          className="flex min-w-0 flex-col items-center rounded-2xl px-1 py-0.5 transition active:scale-95 disabled:cursor-wait disabled:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-200"
+        >
+          {content}
+        </button>
+      );
+    }
+
+    return <div className="flex flex-col items-center min-w-0">{content}</div>;
   }
 
   return (
@@ -76,6 +117,7 @@ export function MatchesScreen() {
     handleMatchRoleChange,
     roleSavingMatchId,
   } = useBrotherhood();
+  const [roleSheetOpen, setRoleSheetOpen] = useState(false);
 
   const playerById = new Map(friends.map((player) => [player.id, player]));
   const selectedIds = pitchMatch ? getSelectedPlayerIds(pitchMatch) : [];
@@ -127,6 +169,24 @@ export function MatchesScreen() {
   const whiteSlots = makeSlots(teamAPlayers, ['POR', 'DC', 'ES', 'ED', 'ATT'], guestsA);
   const blackSlots = makeSlots(teamBPlayers, ['POR', 'DC', 'ES', 'ED', 'ATT'], guestsB);
   const eightSlots = makeSlots(available, ['POR', 'TS', 'DC', 'TD', 'CEN', 'CEN', 'ATT', 'ATT'], 0);
+  const currentUserOnPitch = Boolean(
+    pitchMatch &&
+      authUser &&
+      canEditOwnPitchRole(pitchMatch, selectedIds, authUser.uid, authUser.uid),
+  );
+  const renderPitchSlot = (slot: Slot, tone: 'white' | 'dark' | 'emerald') => (
+    <PitchSlot
+      slot={slot}
+      tone={tone}
+      editable={Boolean(
+        pitchMatch &&
+          slot.kind === 'player' &&
+          canEditOwnPitchRole(pitchMatch, selectedIds, slot.player.id, authUser?.uid),
+      )}
+      saving={Boolean(pitchMatch && roleSavingMatchId === pitchMatch.id)}
+      onEditRole={() => setRoleSheetOpen(true)}
+    />
+  );
 
   return (
     <div className="space-y-4">
@@ -145,14 +205,14 @@ export function MatchesScreen() {
         />
         <button
           type="button"
-          onClick={() => setPitchMode('5v5')}
+          onClick={() => { setRoleSheetOpen(false); setPitchMode('5v5'); }}
           className={`relative z-10 py-2 text-xs font-semibold rounded-full ${pitchMode === '5v5' ? 'text-white' : 'text-slate-400'}`}
         >
           5v5 Sfida Interna
         </button>
         <button
           type="button"
-          onClick={() => setPitchMode('8v8')}
+          onClick={() => { setRoleSheetOpen(false); setPitchMode('8v8'); }}
           className={`relative z-10 py-2 text-xs font-semibold rounded-full ${pitchMode === '8v8' ? 'text-white' : 'text-slate-400'}`}
         >
           8v8 Noi vs Esterni
@@ -199,28 +259,33 @@ export function MatchesScreen() {
               <span className="absolute top-0 left-1 text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-white/90 text-slate-950 shadow">
                 Bianchi
               </span>
-              <div className="flex justify-center"><PitchSlot slot={whiteSlots[0]} tone="white" /></div>
-              <div className="flex justify-center"><PitchSlot slot={whiteSlots[1]} tone="white" /></div>
+              <div className="flex justify-center">{renderPitchSlot(whiteSlots[0], 'white')}</div>
+              <div className="flex justify-center">{renderPitchSlot(whiteSlots[1], 'white')}</div>
               <div className="flex justify-between px-4">
-                <PitchSlot slot={whiteSlots[2]} tone="white" />
-                <PitchSlot slot={whiteSlots[3]} tone="white" />
+                {renderPitchSlot(whiteSlots[2], 'white')}
+                {renderPitchSlot(whiteSlots[3], 'white')}
               </div>
-              <div className="flex justify-center"><PitchSlot slot={whiteSlots[4]} tone="white" /></div>
+              <div className="flex justify-center">{renderPitchSlot(whiteSlots[4], 'white')}</div>
             </div>
 
             <div className="relative z-10 h-[47%] flex flex-col justify-between pb-0.5">
               <span className="absolute bottom-0 right-1 text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-slate-950 border border-emerald-400/60 text-emerald-300 shadow">
                 Neri
               </span>
-              <div className="flex justify-center"><PitchSlot slot={blackSlots[4]} tone="dark" /></div>
+              <div className="flex justify-center">{renderPitchSlot(blackSlots[4], 'dark')}</div>
               <div className="flex justify-between px-4">
-                <PitchSlot slot={blackSlots[2]} tone="dark" />
-                <PitchSlot slot={blackSlots[3]} tone="dark" />
+                {renderPitchSlot(blackSlots[2], 'dark')}
+                {renderPitchSlot(blackSlots[3], 'dark')}
               </div>
-              <div className="flex justify-center"><PitchSlot slot={blackSlots[1]} tone="dark" /></div>
-              <div className="flex justify-center"><PitchSlot slot={blackSlots[0]} tone="dark" /></div>
+              <div className="flex justify-center">{renderPitchSlot(blackSlots[1], 'dark')}</div>
+              <div className="flex justify-center">{renderPitchSlot(blackSlots[0], 'dark')}</div>
             </div>
           </div>
+          {currentUserOnPitch && (
+            <p className="px-1 text-center text-[10px] font-semibold text-emerald-200/90">
+              Tocca il tuo gettone sul campo per modificare il ruolo.
+            </p>
+          )}
         </div>
       ) : (
         <div className="liquid-glass rounded-[30px] p-5 space-y-4">
@@ -256,23 +321,28 @@ export function MatchesScreen() {
                 Brotherhood (3-2-2)
               </span>
               <div className="flex justify-center gap-12">
-                <PitchSlot slot={eightSlots[6]} tone="emerald" />
-                <PitchSlot slot={eightSlots[7]} tone="emerald" />
+                {renderPitchSlot(eightSlots[6], 'emerald')}
+                {renderPitchSlot(eightSlots[7], 'emerald')}
               </div>
               <div className="flex justify-center gap-14">
-                <PitchSlot slot={eightSlots[4]} tone="emerald" />
-                <PitchSlot slot={eightSlots[5]} tone="emerald" />
+                {renderPitchSlot(eightSlots[4], 'emerald')}
+                {renderPitchSlot(eightSlots[5], 'emerald')}
               </div>
               <div className="flex justify-between px-3">
-                <PitchSlot slot={eightSlots[1]} tone="emerald" />
-                <PitchSlot slot={eightSlots[2]} tone="emerald" />
-                <PitchSlot slot={eightSlots[3]} tone="emerald" />
+                {renderPitchSlot(eightSlots[1], 'emerald')}
+                {renderPitchSlot(eightSlots[2], 'emerald')}
+                {renderPitchSlot(eightSlots[3], 'emerald')}
               </div>
               <div className="flex justify-center">
-                <PitchSlot slot={eightSlots[0]} tone="white" />
+                {renderPitchSlot(eightSlots[0], 'white')}
               </div>
             </div>
           </div>
+          {currentUserOnPitch && (
+            <p className="px-1 text-center text-[10px] font-semibold text-emerald-200/90">
+              Tocca il tuo gettone sul campo per modificare il ruolo.
+            </p>
+          )}
         </div>
       )}
 
@@ -321,6 +391,7 @@ export function MatchesScreen() {
           {pitchMatch.status === 'scheduled' &&
             authUser &&
             pitchMatch.attendance.in.includes(authUser.uid) &&
+            !currentUserOnPitch &&
             currentPlayer && (
               <MatchRoleSelector
                 match={pitchMatch}
@@ -369,6 +440,16 @@ export function MatchesScreen() {
             ))}
           </div>
         </section>
+      )}
+
+      {roleSheetOpen && pitchMatch && currentPlayer && currentUserOnPitch && (
+        <PitchRoleSheet
+          match={pitchMatch}
+          player={currentPlayer}
+          saving={roleSavingMatchId === pitchMatch.id}
+          onClose={() => setRoleSheetOpen(false)}
+          onChange={handleMatchRoleChange}
+        />
       )}
     </div>
   );

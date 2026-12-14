@@ -77,3 +77,21 @@ export function nextRoleOverrides(
 ): Record<string, Role> {
   return { ...(current ?? {}), [playerId]: role };
 }
+
+/**
+ * Solo il gettone del membro corrente, convocato e in campo in una
+ * partita programmata, apre la modifica ruolo dalla lavagna.
+ */
+export function canEditOwnPitchRole(
+  match: Pick<MatchRecord, 'status'>,
+  selectedPlayerIds: readonly string[],
+  slotPlayerId: string,
+  currentUserId: string | null | undefined,
+): boolean {
+  return (
+    match.status === 'scheduled' &&
+    Boolean(currentUserId) &&
+    slotPlayerId === currentUserId &&
+    selectedPlayerIds.includes(slotPlayerId)
+  );
+}

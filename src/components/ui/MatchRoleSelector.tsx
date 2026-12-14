@@ -6,7 +6,7 @@ interface MatchRoleSelectorProps {
   match: MatchRecord;
   player: Pick<Player, 'id' | 'favoriteRoles' | 'role'>;
   saving: boolean;
-  onChange: (matchId: string, role: Role) => void | Promise<void>;
+  onChange: (matchId: string, role: Role) => void | Promise<boolean>;
 }
 
 /**
