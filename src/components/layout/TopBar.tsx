@@ -19,7 +19,7 @@ export function TopBar() {
   } = useBrotherhood();
 
   return (
-        <header className="relative z-10 px-4 pt-[calc(env(safe-area-inset-top)+12px)] pb-3 flex items-center justify-between shrink-0">
+        <header className="relative z-10 px-4 pt-[calc(env(safe-area-inset-top)+32px)] pb-3 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="liquid-glass relative h-10 w-10 shrink-0 rounded-2xl p-0.5">
               <img
