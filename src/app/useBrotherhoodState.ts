@@ -16,6 +16,13 @@ import {
   type AvatarPreset,
 } from '../domain/avatars';
 import { AVATAR_GRADIENTS } from '../domain/constants';
+import {
+  canVoteInMatch,
+  getDerivedMatchState,
+  getMatchStartTime,
+  getVotingTargets,
+  sortMatchesDescending,
+} from '../domain/matchState';
 import type { PushNotificationType, PushStatus } from '../domain/push';
 import {
   getMemberCapacity,
@@ -54,9 +61,6 @@ function todayIso(): string {
   return local.toISOString().slice(0, 10);
 }
 
-function matchDateTime(match: MatchRecord): number {
-  return new Date(`${match.isoDate}T${match.time || '00:00'}:00`).getTime();
-}
 
 function formatDateLabel(isoDate: string): string {
   const parsed = new Date(`${isoDate}T12:00:00`);
@@ -96,7 +100,7 @@ async function compressAvatar(file: File): Promise<string> {
 
 export function useBrotherhoodState() {
   const [requestedScreenMode, setScreenMode] = useState<ScreenMode>('app');
-  const [now] = useState(() => Date.now());
+  const [now, setNow] = useState(() => Date.now());
   const [activeTab, setActiveTab] = useState<AppTab>('home');
   const [isEditingProfile, setIsEditingProfile] = useState(false);
 
@@ -137,10 +141,7 @@ export function useBrotherhoodState() {
     typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('view'),
   );
   const deepLinkHandled = useRef(false);
-  const [votingVotesSnapshot, setVotingVotesSnapshot] = useState<{
-    matchId: string;
-    votes: MatchVote[];
-  } | null>(null);
+  const [votesByMatchId, setVotesByMatchId] = useState<Record<string, MatchVote[]>>({});
 
   const [newMatchMode, setNewMatchMode] = useState<MatchMode>('5v5');
   const [newMatchDate, setNewMatchDate] = useState(todayIso());
@@ -155,7 +156,7 @@ export function useBrotherhoodState() {
     matchId: string;
     votes: Record<string, number>;
   } | null>(null);
-  const [pitchMode, setPitchMode] = useState<MatchMode>('5v5');
+  const [selectedMatchId, setSelectedMatchId] = useState<string | null>(null);
   const [selectedResultMatchId, setSelectedResultMatchId] = useState<string | null>(null);
 
   const [filterStartDate, setFilterStartDate] = useState('');
@@ -164,6 +165,20 @@ export function useBrotherhoodState() {
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
 
   const triggerToast = useCallback((message: string) => setToastMessage(message), []);
+
+  // Stato Programmata/In corso/Terminata aggiornato mentre l'app è aperta:
+  // una partita scheduled diventa Terminata a inizio+1h senza ricaricare.
+  useEffect(() => {
+    const updateNow = () => setNow(Date.now());
+    const timer = setInterval(updateNow, 30_000);
+    document.addEventListener('visibilitychange', updateNow);
+    window.addEventListener('focus', updateNow);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', updateNow);
+      window.removeEventListener('focus', updateNow);
+    };
+  }, []);
 
   useEffect(() => {
     if (!toastMessage) return;
@@ -186,7 +201,7 @@ export function useBrotherhoodState() {
             setMatches([]);
             setMatchesLoaded(false);
             setPushStatus('unsupported');
-            setVotingVotesSnapshot(null);
+            setVotesByMatchId({});
             setDraftVoteOverrides(null);
             setIsEditingProfile(false);
             hydratedProfileUid.current = null;
@@ -338,17 +353,26 @@ export function useBrotherhoodState() {
     [authUser?.uid, friends],
   );
 
+  const sortedMatches = useMemo(() => sortMatchesDescending(matches), [matches]);
   const scheduledMatches = useMemo(
     () => matches.filter((match) => match.status === 'scheduled'),
     [matches],
   );
   const upcomingMatch = useMemo(
-    () => scheduledMatches.find((match) => matchDateTime(match) >= now) ?? null,
+    () =>
+      scheduledMatches
+        .filter((match) => !getDerivedMatchState(match, now).isEnded)
+        .sort((a, b) => getMatchStartTime(a) - getMatchStartTime(b) || a.id.localeCompare(b.id, 'it'))[0] ??
+      null,
     [now, scheduledMatches],
   );
   const votingMatch = useMemo(
-    () => matches.find((match) => match.status === 'voting') ?? null,
-    [matches],
+    () => sortedMatches.find((match) => match.status === 'voting') ?? null,
+    [sortedMatches],
+  );
+  const selectedMatch = useMemo(
+    () => matches.find((match) => match.id === selectedMatchId) ?? null,
+    [matches, selectedMatchId],
   );
   useEffect(() => {
     if (
@@ -368,7 +392,9 @@ export function useBrotherhoodState() {
       setActiveTab('matches');
     } else if (view === 'voting') {
       if (votingMatch) {
-        setScreenMode('voting');
+        setSelectedMatchId(votingMatch.id);
+        setActiveTab('matches');
+        setScreenMode('matchDetail');
       } else {
         setScreenMode('app');
         setActiveTab('matches');
@@ -383,60 +409,92 @@ export function useBrotherhoodState() {
   }, [authUser, matchesLoaded, profile?.isProfileCompleted, triggerToast, votingMatch]);
 
   const resultCandidate = useMemo(
-    () => scheduledMatches.find((match) => matchDateTime(match) <= now) ?? upcomingMatch ?? null,
+    () =>
+      sortMatchesDescending(
+        scheduledMatches.filter((match) => getDerivedMatchState(match, now).isEnded),
+      )[0] ??
+      upcomingMatch ??
+      null,
     [now, scheduledMatches, upcomingMatch],
   );
   const resultMatch = useMemo(
     () => matches.find((match) => match.id === selectedResultMatchId) ?? resultCandidate,
     [matches, resultCandidate, selectedResultMatchId],
   );
-  const pitchMatch = useMemo(() => {
-    const relevant = matches.filter((match) => match.mode === pitchMode);
-    return (
-      relevant.find((match) => match.id === upcomingMatch?.id) ??
-      relevant.find((match) => match.status === 'voting') ??
-      relevant.find((match) => match.status === 'scheduled') ??
-      null
-    );
-  }, [matches, pitchMode, upcomingMatch?.id]);
 
   const votingMatchId = votingMatch?.id;
+  const selectedMatchVotesId =
+    selectedMatch && selectedMatch.status !== 'scheduled' ? selectedMatch.id : undefined;
   useEffect(() => {
-    if (!votingMatchId) return undefined;
-    return repositories.matches.observeMatchVotes(
-      votingMatchId,
-      (votes) => setVotingVotesSnapshot({ matchId: votingMatchId, votes }),
-      (error) => setDataError(error.message),
+    const matchIds = [...new Set([votingMatchId, selectedMatchVotesId].filter(Boolean))] as string[];
+    if (matchIds.length === 0) return undefined;
+    const unsubscribes = matchIds.map((matchId) =>
+      repositories.matches.observeMatchVotes(
+        matchId,
+        (votes) =>
+          setVotesByMatchId((current) => ({ ...current, [matchId]: votes })),
+        (error) => setDataError(error.message),
+      ),
     );
-  }, [votingMatchId]);
-  const votingVotes =
-    votingVotesSnapshot && votingVotesSnapshot.matchId === votingMatchId
-      ? votingVotesSnapshot.votes
-      : EMPTY_VOTES;
+    return () => unsubscribes.forEach((unsubscribe) => unsubscribe());
+  }, [selectedMatchVotesId, votingMatchId]);
+  const votingVotes = votingMatchId ? (votesByMatchId[votingMatchId] ?? EMPTY_VOTES) : EMPTY_VOTES;
+  const selectedMatchVotes = selectedMatch
+    ? (votesByMatchId[selectedMatch.id] ?? EMPTY_VOTES)
+    : EMPTY_VOTES;
 
   const votingPlayerIds = useMemo(
     () => (votingMatch ? getPlayedPlayerIds(votingMatch) : []),
     [votingMatch],
   );
-  const canVote = Boolean(authUser && votingPlayerIds.includes(authUser.uid));
-  const votingTargets = useMemo(() => {
-    if (!votingMatch || !authUser || !canVote) return [];
-    const played = new Set(votingPlayerIds);
-    return friends.filter((player) => player.id !== authUser.uid && played.has(player.id));
-  }, [authUser, canVote, friends, votingMatch, votingPlayerIds]);
+  const canVote = canVoteInMatch(votingMatch ?? { attendance: { in: [], maybe: [], out: [] } }, authUser?.uid);
+  const votingTargets = useMemo(
+    () => (votingMatch ? getVotingTargets(votingMatch, friends, authUser?.uid) : []),
+    [authUser?.uid, friends, votingMatch],
+  );
 
-  const draftVotes = useMemo(() => {
-    const overrides =
-      draftVoteOverrides && draftVoteOverrides.matchId === votingMatchId ? draftVoteOverrides.votes : {};
-    return Object.fromEntries(
-      votingTargets.map((player) => [player.id, overrides[player.id] ?? 7]),
-    );
-  }, [draftVoteOverrides, votingMatchId, votingTargets]);
+  const selectedMatchPlayerIds = useMemo(
+    () => (selectedMatch ? getPlayedPlayerIds(selectedMatch) : []),
+    [selectedMatch],
+  );
+  const selectedMatchCanVote = Boolean(
+    selectedMatch && selectedMatch.status === 'voting' && canVoteInMatch(selectedMatch, authUser?.uid),
+  );
+  const selectedMatchVotingTargets = useMemo(
+    () =>
+      selectedMatch && selectedMatch.status === 'voting'
+        ? getVotingTargets(selectedMatch, friends, authUser?.uid)
+        : [],
+    [authUser?.uid, friends, selectedMatch],
+  );
+
+  const draftVotesFor = useCallback(
+    (matchId: string | undefined, targets: typeof votingTargets) => {
+      const overrides =
+        draftVoteOverrides && draftVoteOverrides.matchId === matchId ? draftVoteOverrides.votes : {};
+      return Object.fromEntries(targets.map((player) => [player.id, overrides[player.id] ?? 7]));
+    },
+    [draftVoteOverrides],
+  );
+  const draftVotes = useMemo(
+    () => draftVotesFor(votingMatchId, votingTargets),
+    [draftVotesFor, votingMatchId, votingTargets],
+  );
+  const selectedMatchDraftVotes = useMemo(
+    () => draftVotesFor(selectedMatch?.id, selectedMatchVotingTargets),
+    [draftVotesFor, selectedMatch?.id, selectedMatchVotingTargets],
+  );
   const setDraftVotes = useCallback(
     (votes: Record<string, number>) => {
       if (votingMatchId) setDraftVoteOverrides({ matchId: votingMatchId, votes });
     },
     [votingMatchId],
+  );
+  const setSelectedMatchDraftVotes = useCallback(
+    (votes: Record<string, number>) => {
+      if (selectedMatch) setDraftVoteOverrides({ matchId: selectedMatch.id, votes });
+    },
+    [selectedMatch],
   );
 
   const submittedVoterIds = useMemo(
@@ -449,6 +507,17 @@ export function useBrotherhoodState() {
   const votingProgress = {
     submitted: votingPlayerIds.filter((id) => submittedVoterIds.has(id)).length,
     total: votingPlayerIds.length,
+  };
+  const selectedMatchSubmittedVoterIds = useMemo(
+    () => new Set(selectedMatchVotes.map((vote) => vote.voterUid)),
+    [selectedMatchVotes],
+  );
+  const selectedMatchHasVoted = Boolean(
+    authUser && selectedMatchSubmittedVoterIds.has(authUser.uid),
+  );
+  const selectedMatchVotingProgress = {
+    submitted: selectedMatchPlayerIds.filter((id) => selectedMatchSubmittedVoterIds.has(id)).length,
+    total: selectedMatchPlayerIds.length,
   };
 
   const myRsvp: RsvpStatus | null = useMemo(() => {
@@ -818,21 +887,39 @@ export function useBrotherhoodState() {
     }
   };
 
-  const handleConfirmAllRatings = async () => {
-    if (!votingMatch || !authUser) return;
-    if (!canVote) {
+  const openMatchDetail = useCallback((matchId: string) => {
+    setSelectedMatchId(matchId);
+    setActiveTab('matches');
+    setScreenMode('matchDetail');
+  }, []);
+
+  const closeMatchDetail = useCallback(() => {
+    setScreenMode('app');
+    setActiveTab('matches');
+  }, []);
+
+  const handleConfirmAllRatings = async (matchId?: string) => {
+    const match = matchId
+      ? matches.find((item) => item.id === matchId) ?? null
+      : votingMatch;
+    if (!match || !authUser) return;
+    const targets = getVotingTargets(match, friends, authUser.uid);
+    if (!canVoteInMatch(match, authUser.uid)) {
       triggerToast('Non hai giocato questa partita, quindi non puoi votare.');
       return;
     }
-    if (votingTargets.length === 0) {
-      await handleCloseVoting();
+    if (targets.length === 0) {
+      await handleCloseVoting(match.id);
       return;
     }
+    const votesToSubmit =
+      selectedMatch?.id === match.id ? selectedMatchDraftVotes : draftVotes;
     setMatchSaving(true);
     try {
-      await repositories.matches.submitVotes(votingMatch.id, authUser.uid, draftVotes);
-      setScreenMode('app');
-      setActiveTab('home');
+      await repositories.matches.submitVotes(match.id, authUser.uid, votesToSubmit);
+      setSelectedMatchId(match.id);
+      setActiveTab('matches');
+      setScreenMode('matchDetail');
       triggerToast('Pagelle inviate! Medie aggiornate.');
     } catch {
       triggerToast('Pagelle non inviate. Controlla la connessione e riprova.');
@@ -841,14 +928,18 @@ export function useBrotherhoodState() {
     }
   };
 
-  const handleCloseVoting = async () => {
-    if (!votingMatch) return;
+  const handleCloseVoting = async (matchId?: string) => {
+    const match = matchId
+      ? matches.find((item) => item.id === matchId) ?? null
+      : votingMatch;
+    if (!match) return;
     setMatchSaving(true);
     try {
-      await repositories.matches.closeVoting(votingMatch.id);
-      setScreenMode('app');
-      setActiveTab('home');
-      triggerToast('Pagelle chiuse e partita completata!');
+      await repositories.matches.closeVoting(match.id);
+      setSelectedMatchId(match.id);
+      setActiveTab('matches');
+      setScreenMode('matchDetail');
+      triggerToast('Pagelle chiuse e partita conclusa!');
     } catch {
       triggerToast('Chiusura pagelle non riuscita. Riprova.');
     } finally {
@@ -880,7 +971,6 @@ export function useBrotherhoodState() {
         createdByName: profile.name,
       });
       const notified = await notifyPushBestEffort('newMatch', matchId);
-      setPitchMode(newMatchMode);
       setNewMatchLocation('');
       setScreenMode('app');
       setActiveTab('home');
@@ -897,8 +987,19 @@ export function useBrotherhoodState() {
   };
 
   const openResultEntry = (matchId?: string) => {
-    setSelectedResultMatchId(matchId ?? resultCandidate?.id ?? null);
+    const targetId = matchId ?? resultCandidate?.id ?? null;
+    setSelectedResultMatchId(targetId);
+    if (targetId) setSelectedMatchId(targetId);
     setScreenMode('result');
+  };
+
+  const closeResultEntry = () => {
+    if (selectedMatchId) {
+      setActiveTab('matches');
+      setScreenMode('matchDetail');
+    } else {
+      setScreenMode('app');
+    }
   };
 
   const handleSaveResult = async (result: MatchResultInput) => {
@@ -908,8 +1009,9 @@ export function useBrotherhoodState() {
       await repositories.matches.saveResult(resultMatch.id, result);
       const notified = await notifyPushBestEffort('votingOpen', resultMatch.id);
       setSelectedResultMatchId(null);
-      setScreenMode('app');
-      setActiveTab('home');
+      setSelectedMatchId(resultMatch.id);
+      setActiveTab('matches');
+      setScreenMode('matchDetail');
       triggerToast(
         notified
           ? 'Risultato salvato: pagelle aperte!'
@@ -973,11 +1075,20 @@ export function useBrotherhoodState() {
     profileSaving,
     friends,
     matches,
+    sortedMatches,
+    now,
     upcomingMatch,
     votingMatch,
     resultCandidate,
     resultMatch,
-    pitchMatch,
+    selectedMatch,
+    selectedMatchVotes,
+    selectedMatchCanVote,
+    selectedMatchVotingTargets,
+    selectedMatchDraftVotes,
+    setSelectedMatchDraftVotes,
+    selectedMatchHasVoted,
+    selectedMatchVotingProgress,
     newMatchMode,
     setNewMatchMode,
     newMatchDate,
@@ -1001,8 +1112,6 @@ export function useBrotherhoodState() {
     canVote,
     votingProgress,
     hasVotedLastMatch,
-    pitchMode,
-    setPitchMode,
     filterStartDate,
     setFilterStartDate,
     filterEndDate,
@@ -1033,7 +1142,10 @@ export function useBrotherhoodState() {
     handleDisablePush,
     handleTestPush,
     handleCreateMatchSubmit,
+    openMatchDetail,
+    closeMatchDetail,
     openResultEntry,
+    closeResultEntry,
     handleSaveResult,
     coreConfirmed,
     memberCapacity,

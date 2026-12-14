@@ -21,7 +21,6 @@ import { getEffectiveMatchRole } from '../../domain/matchRoles';
 export function HomeScreen() {
   const {
     setScreenMode,
-    setActiveTab,
     profile,
     currentPlayer,
     friends,
@@ -32,7 +31,7 @@ export function HomeScreen() {
     guestCount,
     hasVotedLastMatch,
     votingProgress,
-    setPitchMode,
+    openMatchDetail,
     handleRsvpChange,
     handleMatchRoleChange,
     roleSavingMatchId,
@@ -130,7 +129,7 @@ export function HomeScreen() {
           ) : !hasVotedLastMatch ? (
             <button
               type="button"
-              onClick={() => setScreenMode('voting')}
+              onClick={() => openMatchDetail(votingMatch.id)}
               className="w-full py-2.5 px-4 rounded-2xl bg-gradient-to-r from-amber-400/90 to-orange-500/90 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform cursor-pointer"
             >
               <Star className="w-3.5 h-3.5 fill-slate-950" />
@@ -172,10 +171,10 @@ export function HomeScreen() {
           {resultCandidate && (
             <button
               type="button"
-              onClick={() => openResultEntry(resultCandidate.id)}
+              onClick={() => openMatchDetail(resultCandidate.id)}
               className="mt-2.5 w-full py-2.5 rounded-2xl bg-white/10 border border-white/15 text-xs font-semibold text-white flex items-center justify-center gap-1.5"
             >
-              <ClipboardList className="w-3.5 h-3.5" /> Inserisci risultato partita passata
+              <ClipboardList className="w-3.5 h-3.5" /> Apri partita terminata e inserisci risultato
             </button>
           )}
         </section>
@@ -343,10 +342,7 @@ export function HomeScreen() {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setPitchMode(upcomingMatch.mode);
-                  setActiveTab('matches');
-                }}
+onClick={() => openMatchDetail(upcomingMatch.id)}
                 className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-300"
               >
                 Formazioni <ChevronRight className="w-4 h-4" />

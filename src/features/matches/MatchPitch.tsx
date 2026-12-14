@@ -1,0 +1,232 @@
+import { LoaderCircle, Swords } from 'lucide-react';
+import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
+import {
+  assignPitchSlots,
+  canMoveToPitchSlot,
+  getOwnPitchAssignment,
+  type PitchSlotAssignment,
+} from '../../domain/matchRoles';
+import type { MatchRecord, Player } from '../../domain/types';
+
+interface PitchSlotProps {
+  assignment: PitchSlotAssignment;
+  tone: 'white' | 'dark' | 'emerald';
+  isOwn?: boolean;
+  movable?: boolean;
+  saving?: boolean;
+  onMove?: () => void;
+}
+
+function PitchSlot({
+  assignment,
+  tone,
+  isOwn = false,
+  movable = false,
+  saving = false,
+  onMove,
+}: PitchSlotProps) {
+  const toneClass =
+    tone === 'white'
+      ? 'bg-white text-slate-950'
+      : tone === 'dark'
+        ? 'bg-slate-950 border border-emerald-400 text-emerald-300'
+        : 'bg-emerald-400 text-slate-950';
+
+  if (assignment.kind === 'player') {
+    return (
+      <div className="flex min-w-0 flex-col items-center" aria-current={isOwn ? 'true' : undefined}>
+        <span className="relative block">
+          {assignment.player.avatarUrl ? (
+            <PlayerAvatar
+              name={assignment.player.name}
+              color={assignment.player.color}
+              avatarUrl={assignment.player.avatarUrl}
+              className={`h-9 w-9 border-2 text-[10px] shadow-lg ${isOwn ? 'border-emerald-300 ring-2 ring-emerald-300/80 ring-offset-2 ring-offset-emerald-950/40' : 'border-white/70'}`}
+            />
+          ) : (
+            <span className={`flex h-9 w-9 items-center justify-center rounded-full text-[10px] font-extrabold shadow-lg ${toneClass} ${isOwn ? 'ring-2 ring-emerald-300 ring-offset-2 ring-offset-emerald-950/40' : ''}`}>
+              {assignment.player.name.slice(0, 2).toUpperCase()}
+            </span>
+          )}
+          {isOwn && saving && (
+            <span className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full border border-white/80 bg-emerald-400 text-slate-950 shadow-md" aria-hidden="true">
+              <LoaderCircle className="h-2.5 w-2.5 animate-spin" />
+            </span>
+          )}
+        </span>
+        <span className={`mt-0.5 max-w-[92px] truncate rounded px-1.5 text-[9px] font-semibold text-white ${isOwn ? 'bg-emerald-950/85 ring-1 ring-emerald-300/60' : 'bg-black/60'}`}>
+          {assignment.player.name} • {assignment.slot.label}
+        </span>
+      </div>
+    );
+  }
+
+  const content = (
+    <>
+      <span
+        className={`flex h-9 w-9 items-center justify-center rounded-full text-[9px] font-extrabold shadow-lg ${
+          movable
+            ? 'animate-pulse border-2 border-dashed border-emerald-200 bg-emerald-300/25 text-emerald-100'
+            : 'border border-dashed border-white/60 bg-white/15 text-white'
+        }`}
+      >
+        {assignment.kind === 'guest' ? 'EST' : saving ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : '+'}
+      </span>
+      <span className={`mt-0.5 max-w-[86px] truncate rounded px-1.5 text-[9px] font-semibold ${movable ? 'bg-emerald-950/85 text-emerald-100 ring-1 ring-emerald-300/50' : 'bg-black/60 text-amber-100'}`}>
+        {assignment.kind === 'guest' ? `Esterno ${assignment.guestIndex}` : 'Slot libero'} • {assignment.slot.label}
+      </span>
+    </>
+  );
+
+  if (movable) {
+    return (
+      <button
+        type="button"
+        disabled={saving}
+        onClick={onMove}
+        aria-label={`Spostati nello slot libero ${assignment.slot.label}`}
+        title="Tocca per spostarti in questo slot"
+        className="flex min-w-0 flex-col items-center rounded-2xl px-1 py-0.5 transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-200 disabled:cursor-wait disabled:opacity-80"
+      >
+        {content}
+      </button>
+    );
+  }
+
+  return <div className="flex min-w-0 flex-col items-center">{content}</div>;
+}
+
+export interface MatchPitchProps {
+  match: MatchRecord;
+  /** Membri registrati da mettere in campo (convocati o giocanti). */
+  players: Player[];
+  currentUserId?: string | null;
+  /** false dopo Terminata: formazione in sola lettura. */
+  editable: boolean;
+  slotSaving: boolean;
+  onMove: (slotId: string, slotLabel: string) => void;
+}
+
+export function MatchPitch({
+  match,
+  players,
+  currentUserId,
+  editable,
+  slotSaving,
+  onMove,
+}: MatchPitchProps) {
+  const playerIds = players.map((player) => player.id);
+  const assignments = assignPitchSlots(match, players);
+  const slotsForTeam = (team: 'white' | 'black' | 'brotherhood') =>
+    assignments.filter((assignment) => assignment.slot.team === team);
+  const whiteSlots = slotsForTeam('white');
+  const blackSlots = slotsForTeam('black');
+  const eightSlots = slotsForTeam('brotherhood');
+  const ownAssignment = getOwnPitchAssignment(assignments, currentUserId);
+
+  const renderPitchSlot = (
+    assignment: PitchSlotAssignment | undefined,
+    tone: 'white' | 'dark' | 'emerald',
+  ) => {
+    if (!assignment) return null;
+    const movable =
+      editable && canMoveToPitchSlot(match, playerIds, assignment, currentUserId);
+    return (
+      <PitchSlot
+        key={assignment.slot.id}
+        assignment={assignment}
+        tone={tone}
+        isOwn={assignment.kind === 'player' && assignment.player.id === currentUserId}
+        movable={movable}
+        saving={slotSaving}
+        onMove={() => onMove(assignment.slot.id, assignment.slot.label)}
+      />
+    );
+  };
+
+  return (
+    <div className="space-y-3">
+      {match.mode === '5v5' ? (
+        <div className="relative flex h-[470px] w-full flex-col justify-between overflow-hidden rounded-[24px] border border-emerald-400/35 bg-gradient-to-b from-emerald-900/60 via-emerald-800/45 to-emerald-950/85 px-3 py-3">
+          <div className="pointer-events-none absolute inset-2.5 rounded-[18px] border border-white/20" />
+          <div className="pointer-events-none absolute inset-x-2.5 top-1/2 border-t border-white/25" />
+          <div className="pointer-events-none absolute left-1/2 top-1/2 h-20 w-20 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/25" />
+          <div className="pointer-events-none absolute left-1/2 top-2.5 h-12 w-32 -translate-x-1/2 rounded-b-xl border-x border-b border-white/20" />
+          <div className="pointer-events-none absolute bottom-2.5 left-1/2 h-12 w-32 -translate-x-1/2 rounded-t-xl border-x border-t border-white/20" />
+
+          <div className="relative z-10 flex h-[47%] flex-col justify-between pt-0.5">
+            <span className="absolute left-1 top-0 rounded-full bg-white/90 px-2 py-0.5 text-[9px] font-bold uppercase text-slate-950 shadow">
+              Bianchi
+            </span>
+            <div className="flex justify-center">{renderPitchSlot(whiteSlots[0], 'white')}</div>
+            <div className="flex justify-center">{renderPitchSlot(whiteSlots[1], 'white')}</div>
+            <div className="flex justify-between px-4">
+              {renderPitchSlot(whiteSlots[2], 'white')}
+              {renderPitchSlot(whiteSlots[3], 'white')}
+            </div>
+            <div className="flex justify-center">{renderPitchSlot(whiteSlots[4], 'white')}</div>
+          </div>
+
+          <div className="relative z-10 flex h-[47%] flex-col justify-between pb-0.5">
+            <span className="absolute bottom-0 right-1 rounded-full border border-emerald-400/60 bg-slate-950 px-2 py-0.5 text-[9px] font-bold uppercase text-emerald-300 shadow">
+              Neri
+            </span>
+            <div className="flex justify-center">{renderPitchSlot(blackSlots[4], 'dark')}</div>
+            <div className="flex justify-between px-4">
+              {renderPitchSlot(blackSlots[2], 'dark')}
+              {renderPitchSlot(blackSlots[3], 'dark')}
+            </div>
+            <div className="flex justify-center">{renderPitchSlot(blackSlots[1], 'dark')}</div>
+            <div className="flex justify-center">{renderPitchSlot(blackSlots[0], 'dark')}</div>
+          </div>
+        </div>
+      ) : (
+        <div className="relative flex h-[430px] w-full flex-col justify-between overflow-hidden rounded-[24px] border border-cyan-400/35 bg-gradient-to-b from-cyan-950/65 via-emerald-900/45 to-emerald-950/85 px-3 py-3">
+          <div className="pointer-events-none absolute inset-2.5 rounded-[18px] border border-white/20" />
+          <div className="pointer-events-none absolute inset-x-2.5 top-[34%] border-t border-white/25" />
+          <div className="pointer-events-none absolute left-1/2 top-[34%] h-20 w-20 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/25" />
+          <div className="pointer-events-none absolute bottom-2.5 left-1/2 h-12 w-36 -translate-x-1/2 rounded-t-xl border-x border-t border-white/20" />
+
+          <div className="relative z-10 flex h-[31%] flex-col items-center justify-center pt-1 text-center">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/40 bg-rose-500/25 px-3 py-1 text-[10px] font-bold text-rose-200 shadow">
+              <Swords className="h-3 w-3" /> Avversari Esterni (8 giocatori)
+            </span>
+            <p className="mt-1.5 max-w-[230px] text-[10px] text-slate-300/80">
+              Squadra esterna non censita • Si registra solo il punteggio finale
+            </p>
+          </div>
+
+          <div className="relative z-10 flex h-[66%] flex-col justify-between pb-1">
+            <span className="self-end rounded-full bg-emerald-400 px-2 py-0.5 text-[9px] font-bold uppercase text-slate-950 shadow">
+              Brotherhood (3-2-2)
+            </span>
+            <div className="flex justify-center gap-12">
+              {renderPitchSlot(eightSlots[6], 'emerald')}
+              {renderPitchSlot(eightSlots[7], 'emerald')}
+            </div>
+            <div className="flex justify-center gap-14">
+              {renderPitchSlot(eightSlots[4], 'emerald')}
+              {renderPitchSlot(eightSlots[5], 'emerald')}
+            </div>
+            <div className="flex justify-between px-3">
+              {renderPitchSlot(eightSlots[1], 'emerald')}
+              {renderPitchSlot(eightSlots[2], 'emerald')}
+              {renderPitchSlot(eightSlots[3], 'emerald')}
+            </div>
+            <div className="flex justify-center">{renderPitchSlot(eightSlots[0], 'white')}</div>
+          </div>
+        </div>
+      )}
+      {editable && ownAssignment && (
+        <p className="px-1 text-center text-[10px] font-semibold text-emerald-200/90">
+          Tocca uno slot libero per spostarti.
+        </p>
+      )}
+      {!editable && (
+        <p className="px-1 text-center text-[10px] font-semibold text-slate-400">
+          Formazione in sola lettura: la partita è terminata.
+        </p>
+      )}
+    </div>
+  );
+}

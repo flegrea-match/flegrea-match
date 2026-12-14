@@ -36,10 +36,16 @@ giocano i primi che confermano fino a capienza (5v5: 10 meno gli
 esterni temporanei; 8v8: 8), gli altri restano in lista d'attesa.
 Solo chi ha effettivamente giocato può votare, essere votato, ricevere
 la push pagelle e accumulare presenze/gol/media voto. Ogni confermato
-convocato può spostarsi toccando uno slot libero della lavagna in
-Partite (`slotOverrides` sul documento partita, con `roleOverrides`
+convocato può spostarsi toccando uno slot libero della lavagna nel
+dettaglio partita (`slotOverrides` sul documento partita, con `roleOverrides`
 aggiornato al ruolo derivato), senza modificare i ruoli favoriti del
 profilo; gli slot occupati non sono selezionabili. Gli avatar
+La sezione Partite è un elenco ordinato per data e ora decrescente;
+toccando una partita si apre il dettaglio con formazione e, scorrendo
+sotto, pagelle a barra scorrevole 4.0–10.0 (step 0.5). Una partita è
+automaticamente «Terminata» un'ora dopo l'inizio anche se su Firestore
+resta `scheduled`; da quel momento la formazione è in sola lettura e si
+può inserire il risultato per aprire le pagelle. Gli avatar
 campione preinstallati sono unici: un campione appartiene a un solo
 membro e torna libero se il proprietario cambia avatar. Non ci sono giocatori, partite o voti
 di esempio nel runtime.

@@ -28,6 +28,7 @@ import {
   type AvatarPreset,
 } from '../../domain/avatars';
 import { AVATAR_GRADIENTS, ROLES } from '../../domain/constants';
+import { getDerivedMatchState } from '../../domain/matchState';
 import {
   getPitchSlot,
   isPitchSlotId,
@@ -77,6 +78,16 @@ function authErrorMessage(error: unknown): Error {
 
 function stringValue(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : fallback;
+}
+
+function matchIsEnded(data: DocumentData): boolean {
+  const status: MatchStatus =
+    data.status === 'voting' || data.status === 'completed' ? data.status : 'scheduled';
+  return getDerivedMatchState({
+    isoDate: stringValue(data.isoDate),
+    time: stringValue(data.time, '00:00'),
+    status,
+  }).isEnded;
 }
 
 function numberValue(value: unknown, fallback = 0): number {
@@ -545,8 +556,8 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           const snapshot = await transaction.get(ref);
           if (!snapshot.exists()) throw new Error('Partita non trovata.');
           const data = snapshot.data();
-          if (data.status !== 'scheduled') {
-            throw new Error('Il ruolo si può cambiare solo prima della partita.');
+          if (data.status !== 'scheduled' || matchIsEnded(data)) {
+            throw new Error('La partita è terminata: il ruolo non si può più cambiare.');
           }
           const attendance = mapAttendance(data.attendance);
           if (!attendance.in.includes(playerId)) {
@@ -574,8 +585,8 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           const snapshot = await transaction.get(ref);
           if (!snapshot.exists()) throw new Error('Partita non trovata.');
           const data = snapshot.data();
-          if (data.status !== 'scheduled') {
-            throw new Error('Puoi spostarti solo prima della partita.');
+          if (data.status !== 'scheduled' || matchIsEnded(data)) {
+            throw new Error('La partita è terminata: la formazione è in sola lettura.');
           }
           const mode: MatchMode = data.mode === '8v8' ? '8v8' : '5v5';
           const slot = getPitchSlot(mode, slotId);

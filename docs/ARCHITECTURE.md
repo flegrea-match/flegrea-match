@@ -94,8 +94,18 @@ preset sono file statici e le foto caricate vengono compresse lato client
   `guestCount`; 8v8: 8), gli altri sono lista d'attesa. RSVP e cambio
   esterni aggiornano `selectedPlayerIds` in transazione Firestore;
   chi esce libera il posto al primo in attesa, chi rientra va in fondo.
+- Elenco/dettaglio partite: Partite mostra tutte le partite ordinate
+  per data+ora decrescente (`domain/matchState.ts`). Lo stato è derivato:
+  Programmata, In corso nella prima ora, Terminata da inizio+1h anche
+  con Firestore `scheduled`, Terminata · Pagelle aperte con `voting`,
+  Conclusa con `completed`; `now` si aggiorna ogni 30 secondi e al
+  ritorno in primo piano. Il tap apre `MatchDetailScreen`: formazione
+  sopra (editabile solo prima di Terminata) e sotto `MatchVotingSection`
+  con slider 4.0–10.0 step 0.5; esterni non registrati, sé stesso e
+  non giocanti sono esclusi dai votabili. Deep link `?view=voting`
+  apre il dettaglio della partita con pagelle aperte.
 - Slot/ruolo per partita: `slotOverrides[uid]` è facoltativo e vale
-  solo per quel match. In Partite i convocati toccano uno slot libero
+  solo per quel match. Nel dettaglio i convocati toccano uno slot libero
   della lavagna per spostare il proprio avatar; il salvataggio è
   transazionale, impedisce duplicati sullo stesso slot e aggiorna anche
   `roleOverrides[uid]` con il ruolo derivato. Le scelte esplicite hanno

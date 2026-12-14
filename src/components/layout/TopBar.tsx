@@ -13,7 +13,7 @@ export function TopBar() {
     friends,
     votingMatch,
     hasVotedLastMatch,
-    setScreenMode,
+    openMatchDetail,
     triggerToast,
     handleCopyInvite,
     handleSignOut,
@@ -57,7 +57,7 @@ export function TopBar() {
               <span>Esci</span>
             </button>
             <button
-              onClick={() => votingMatch && !hasVotedLastMatch ? setScreenMode('voting') : triggerToast('Nessuna pagella in attesa.')}
+              onClick={() => votingMatch && !hasVotedLastMatch ? openMatchDetail(votingMatch.id) : triggerToast('Nessuna pagella in attesa.')}
               className="liquid-glass-subtle w-9 h-9 rounded-full flex items-center justify-center relative active:scale-95 transition-transform"
             >
               <Bell className="w-4 h-4 text-slate-200" />

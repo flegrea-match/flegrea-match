@@ -6,7 +6,7 @@ import { getEffectiveMatchRole } from '../../domain/matchRoles';
 import { getMemberCapacity, getSelectedPlayerIds } from '../../domain/selection';
 
 export function ResultScreen() {
-  const { setScreenMode, friends, resultMatch, matchSaving, handleSaveResult } = useBrotherhood();
+  const { setScreenMode, closeResultEntry, friends, resultMatch, matchSaving, handleSaveResult } = useBrotherhood();
   const [teamA, setTeamA] = useState(() => String(resultMatch?.score.teamA ?? 0));
   const [teamB, setTeamB] = useState(() => String(resultMatch?.score.teamB ?? 0));
   const [playedIds, setPlayedIds] = useState<string[]>(() =>
@@ -82,7 +82,7 @@ export function ResultScreen() {
       <header className="px-5 pt-[calc(env(safe-area-inset-top)+12px)] pb-3 flex items-center justify-between shrink-0 border-b border-white/10">
         <button
           type="button"
-          onClick={() => setScreenMode('app')}
+          onClick={closeResultEntry}
           className="liquid-glass-subtle px-3 py-2 rounded-full text-xs font-semibold text-white flex items-center gap-1.5"
         >
           <ArrowLeft className="w-4 h-4 text-emerald-300" /> Indietro

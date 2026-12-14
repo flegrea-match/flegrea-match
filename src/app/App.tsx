@@ -5,11 +5,11 @@ import { LoginScreen } from '../features/auth/LoginScreen';
 import { HomeScreen } from '../features/home/HomeScreen';
 import { LeaderboardScreen } from '../features/leaderboard/LeaderboardScreen';
 import { CreateMatchScreen } from '../features/matches/CreateMatchScreen';
+import { MatchDetailScreen } from '../features/matches/MatchDetailScreen';
 import { MatchesScreen } from '../features/matches/MatchesScreen';
 import { ResultScreen } from '../features/matches/ResultScreen';
 import { OnboardingScreen } from '../features/onboarding/OnboardingScreen';
 import { ProfileScreen } from '../features/profile/ProfileScreen';
-import { VotingScreen } from '../features/voting/VotingScreen';
 import { BrotherhoodProvider } from './BrotherhoodContext';
 import { useBrotherhood } from './useBrotherhood';
 
@@ -32,7 +32,7 @@ function AppScreens() {
       )}
       {!loading && screenMode === 'auth' && <LoginScreen />}
       {!loading && screenMode === 'onboarding' && <OnboardingScreen />}
-      {!loading && screenMode === 'voting' && <VotingScreen />}
+      {!loading && screenMode === 'matchDetail' && <MatchDetailScreen />}
       {!loading && screenMode === 'createMatch' && <CreateMatchScreen />}
       {!loading && screenMode === 'result' && <ResultScreen key={resultMatch?.id ?? 'none'} />}
       {!loading && screenMode === 'app' && (
