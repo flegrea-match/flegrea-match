@@ -2,12 +2,14 @@ import { deleteDoc, doc, runTransaction, serverTimestamp } from 'firebase/firest
 import type { PushStatus } from '../../domain/push';
 import { getFirebaseAuth, getFirebaseDb } from '../firebase/client';
 import type { PushNotifyResult, PushRepository } from '../repositories/ports';
+import { encryptPushSubscriptionJson } from './subscriptionEncryption';
 
 /**
  * Web Push standard (VAPID), senza Firebase Cloud Messaging/Blaze.
  * La subscription contiene endpoint e chiavi del dispositivo: prima di
- * salvarla su Firestore viene cifrata con la chiave pubblica RSA del
- * server, così in database resta solo ciphertext.
+ * salvarla su Firestore viene cifrata in modo ibrido (AES-GCM con
+ * chiave casuale, a sua volta cifrata con la chiave pubblica RSA del
+ * server), così in database resta solo ciphertext.
  */
 
 const vapidPublicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined;
@@ -44,14 +46,6 @@ function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-function bytesToBase64Url(bytes: Uint8Array): string {
-  let binary = '';
-  bytes.forEach((byte) => {
-    binary += String.fromCharCode(byte);
-  });
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
-}
-
 async function sha256Hex(value: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -59,17 +53,12 @@ async function sha256Hex(value: string): Promise<string> {
 
 async function encryptSubscription(subscription: PushSubscription): Promise<string> {
   if (!encryptionPublicKey) throw new Error('Chiave pubblica notifiche non configurata.');
-  const jwk = JSON.parse(new TextDecoder().decode(base64UrlToBytes(encryptionPublicKey))) as JsonWebKey;
-  const publicKey = await crypto.subtle.importKey(
-    'jwk',
-    jwk,
-    { name: 'RSA-OAEP', hash: 'SHA-256' },
-    false,
-    ['encrypt'],
+  // Cifratura ibrida v2: RSA-OAEP da sola non può cifrare l'intero
+  // JSON della subscription (limite 190 byte con chiave 2048/SHA-256).
+  return encryptPushSubscriptionJson(
+    JSON.stringify(subscription.toJSON()),
+    encryptionPublicKey,
   );
-  const plaintext = new TextEncoder().encode(JSON.stringify(subscription.toJSON()));
-  const ciphertext = await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, publicKey, plaintext);
-  return bytesToBase64Url(new Uint8Array(ciphertext));
 }
 
 async function getRegistration(): Promise<ServiceWorkerRegistration | null> {

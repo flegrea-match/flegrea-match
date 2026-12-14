@@ -1,4 +1,4 @@
-import { Bell, BellOff, BellRing, Camera, LogOut, Send, ShieldCheck } from 'lucide-react';
+import { Bell, BellOff, BellRing, LogOut, Send, ShieldCheck } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { AvatarPicker } from '../../components/ui/AvatarPicker';
 import { AVATAR_GRADIENTS } from '../../domain/constants';
@@ -14,7 +14,6 @@ export function ProfileScreen() {
     avatarClaims,
     avatarClaimOwnerNames,
     avatarClaimWarning,
-    handleAvatarUpload,
     handleSelectAvatarPreset,
     handleSelectAvatarGradient,
     openProfileEditor,
@@ -30,7 +29,7 @@ export function ProfileScreen() {
   return (
             <div className="space-y-4">
               <div className="liquid-glass rounded-[32px] p-6 text-center">
-                <label className="relative inline-block cursor-pointer group">
+                <div className="relative inline-block">
                   <div
                     className={`w-20 h-20 mx-auto rounded-full bg-gradient-to-br ${avatarGradient} flex items-center justify-center text-2xl font-extrabold text-white shadow-xl border-2 border-white/40 overflow-hidden`}
                   >
@@ -44,16 +43,7 @@ export function ProfileScreen() {
                       (profile?.name || 'B')[0].toUpperCase()
                     )}
                   </div>
-                  <span className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full liquid-btn-emerald flex items-center justify-center shadow">
-                    <Camera className="w-3.5 h-3.5 text-white" />
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleAvatarUpload}
-                    className="hidden"
-                  />
-                </label>
+                </div>
 
                 <h3 className="text-lg font-bold text-white mt-3">
                   #{profile?.jerseyNumber ?? '—'} {profile?.name || 'Membro Brotherhood'}

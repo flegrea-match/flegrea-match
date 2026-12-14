@@ -2,7 +2,6 @@ import {
   User,
   ArrowRight,
   Sparkles,
-  Camera,
   Hash,
   ArrowLeft,
 } from 'lucide-react';
@@ -25,7 +24,6 @@ export function OnboardingScreen() {
     avatarClaimOwnerNames,
     avatarClaimWarning,
     handleToggleFavoriteRole,
-    handleAvatarUpload,
     handleSelectAvatarPreset,
     handleSelectAvatarGradient,
     handleCompleteOnboarding,
@@ -50,7 +48,7 @@ export function OnboardingScreen() {
             {isEditingProfile ? 'Aggiorna la tua Scheda' : 'Crea la tua Scheda'}
           </h2>
           <p className="text-xs text-slate-300/80 mt-1">
-            Personalizza nome, numero di maglia, foto e ruoli preferiti.
+            Personalizza nome, numero di maglia, avatar e ruoli preferiti.
           </p>
         </div>
 
@@ -58,9 +56,9 @@ export function OnboardingScreen() {
           onSubmit={handleCompleteOnboarding}
           className="liquid-glass rounded-[34px] p-5 my-4 space-y-4"
         >
-          {/* Upload Immagine Profilo + Colore Avatar */}
+          {/* Avatar + colore iniziale */}
           <div className="flex flex-col items-center">
-            <label className="relative cursor-pointer group">
+            <div className="relative">
               <div
                 className={`w-24 h-24 rounded-full bg-gradient-to-br ${avatarGradient} border-2 border-white/40 shadow-xl flex items-center justify-center overflow-hidden`}
               >
@@ -76,18 +74,9 @@ export function OnboardingScreen() {
                   </span>
                 )}
               </div>
-              <span className="absolute bottom-0 right-0 w-8 h-8 rounded-full liquid-btn-emerald flex items-center justify-center shadow-lg group-hover:scale-105 transition-transform">
-                <Camera className="w-4 h-4 text-white" />
-              </span>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handleAvatarUpload}
-                className="hidden"
-              />
-            </label>
+            </div>
 
-            {/* Selettore rapido sfumatura se non carica foto */}
+            {/* Selettore rapido sfumatura per iniziale */}
             <div className="flex items-center gap-2 mt-3">
               {AVATAR_GRADIENTS.map((grad) => (
                 <button
@@ -206,7 +195,7 @@ export function OnboardingScreen() {
         </form>
 
         <p className="text-center text-[11px] text-slate-400">
-          Potrai modificare ruoli, foto e numero in qualsiasi momento dal tuo Profilo.
+          Potrai modificare ruoli, avatar e numero in qualsiasi momento dal tuo Profilo.
         </p>
       </div>
   );

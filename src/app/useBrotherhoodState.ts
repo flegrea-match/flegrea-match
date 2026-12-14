@@ -4,7 +4,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type ChangeEvent,
   type FormEvent,
 } from 'react';
 import {
@@ -63,31 +62,6 @@ function todayIso(): string {
 }
 
 
-
-async function compressAvatar(file: File): Promise<string> {
-  const objectUrl = URL.createObjectURL(file);
-  try {
-    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error('Immagine non valida.'));
-      img.src = objectUrl;
-    });
-    const size = 256;
-    const canvas = document.createElement('canvas');
-    canvas.width = size;
-    canvas.height = size;
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('Impossibile elaborare la foto.');
-    const side = Math.min(image.naturalWidth, image.naturalHeight);
-    const sx = (image.naturalWidth - side) / 2;
-    const sy = (image.naturalHeight - side) / 2;
-    context.drawImage(image, sx, sy, side, side, 0, 0, size, size);
-    return canvas.toDataURL('image/jpeg', 0.82);
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
-}
 
 export function useBrotherhoodState() {
   const [requestedScreenMode, setScreenMode] = useState<ScreenMode>('app');
@@ -675,25 +649,6 @@ export function useBrotherhoodState() {
     }
   };
 
-  const handleAvatarUpload = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
-    try {
-      const dataUrl = await compressAvatar(file);
-      setAvatarPresetId(null);
-      setAvatarPreview(dataUrl);
-      if (profile?.isProfileCompleted && !isEditingProfile) {
-        const saved = await saveProfilePatch({ avatarUrl: dataUrl }, 'Foto profilo salvata!');
-        if (!saved) restoreAvatarFormFromProfile();
-      } else {
-        triggerToast('Foto profilo pronta!');
-      }
-    } catch {
-      triggerToast('Foto non valida o troppo grande. Prova con un’altra immagine.');
-    }
-  };
-
   const openProfileEditor = () => {
     if (profile) hydrateProfileForm(profile, authUser?.email ?? '');
     setIsEditingProfile(true);
@@ -767,8 +722,16 @@ export function useBrotherhoodState() {
       else if (status === 'denied') triggerToast('Notifiche bloccate: riattivale dalle Impostazioni.');
       else if (status === 'needs-install') triggerToast('Aggiungi prima Flegrea Match alla schermata Home.');
       else triggerToast('Notifiche non disponibili su questo dispositivo.');
-    } catch {
-      triggerToast('Attivazione notifiche non riuscita. Riprova.');
+    } catch (error) {
+      const detail =
+        error instanceof Error && error.message
+          ? error.message.replace(/\s+/g, ' ').trim().slice(0, 160)
+          : '';
+      triggerToast(
+        detail
+          ? `Attivazione notifiche non riuscita: ${detail}`
+          : 'Attivazione notifiche non riuscita. Riprova.',
+      );
       void refreshPushStatus();
     } finally {
       setPushLoading(false);
@@ -1204,7 +1167,6 @@ export function useBrotherhoodState() {
     handlePasswordReset,
     handleSignOut,
     handleToggleFavoriteRole,
-    handleAvatarUpload,
     handleSelectAvatarPreset,
     handleSelectAvatarGradient,
     handleCompleteOnboarding,

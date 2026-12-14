@@ -24,7 +24,7 @@ export const GROUP_NAME = 'Brotherhood';
 /** Ruoli selezionabili in onboarding e profilo. */
 export const ROLES: readonly Role[] = ['POR', 'DIF', 'EST', 'CEN', 'ATT'];
 
-/** Gradienti avatar disponibili quando non viene caricata una foto. */
+/** Gradienti avatar disponibili per iniziale senza campione. */
 export const AVATAR_GRADIENTS = [
   'from-emerald-400 to-teal-600',
   'from-sky-400 to-blue-600',

@@ -26,13 +26,13 @@ export function AvatarPicker({
 }: AvatarPickerProps) {
   return (
     <div className="w-full">
-      <p className="text-[11px] font-medium text-slate-300 mb-0.5 text-center">
-        Oppure scegli un campione
+      <p className="text-[13px] font-semibold text-slate-200 mb-1 text-center">
+        Scegli un campione
       </p>
-      <p className="text-[9px] leading-tight text-slate-400 mb-1.5 text-center">
+      <p className="text-[10px] leading-snug text-slate-400 mb-3 text-center">
         20 campioni per ruolo. Ogni campione può appartenere a un solo membro.
       </p>
-      <div className="grid grid-cols-5 gap-x-1 gap-y-1.5">
+      <div className="grid grid-cols-4 gap-x-2 gap-y-3">
         {AVATAR_PRESETS.map((preset) => {
           const selected = selectedPresetId === preset.id;
           const status = getAvatarClaimStatus(claims, preset.id, currentUserId);
@@ -64,12 +64,12 @@ export function AvatarPicker({
                   ? `${preset.label} è già di ${ownerName ?? 'un altro membro'}`
                   : preset.label
               }
-              className={`group flex min-w-0 flex-col items-center gap-0.5 py-0.5 ${
+              className={`group flex min-w-0 flex-col items-center gap-1 py-1 ${
                 occupiedByOther ? 'cursor-not-allowed' : 'cursor-pointer'
               }`}
             >
               <span
-                className={`relative block h-11 w-11 shrink-0 rounded-full overflow-hidden border-2 transition-all ${
+                className={`relative block h-16 w-16 shrink-0 rounded-full overflow-hidden border-2 transition-all ${
                   selected && !occupiedByOther
                     ? 'border-emerald-300 scale-105 shadow-[0_0_18px_rgba(52,211,153,0.45)]'
                     : occupiedByOther
@@ -84,20 +84,20 @@ export function AvatarPicker({
                   loading="lazy"
                 />
                 {selected && !occupiedByOther && (
-                  <span className="absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full bg-emerald-400 flex items-center justify-center shadow">
-                    <Check className="w-2.5 h-2.5 text-slate-950" strokeWidth={3.5} />
+                  <span className="absolute bottom-0 right-0 w-5 h-5 rounded-full bg-emerald-400 flex items-center justify-center shadow">
+                    <Check className="w-3.5 h-3.5 text-slate-950" strokeWidth={3.5} />
                   </span>
                 )}
                 {occupiedByOther && (
                   <span className="absolute inset-0 flex items-center justify-center bg-slate-950/35">
-                    <span className="w-4 h-4 rounded-full bg-slate-950/75 border border-white/25 flex items-center justify-center">
-                      <Lock className="w-2.5 h-2.5 text-white" strokeWidth={2.5} />
+                    <span className="w-6 h-6 rounded-full bg-slate-950/75 border border-white/25 flex items-center justify-center">
+                      <Lock className="w-3.5 h-3.5 text-white" strokeWidth={2.5} />
                     </span>
                   </span>
                 )}
               </span>
               <span
-                className={`w-full truncate text-[8px] leading-[10px] font-semibold text-center ${
+                className={`w-full truncate text-[10px] leading-[13px] font-semibold text-center ${
                   selected && !occupiedByOther
                     ? 'text-emerald-300'
                     : occupiedByOther
@@ -108,7 +108,7 @@ export function AvatarPicker({
                 {preset.label}
               </span>
               <span
-                className={`w-full truncate text-[7px] leading-[9px] font-medium text-center ${
+                className={`w-full truncate text-[9px] leading-[11px] font-medium text-center ${
                   status.kind === 'mine'
                     ? 'text-emerald-300/90'
                     : occupiedByOther

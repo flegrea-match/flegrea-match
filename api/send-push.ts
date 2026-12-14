@@ -1,4 +1,3 @@
-import { constants, privateDecrypt } from 'node:crypto';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import * as webPush from 'web-push';
 import type { PushSubscription } from 'web-push';
@@ -9,6 +8,7 @@ import {
   type PushNotificationType,
 } from '../src/domain/push.js';
 import type { MatchRecord } from '../src/domain/types.js';
+import { decryptPushSubscriptionCiphertext } from '../src/infrastructure/push/subscriptionDecryption.js';
 
 /**
  * Endpoint Vercel per le sole notifiche scelte da Domenico:
@@ -16,7 +16,8 @@ import type { MatchRecord } from '../src/domain/types.js';
  *
  * Sicurezza: il client fornisce solo tipo evento + matchId. Identità,
  * validazione, destinatari e testo sono derivati server-side da Firebase
- * Auth/Firestore. Le subscription in Firestore sono cifrate RSA-OAEP.
+ * Auth/Firestore. Le subscription in Firestore sono cifrate in modo
+ * ibrido AES-GCM + RSA-OAEP (formato v2, legacy RSA ancora letto).
  */
 
 const PROJECT_ID = process.env.VITE_FIREBASE_PROJECT_ID || 'flegrea-match-b66cb';
@@ -246,15 +247,8 @@ function decryptSubscription(ciphertext: string): PushSubscription {
     requiredEnv('PUSH_ENCRYPTION_PRIVATE_KEY'),
     'base64url',
   ).toString('utf8');
-  const plaintext = privateDecrypt(
-    {
-      key: privateKeyPem,
-      padding: constants.RSA_PKCS1_OAEP_PADDING,
-      oaepHash: 'sha256',
-    },
-    Buffer.from(ciphertext, 'base64url'),
-  );
-  const parsed = JSON.parse(plaintext.toString('utf8')) as Partial<PushSubscription>;
+  const plaintext = decryptPushSubscriptionCiphertext(ciphertext, privateKeyPem);
+  const parsed = JSON.parse(plaintext) as Partial<PushSubscription>;
   if (
     typeof parsed.endpoint !== 'string' ||
     !parsed.endpoint.startsWith('https://') ||

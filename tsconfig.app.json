@@ -23,5 +23,9 @@
     "noFallthroughCasesInSwitch": true
   },
   "include": ["src"],
-  "exclude": ["src/sw.ts"]
+  "exclude": [
+    "src/sw.ts",
+    "src/infrastructure/push/subscriptionDecryption.ts",
+    "src/infrastructure/push/subscriptionCrypto.test.ts"
+  ]
 }
