@@ -58,7 +58,7 @@ export function TopBar() {
             </button>
             <button
               type="button"
-              aria-label="Informazioni e regolamento"
+              aria-label="Informazioni pagelle"
               onClick={() => setShowRules(true)}
               className="liquid-glass-subtle flex h-9 w-9 items-center justify-center rounded-full font-serif text-[18px] font-bold italic leading-none text-slate-100 active:scale-95 transition-transform"
             >

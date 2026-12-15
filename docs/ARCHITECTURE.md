@@ -100,8 +100,11 @@ notificationEvents/{type}_{entityId}[_{passengerUid}]_v{version}
                             dedupe push per versione sorgente
 ```
 
-Le regole di sicurezza sono in `firestore.rules` nella root e vanno
-pubblicate in Firebase Console. Firebase Storage non è usato: gli avatar
+Le regole di sicurezza compatte sono in `firestore.rules` nella root
+(circa 340 righe) e vanno pubblicate in Firebase Console. Proteggono
+identità, admin, sospesi, campi sensibili e proprietà delle chiavi
+personali; la validazione dettagliata resta in app/repository e
+nell'endpoint push, per evitare regole enormi e fragili. Firebase Storage non è usato: gli avatar
 preset sono file statici; la foto personale non è più selezionabile in
 onboarding/Profilo (eventuali data URL legacy già salvate restano visibili
 finché l'utente sceglie preset/iniziale).
@@ -137,12 +140,12 @@ finché l'utente sceglie preset/iniziale).
   fallback download + wa.me; mai voti segreti.
 - Slot/ruolo per partita: tutti i membri attivi possono toccare qualsiasi
   registrato/esterno e poi uno slot libero per formare Bianchi/Neri o
-  l'8v8. Salvataggio transazionale, slot occupati non rubabili, duplicati
-  vietati anche nelle rules, `roleOverrides` aggiornato al ruolo derivato.
+  l'8v8. Salvataggio transazionale e slot occupati non rubabili nel
+  repository, `roleOverrides` aggiornato al ruolo derivato.
   Le scelte esplicite hanno precedenza, poi auto-assegnazione deterministica.
 - Permessi Beta 0.9 (`domain/matchManagement.ts`, `domain/admin.ts`, `domain/resultGoals.ts`,
   `domain/voting.ts` + rules su email Auth): solo Domenico admin gestisce
-  Pannello admin (pulsante in Profilo dopo modifica profilo, schermata separata full-screen con dock Admin inferiore Panoramica/Membri/Partite/Sondaggi/Pagelle e freccia indietro a Profilo; pulsante «i» in alto a destra con regolamento completo scorrevole; tab sotto
+  Pannello admin (pulsante in Profilo dopo modifica profilo, schermata separata full-screen con dock Admin inferiore Panoramica/Membri/Partite/Sondaggi/Pagelle e freccia indietro a Profilo; pulsante «i» in alto a destra solo con pagelle/MVP/fantavoto/Top-Flop; tab sotto
   header: Panoramica/Membri/Partite/Sondaggi/Pagelle), membri/
   sospensioni/avatar, forfait con promozione lista attesa, esterno
   sostituto, correzioni presenze/squadre/slot/tabellini, formato sicuro
@@ -178,8 +181,7 @@ finché l'utente sceglie preset/iniziale).
   `goalsOverrideReason` visibile) → `voting` segreto: membri giocanti votano/modificano, vedono solo
   progresso/chi ha votato (`votedPlayerIds`) e i propri voti; rules negano
   lettura voti altrui e `finalMatchVotes` resta vuoto. Ogni invio completo
-  registra il votante in `completeVoterIds` solo dopo prova rules
-  `getAfter` di tutti i suoi documenti voto; quando l'insieme coincide
+  registra il votante in `completeVoterIds`; quando l'insieme coincide
   con i giocanti, la stessa transazione dell'ultimo voto passa a
   `completed` con `votingAutoClosed=true`, `finalMatchVotes` vuoto e
   `notificationVersion` incrementata una sola volta. Le medie sono poi
@@ -194,8 +196,8 @@ finché l'utente sceglie preset/iniziale).
   membro: possono esserci più designati contemporaneamente. Ciascuno,
   quando occupa lo slot POR, dichiara le proprie chiavi
   `savesByUser`/`penaltySavesByUser` insieme ai gol/autogol;
-  creatore/admin correggono, rules consentono al massimo due chiavi per
-  partita (le due porte 5v5) e verificano il flag di ogni chiave. Tutti i
+  creatore/admin correggono; le rules compatte limitano il giocatore
+  alla propria chiave, mentre flag e coerenza li verifica il repository. Tutti i
   membri vedono clean sheet, gol subiti/media, parate clamorose, rigori parati e
   badge Muro (clean sheet o voto >=7.5) in Profilo, Classifiche/popup e
   pagelle; `domain/goalkeeper.ts` conta solo partite completate da POR.

@@ -43,7 +43,7 @@ hanno identità stabile (`guest-1`..`guest-5`). Domenico
 (`domenico.colandrea007@gmail.com`) è l'unico admin: sezione Admin in
 Profilo per membri (nome/numero/ruoli, libera avatar, sospendi/riattiva,
 reset password via email), partite (giorno/ora/campo/formato sicuro,
-correzioni presenze/giocanti/gol/risultato, elimina), sondaggi e pagelle. Il pulsante «Pannello admin» in Profilo apre una schermata separata full-screen con dock Admin (Panoramica, Membri, Partite, Sondaggi, Pagelle) e freccia indietro verso Profilo; in alto a destra il pulsante «i» apre il regolamento completo.
+correzioni presenze/giocanti/gol/risultato, elimina), sondaggi e pagelle. Il pulsante «Pannello admin» in Profilo apre una schermata separata full-screen con dock Admin (Panoramica, Membri, Partite, Sondaggi, Pagelle) e freccia indietro verso Profilo; in alto a destra il pulsante «i» apre solo pagelle, MVP, fantavoto e Top/Flop.
 Creatore o Domenico segnano il risultato; solo Domenico apre, chiude
 manualmente, proroga, riapre e azzera le pagelle, stile Fantacalcio:
 scadenza 3–12 ore (slider/step 1h, scelte 3/6/9/12), voti segreti e
@@ -193,4 +193,4 @@ Profilo sul proprio dispositivo; su iPhone la PWA deve essere aggiunta
 alla schermata Home e aperta dalla sua icona. Le subscription sono
 salvate su Firestore cifrate in modo ibrido AES-GCM + RSA-OAEP, così in
 database resta solo ciphertext. Stato, attore, destinatari e versione
-sono validati server-side e nelle regole Firestore.
+sono validati server-side; le regole Firestore compatte proteggono identità, admin e campi sensibili.
