@@ -6,6 +6,7 @@ import {
   getSelectionStatus,
   getWaitlistPlayerIds,
   adminInsertAttendance,
+  adminRemoveAttendance,
   nextAttendance,
 } from './selection';
 import type { MatchRecord } from './types';
@@ -98,5 +99,18 @@ describe('inserimento manuale admin', () => {
     const updated = { ...match, attendance };
     expect(getSelectionStatus(updated, 'p11')).toEqual({ kind: 'selected', position: 1 });
     expect(getWaitlistPlayerIds(updated)).toEqual(['p10', 'p12']);
+  });
+});
+
+describe('rimozione manuale admin', () => {
+  it('toglie il convocato da tutte le liste e promuove la lista d’attesa', () => {
+    const attendance = adminRemoveAttendance(
+      { in: ids.slice(0, 11), maybe: ['p12'], out: [] },
+      'p1',
+    );
+    const updated = { ...match, attendance };
+    expect(attendance.in).not.toContain('p1');
+    expect(getSelectedPlayerIds(updated)).toContain('p11');
+    expect(getSelectedPlayerIds(updated)).toHaveLength(10);
   });
 });

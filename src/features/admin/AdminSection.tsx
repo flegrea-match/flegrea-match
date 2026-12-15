@@ -582,6 +582,9 @@ export function AdminSection() {
     now,
     openMatchDetail,
     closeAdminPanel,
+    adminSaving,
+    handleAdminExportBackup,
+    triggerToast,
   } = useBrotherhood();
   const [tab, setTab] = useState<AdminTab>('overview');
   const [memberQuery, setMemberQuery] = useState('');
@@ -672,26 +675,25 @@ export function AdminSection() {
   ];
   const activeTabIndex = tabs.findIndex((item) => item.id === tab);
 
-  // Copia di sicurezza scaricabile: se qualcosa va storto nel database,
-  // da questo file si possono ricostruire membri, partite e sondaggi.
-  const downloadBackup = () => {
-    const payload = {
-      app: 'FlegreaMatch',
-      exportedAt: new Date().toISOString(),
-      profiles: allProfiles,
-      players: friends,
-      matches: sortedMatches,
-      polls,
-    };
+  // Copia di sicurezza completa scaricabile: documenti grezzi del gruppo,
+  // incluse sottocollezioni voti (pagelle concluse/scadute), autisti e
+  // richieste passaggio. Senza i voti, le medie delle pagelle chiuse
+  // automaticamente non sarebbero ricostruibili. Vedi domain/backup.ts.
+  const downloadBackup = async () => {
+    const payload = await handleAdminExportBackup();
+    if (!payload) return;
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: 'application/json',
     });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `flegreamatch-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    link.download = `flegreamatch-backup-${payload.exportedAt.slice(0, 10)}.json`;
     link.click();
     URL.revokeObjectURL(url);
+    triggerToast(
+      `Backup scaricato: ${payload.counts.users} membri, ${payload.counts.matches} partite, ${payload.counts.matchVotes} voti pagelle, ${payload.counts.polls} sondaggi. Conservalo in un posto sicuro.`,
+    );
   };
 
   return (
@@ -759,15 +761,18 @@ export function AdminSection() {
 
           <button
             type="button"
-            onClick={downloadBackup}
-            className="flex w-full items-center justify-center gap-2 rounded-2xl border border-emerald-300/30 bg-emerald-400/15 py-3 text-xs font-bold text-emerald-100 active:scale-[0.98]"
+            disabled={adminSaving}
+            onClick={() => void downloadBackup()}
+            className="flex w-full items-center justify-center gap-2 rounded-2xl border border-emerald-300/30 bg-emerald-400/15 py-3 text-xs font-bold text-emerald-100 active:scale-[0.98] disabled:opacity-50"
           >
-            <Download className="h-4 w-4" /> Scarica backup dati (JSON)
+            <Download className="h-4 w-4" /> {adminSaving ? 'Preparo il backup…' : 'Scarica backup completo (JSON)'}
           </button>
           <p className="-mt-2 text-[11px] leading-relaxed text-slate-400">
-            Copia di sicurezza di membri, partite, presenze, gol, pagelle e sondaggi.
-            Scaricala prima delle modifiche importanti e conservala: se qualcosa va
-            storto nel database, da questo file si può tornare indietro.
+            Copia completa di membri, avatar, partite, presenze, gol, voti delle
+            pagelle concluse, sondaggi e passaggi auto. Scaricala prima delle
+            modifiche importanti e dopo ogni partita, e conservala in un posto
+            sicuro: contiene email e voti, non condividerla nel gruppo. Non
+            include password né notifiche push, che si ricreano a mano.
           </p>
 
           <div className="space-y-2">

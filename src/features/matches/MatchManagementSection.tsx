@@ -38,6 +38,7 @@ export function MatchManagementSection({ match, isEnded }: MatchManagementSectio
     handleDeleteMatch,
   } = useBrotherhood();
   const [insertPlayerId, setInsertPlayerId] = useState('');
+  const [removePlayerId, setRemovePlayerId] = useState('');
   const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [isoDate, setIsoDate] = useState(match.isoDate);
@@ -58,6 +59,7 @@ export function MatchManagementSection({ match, isEnded }: MatchManagementSectio
 
   const selectedIds = getSelectedPlayerIds(match);
   const insertCandidates = friends.filter((player) => !selectedIds.includes(player.id));
+  const removeCandidates = friends.filter((player) => selectedIds.includes(player.id));
   const candidateLabel = (playerId: string) => {
     if (match.attendance.in.includes(playerId)) return 'lista d’attesa';
     if (match.attendance.maybe.includes(playerId)) return 'in forse';
@@ -154,7 +156,7 @@ export function MatchManagementSection({ match, isEnded }: MatchManagementSectio
       )}
 
 
-      {isAdmin && match.status === 'scheduled' && !isEnded && insertCandidates.length > 0 && (
+      {isAdmin && match.status === 'scheduled' && !isEnded && (insertCandidates.length > 0 || removeCandidates.length > 0) && (
         <div className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.04] p-3">
           <p className="flex items-center gap-1.5 text-xs font-bold text-white">
             <Users className="h-3.5 w-3.5 text-emerald-300" /> Inserisci un membro
@@ -162,8 +164,10 @@ export function MatchManagementSection({ match, isEnded }: MatchManagementSectio
           <p className="text-[11px] leading-relaxed text-slate-400">
             Come admin puoi inserirlo manualmente tra i convocati anche senza la sua
             conferma: entra subito in formazione. Se i posti sono pieni, l’ultimo
-            convocato scende in lista d’attesa.
+            convocato scende in lista d’attesa. Puoi anche rimuoverlo: torna a non
+            aver risposto e il primo in lista d’attesa sale tra i convocati.
           </p>
+          {insertCandidates.length > 0 && (
           <div className="flex gap-2">
             <select
               aria-label="Membro da inserire manualmente"
@@ -192,6 +196,37 @@ export function MatchManagementSection({ match, isEnded }: MatchManagementSectio
               Inserisci
             </button>
           </div>
+          )}
+          {removeCandidates.length > 0 && (
+          <div className="flex gap-2">
+            <select
+              aria-label="Membro da rimuovere dai convocati"
+              value={removePlayerId}
+              onChange={(event) => setRemovePlayerId(event.target.value)}
+              className="liquid-input min-w-0 flex-1 px-3 py-2.5 text-xs text-white"
+            >
+              <option value="">Scegli un convocato da rimuovere…</option>
+              {removeCandidates.map((player) => (
+                <option key={player.id} value={player.id}>
+                  {player.name}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={!removePlayerId || matchSaving}
+              onClick={() => {
+                if (!removePlayerId) return;
+                void handleAdminSetAttendance(match.id, removePlayerId, 'none').then((saved) => {
+                  if (saved) setRemovePlayerId('');
+                });
+              }}
+              className="shrink-0 rounded-2xl border border-rose-400/40 bg-rose-500/20 px-4 py-2.5 text-xs font-bold text-rose-100 disabled:opacity-50"
+            >
+              Rimuovi
+            </button>
+          </div>
+          )}
         </div>
       )}
 

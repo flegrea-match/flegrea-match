@@ -64,6 +64,7 @@ import {
 } from '../../domain/matchRoles';
 import {
   adminInsertAttendance,
+  adminRemoveAttendance,
   getMemberCapacity,
   getPlayedPlayerIds,
   nextAttendance,
@@ -94,6 +95,12 @@ import {
   votingDeadlineFromHours,
 } from '../../domain/voting';
 import { canEditYoutubeLinks, sanitizeYoutubeLinks } from '../../domain/youtubeLinks';
+import {
+  buildBackup,
+  serializeBackupDocument,
+  shouldIncludeMatchVotes,
+  type BackupDocument,
+} from '../../domain/backup';
 import type {
   CarDriver,
   MatchAttendance,
@@ -563,6 +570,15 @@ async function assertPollNotExpired(pollId: string): Promise<void> {
   if (isPollExpired(poll, match)) {
     throw new Error('Sondaggio scaduto al calcio d’inizio della partita.');
   }
+}
+
+async function readBackupCollection(
+  path: [string, ...string[]],
+): Promise<BackupDocument[]> {
+  const snapshot = await getDocs(collection(getFirebaseDb(), ...path));
+  return snapshot.docs
+    .map((item) => serializeBackupDocument(item.id, item.data()))
+    .sort((a, b) => a.id.localeCompare(b.id));
 }
 
 export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
@@ -1855,7 +1871,9 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           const attendance =
             status === 'in'
               ? adminInsertAttendance(mapAttendance(data.attendance), playerId)
-              : nextAttendance(mapAttendance(data.attendance), playerId, status);
+              : status === 'none'
+                ? adminRemoveAttendance(mapAttendance(data.attendance), playerId)
+                : nextAttendance(mapAttendance(data.attendance), playerId, status);
           const playedPlayerIds = (Array.isArray(data.playedPlayerIds)
             ? stringArray(data.playedPlayerIds)
             : []
@@ -3098,6 +3116,54 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             mode: 'broadcast' as const,
             responderUid: driverUid,
           };
+        });
+      },
+    },
+
+    backup: {
+      async exportGroupBackup(groupId) {
+        const actor = await currentActor();
+        if (!isAdminEmail(actor.email)) {
+          throw new Error('Solo l’admin Domenico può scaricare il backup dati.');
+        }
+        const nowMs = Date.now();
+        const [users, avatarClaims, groups, matchDocs, pollDocs] =
+          await Promise.all([
+            readBackupCollection(['users']),
+            readBackupCollection(['avatarClaims']),
+            readBackupCollection(['groups']),
+            readBackupCollection(['matches']),
+            readBackupCollection(['polls']),
+          ]);
+        const matches = await Promise.all(
+          matchDocs
+            .filter((match) => match.data.groupId === groupId)
+            .map(async (match) => ({
+              ...match,
+              votes: shouldIncludeMatchVotes(match.data, nowMs)
+                ? await readBackupCollection(['matches', match.id, 'votes'])
+                : [],
+            })),
+        );
+        const polls = await Promise.all(
+          pollDocs
+            .filter((poll) => poll.data.groupId === groupId)
+            .map(async (poll) => {
+              const [carDrivers, rideRequests] = await Promise.all([
+                readBackupCollection(['polls', poll.id, 'carDrivers']),
+                readBackupCollection(['polls', poll.id, 'rideRequests']),
+              ]);
+              return { ...poll, carDrivers, rideRequests };
+            }),
+        );
+        return buildBackup({
+          exportedAt: new Date(nowMs).toISOString(),
+          groupId,
+          users: users.filter((user) => user.data.groupId === groupId),
+          avatarClaims,
+          groups: groups.filter((group) => group.id === groupId),
+          matches,
+          polls,
         });
       },
     },

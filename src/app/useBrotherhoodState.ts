@@ -1412,7 +1412,7 @@ export function useBrotherhoodState() {
   const handleAdminSetAttendance = async (
     matchId: string,
     playerId: string,
-    status: RsvpStatus,
+    status: RsvpStatus | 'none',
   ): Promise<boolean> => {
     if (!isAdmin) {
       triggerToast('Solo l’admin Domenico può segnare forfait e presenze altrui.');
@@ -1427,7 +1427,9 @@ export function useBrotherhoodState() {
           ? 'Forfait/assenza segnata: lista d’attesa promossa automaticamente.'
           : status === 'in'
             ? 'Membro inserito manualmente: è convocato e può entrare in formazione.'
-            : 'Presenza corretta dall’admin.',
+            : status === 'none'
+              ? 'Membro rimosso dai convocati: torna a non aver risposto.'
+              : 'Presenza corretta dall’admin.',
       );
       return true;
     } catch (error) {
@@ -1845,6 +1847,25 @@ export function useBrotherhoodState() {
       await repositories.matches.adminResetVotes(matchId, hours);
       await notifyPushBestEffort({ type: 'votingOpen', matchId });
     }, 'Voti azzerati e pagelle riaperte.');
+  const handleAdminExportBackup = async () => {
+    if (!isAdmin) {
+      triggerToast('Solo l’admin Domenico può scaricare il backup dati.');
+      return null;
+    }
+    setAdminSaving(true);
+    try {
+      return await repositories.backup.exportGroupBackup(ACTIVE_GROUP_ID);
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Backup non riuscito. Controlla la connessione e riprova.',
+      );
+      return null;
+    } finally {
+      setAdminSaving(false);
+    }
+  };
 
   const rankedFriends = useMemo(
     () => rankPlayers(friends, sortBy, filterStartDate, filterEndDate, matches),
@@ -2021,6 +2042,7 @@ export function useBrotherhoodState() {
     handleAdminCorrectMatch,
     handleAdminReopenVoting,
     handleAdminResetVotes,
+    handleAdminExportBackup,
     coreConfirmed,
     memberCapacity,
     selectedPlayerIds,

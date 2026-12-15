@@ -15,6 +15,7 @@ import type {
   UserProfile,
 } from '../../domain/types';
 import type { AdminMatchCorrectionInput, AdminProfilePatch } from '../../domain/admin';
+import type { FlegreaMatchBackup } from '../../domain/backup';
 import type { AvatarClaim } from '../../domain/avatars';
 import type { PushEventInput, PushStatus } from '../../domain/push';
 
@@ -163,7 +164,7 @@ export interface MatchRepository {
     goalsOverrideReason?: string,
   ): Promise<void>;
   /** Solo admin: forfait/assenza o rientro, con promozione lista attesa. */
-  adminSetAttendance(matchId: string, playerId: string, status: RsvpStatus): Promise<void>;
+  adminSetAttendance(matchId: string, playerId: string, status: RsvpStatus | 'none'): Promise<void>;
   /** Solo admin avanzato: proroga prima della scadenza (tetto 24h da ora). */
   adminExtendVoting(matchId: string, extraHours: number): Promise<void>;
   /** Solo admin: azzera solo i voti dati da un giocatore. */
@@ -265,11 +266,21 @@ export interface PushRepository {
   notify(event: PushEventInput): Promise<PushNotifyResult>;
 }
 
+export interface BackupRepository {
+  /**
+   * Solo admin: esporta i documenti grezzi del gruppo, incluse le
+   * sottocollezioni voti (solo pagelle concluse/scadute), autisti e
+   * richieste passaggio. Vedi domain/backup.ts per le esclusioni.
+   */
+  exportGroupBackup(groupId: string): Promise<FlegreaMatchBackup>;
+}
+
 export interface Repositories {
   auth: AuthRepository;
   profiles: ProfileRepository;
   players: PlayerRepository;
   matches: MatchRepository;
   polls: PollRepository;
+  backup: BackupRepository;
   push: PushRepository;
 }

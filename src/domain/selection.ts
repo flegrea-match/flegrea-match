@@ -114,6 +114,18 @@ export function selectedFromAttendance(
  * formazione anche se non aveva confermato o era in lista d'attesa.
  * Se i posti sono pieni, l'ultimo convocato scende in lista d'attesa.
  */
+/** Rimozione manuale admin: il membro torna a non aver risposto. */
+export function adminRemoveAttendance(
+  attendance: MatchAttendance,
+  playerId: string,
+): MatchAttendance {
+  return {
+    in: uniqueIds(attendance.in).filter((id) => id !== playerId),
+    maybe: uniqueIds(attendance.maybe).filter((id) => id !== playerId),
+    out: uniqueIds(attendance.out).filter((id) => id !== playerId),
+  };
+}
+
 export function adminInsertAttendance(
   attendance: MatchAttendance,
   playerId: string,
