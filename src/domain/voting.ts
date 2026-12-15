@@ -79,9 +79,10 @@ export function formatVotingDeadline(deadlineMs: number): string {
 }
 
 /**
- * Medie finali calcolate solo alla chiusura admin. Durante `voting`
- * finalMatchVotes resta vuoto nel documento partita, così nessun membro
- * può leggere medie o voti altrui prima della rivelazione.
+ * Medie finali calcolate alla chiusura admin o derivate dai voti dopo
+ * la chiusura automatica completa. Durante `voting` finalMatchVotes
+ * resta vuoto nel documento partita, così nessun membro può leggere
+ * medie o voti altrui prima della rivelazione.
  */
 export function computeFinalMatchVotes(
   playedPlayerIds: string[],
@@ -118,4 +119,38 @@ export function submittedVoterIds(playedPlayerIds: string[], votes: MatchVote[])
         .map((vote) => vote.voterUid),
     ),
   ];
+}
+
+
+/** Votanti che hanno votato tutti gli altri giocanti (niente autovoti). */
+export function completeVoterIdsFromVotes(
+  playedPlayerIds: string[],
+  votes: MatchVote[],
+): string[] {
+  const played = [...new Set(playedPlayerIds)];
+  if (played.length < 2) return [];
+  const targetsByVoter = new Map<string, Set<string>>(
+    played.map((voterUid) => [voterUid, new Set<string>()]),
+  );
+  for (const vote of votes) {
+    if (!targetsByVoter.has(vote.voterUid)) continue;
+    if (!played.includes(vote.targetUid) || vote.targetUid === vote.voterUid) continue;
+    if (!Number.isFinite(vote.vote) || vote.vote < 4 || vote.vote > 10) continue;
+    targetsByVoter.get(vote.voterUid)?.add(vote.targetUid);
+  }
+  return played.filter(
+    (voterUid) => (targetsByVoter.get(voterUid)?.size ?? 0) === played.length - 1,
+  );
+}
+
+/** true solo se ogni giocante ha votato tutti gli altri giocanti. */
+export function isVotingComplete(
+  playedPlayerIds: string[],
+  votes: MatchVote[],
+): boolean {
+  const played = [...new Set(playedPlayerIds)];
+  return (
+    played.length >= 2 &&
+    completeVoterIdsFromVotes(played, votes).length === played.length
+  );
 }

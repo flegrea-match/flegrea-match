@@ -40,9 +40,9 @@ export interface AdminMatchCorrectionInput {
   /** Gol esterni temporanei 5v5 corretti dall'admin. */
   guestGoalsByGuest?: Record<string, number>;
   guestOwnGoalsByGuest?: Record<string, number>;
-  /** Parate clamorose del solo portiere fisso corrette dall'admin. */
+  /** Parate clamorose dei portieri fissi designati corrette dall'admin. */
   savesByUser?: Record<string, number>;
-  /** Rigori parati del solo portiere fisso corretti dall'admin. */
+  /** Rigori parati dei portieri fissi designati corretti dall'admin. */
   penaltySavesByUser?: Record<string, number>;
   /** Squadre congelate: se presenti, le somme gol devono quadrare. */
   teamAssignments?: Record<string, TeamSide>;
@@ -137,8 +137,11 @@ export function validateAdminMatchCorrection(
       }
       target[playerId] = value;
     }
-    if (Object.keys(target).length > 1) {
-      return { ok: false, error: `Le ${label} valgono solo per il portiere fisso.` };
+    if (Object.keys(target).length > 2) {
+      return {
+        ok: false,
+        error: `Le ${label} valgono solo per i portieri fissi in porta (massimo due per partita).`,
+      };
     }
   }
   const teamAssignments: Record<string, TeamSide> = {};

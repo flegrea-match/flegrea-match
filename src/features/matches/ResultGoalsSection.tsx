@@ -108,9 +108,8 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
   const iAmFixedGoalkeeperInGoal = Boolean(
     currentPlayer && isFixedGoalkeeperInGoal(match, currentPlayer, friends),
   );
-  const fixedGoalkeeper = playedPlayers.find((player) => player.isFixedGoalkeeper);
-  const fixedGoalkeeperInGoal = Boolean(
-    fixedGoalkeeper && isFixedGoalkeeperInGoal(match, fixedGoalkeeper, friends),
+  const fixedGoalkeepersInGoal = playedPlayers.filter((player) =>
+    isFixedGoalkeeperInGoal(match, player, friends),
   );
 
   if (match.status !== 'scheduled' || !derived.isEnded) return null;
@@ -371,8 +370,8 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
                   </label>
                 </label>
               ))}
-              {isAdmin && fixedGoalkeeper && fixedGoalkeeperInGoal && (
-                <div className="grid grid-cols-2 gap-2 rounded-xl border border-cyan-300/25 bg-cyan-400/[0.07] p-2.5">
+              {isAdmin && fixedGoalkeepersInGoal.map((fixedGoalkeeper) => (
+                <div key={fixedGoalkeeper.id} className="grid grid-cols-2 gap-2 rounded-xl border border-cyan-300/25 bg-cyan-400/[0.07] p-2.5">
                   <p className="col-span-2 text-[11px] font-bold text-cyan-100">
                     Portiere fisso {fixedGoalkeeper.name}: correzione admin parate clamorose/rigori
                   </p>
@@ -383,7 +382,7 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
                     <input aria-label={`Rigori parati ${fixedGoalkeeper.name}`} type="number" min={0} max={99} inputMode="numeric" value={adminPenaltySaves[fixedGoalkeeper.id] ?? '0'} onChange={(event) => setAdminPenaltySaves((current) => ({ ...current, [fixedGoalkeeper.id]: event.target.value }))} className="liquid-input mt-1 w-full rounded-xl px-2 py-1.5 text-center text-sm font-extrabold text-white" />
                   </label>
                 </div>
-              )}
+              ))}
               {guestIds.map((guestId) => (
                 <label
                   key={guestId}
@@ -455,16 +454,20 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
                         Object.fromEntries(
                           guestIds.map((id) => [id, Number(correctionGuestOwnGoals[id] ?? 0)]),
                         ),
-                        fixedGoalkeeper && fixedGoalkeeperInGoal
+                        fixedGoalkeepersInGoal.length > 0
                           ? {
-                              savesByUser: {
-                                [fixedGoalkeeper.id]: Number(adminSaves[fixedGoalkeeper.id] ?? 0),
-                              },
-                              penaltySavesByUser: {
-                                [fixedGoalkeeper.id]: Number(
-                                  adminPenaltySaves[fixedGoalkeeper.id] ?? 0,
-                                ),
-                              },
+                              savesByUser: Object.fromEntries(
+                                fixedGoalkeepersInGoal.map((fixedGoalkeeper) => [
+                                  fixedGoalkeeper.id,
+                                  Number(adminSaves[fixedGoalkeeper.id] ?? 0),
+                                ]),
+                              ),
+                              penaltySavesByUser: Object.fromEntries(
+                                fixedGoalkeepersInGoal.map((fixedGoalkeeper) => [
+                                  fixedGoalkeeper.id,
+                                  Number(adminPenaltySaves[fixedGoalkeeper.id] ?? 0),
+                                ]),
+                              ),
                             }
                           : undefined,
                       )

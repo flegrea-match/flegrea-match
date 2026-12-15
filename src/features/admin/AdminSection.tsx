@@ -97,8 +97,8 @@ function MemberCard({ profile }: { profile: UserProfile }) {
         {profile.isFixedGoalkeeper ? 'Portiere fisso attivo · rimuovi' : 'Imposta come portiere fisso'}
       </button>
       <p className="text-[11px] leading-relaxed text-slate-400">
-        Un solo portiere fisso alla volta: solo lui dichiara parate clamorose/rigori e ha
-        statistiche/badge Muro, visibili a tutti. Impostando lui, il precedente viene rimosso.
+        Puoi designare più portieri fissi: ciascuno dichiara le proprie parate
+        clamorose/rigori e ha statistiche/badge Muro, visibili a tutti.
       </p>
       <div className="grid grid-cols-2 gap-2">
         <button type="button" disabled={adminSaving || !profile.avatarUrl} onClick={() => setConfirm('avatar')} className="rounded-2xl border border-white/15 bg-white/10 py-2.5 text-xs font-bold text-white disabled:opacity-40">Libera avatar</button>
@@ -116,7 +116,7 @@ function MemberCard({ profile }: { profile: UserProfile }) {
             {confirm === 'reset' && `Inviare email di reset password a ${profile.email}?`}
             {confirm === 'suspend' && `Sospendere ${profile.name}? Non potrà usare l’app finché non lo riattivi.`}
             {confirm === 'activate' && `Riattivare ${profile.name}?`}
-            {confirm === 'setGoalkeeper' && `Impostare ${profile.name} come unico portiere fisso? Il precedente verrà rimosso.`}
+            {confirm === 'setGoalkeeper' && `Aggiungere ${profile.name} ai portieri fissi? Gli altri designati restano attivi.`}
             {confirm === 'removeGoalkeeper' && `Rimuovere ${profile.name} da portiere fisso? Statistiche e badge Muro non saranno più mostrati.`}
           </p>
           <div className="grid grid-cols-2 gap-2">
@@ -128,8 +128,8 @@ function MemberCard({ profile }: { profile: UserProfile }) {
               if (action === 'reset') void handleAdminSendPasswordReset(profile.email);
               if (action === 'suspend') void handleAdminSetSuspended(profile.uid, true);
               if (action === 'activate') void handleAdminSetSuspended(profile.uid, false);
-              if (action === 'setGoalkeeper') void handleAdminSetFixedGoalkeeper(profile.uid);
-              if (action === 'removeGoalkeeper') void handleAdminSetFixedGoalkeeper(null);
+              if (action === 'setGoalkeeper') void handleAdminSetFixedGoalkeeper(profile.uid, true);
+              if (action === 'removeGoalkeeper') void handleAdminSetFixedGoalkeeper(profile.uid, false);
             }} className="rounded-2xl bg-amber-400 py-2 text-xs font-extrabold text-slate-950 disabled:opacity-50">Conferma</button>
           </div>
         </div>
@@ -169,8 +169,8 @@ function MatchAdminCard({ match }: { match: MatchRecord }) {
   const [ownGoals, setOwnGoals] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(match.ownGoalsByUser ?? {}).map(([id, value]) => [id, String(value)])));
   const [guestGoals, setGuestGoals] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(match.guestGoalsByGuest ?? {}).map(([id, value]) => [id, String(value)])));
   const [guestOwnGoals, setGuestOwnGoals] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(match.guestOwnGoalsByGuest ?? {}).map(([id, value]) => [id, String(value)])));
-  const [goalkeeperSaves, setGoalkeeperSaves] = useState(() => String(Object.values(match.savesByUser ?? {})[0] ?? 0));
-  const [goalkeeperPenaltySaves, setGoalkeeperPenaltySaves] = useState(() => String(Object.values(match.penaltySavesByUser ?? {})[0] ?? 0));
+  const [goalkeeperSaves, setGoalkeeperSaves] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(match.savesByUser ?? {}).map(([id, value]) => [id, String(value)])));
+  const [goalkeeperPenaltySaves, setGoalkeeperPenaltySaves] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(match.penaltySavesByUser ?? {}).map(([id, value]) => [id, String(value)])));
   const [teamA, setTeamA] = useState(String(match.score.teamA));
   const [teamB, setTeamB] = useState(String(match.score.teamB));
   const [duration, setDuration] = useState(6);
@@ -179,9 +179,8 @@ function MatchAdminCard({ match }: { match: MatchRecord }) {
   const state = getDerivedMatchState(match, now);
   const members = useMemo(() => allProfiles.filter((profile) => profile.isProfileCompleted), [allProfiles]);
   const busy = adminSaving || matchSaving;
-  const fixedGoalkeeper = friends.find((player) => player.isFixedGoalkeeper && playedIds.includes(player.id));
-  const fixedGoalkeeperInGoal = Boolean(
-    fixedGoalkeeper && isFixedGoalkeeperInGoal(match, fixedGoalkeeper, friends),
+  const fixedGoalkeepersInGoal = friends.filter(
+    (player) => playedIds.includes(player.id) && isFixedGoalkeeperInGoal(match, player, friends),
   );
 
   const toggleAttendance = (uid: string) => {
@@ -295,15 +294,15 @@ function MatchAdminCard({ match }: { match: MatchRecord }) {
               <label className="flex items-center gap-1 text-[10px] font-bold text-slate-400">Autogol<input aria-label={`Autogol esterno ${guestId.replace('guest-', '')}`} type="number" min={0} max={99} value={guestOwnGoals[guestId] ?? '0'} onChange={(e) => setGuestOwnGoals((current) => ({ ...current, [guestId]: e.target.value }))} className="liquid-input w-12 px-2 py-1.5 text-center text-xs text-white" /></label>
             </label>
           ))}
-          {fixedGoalkeeper && fixedGoalkeeperInGoal && (
-            <div className="grid grid-cols-2 gap-2 rounded-xl border border-cyan-300/25 bg-cyan-400/[0.07] p-2.5">
+          {fixedGoalkeepersInGoal.map((fixedGoalkeeper) => (
+            <div key={fixedGoalkeeper.id} className="grid grid-cols-2 gap-2 rounded-xl border border-cyan-300/25 bg-cyan-400/[0.07] p-2.5">
               <p className="col-span-2 text-[11px] font-bold text-cyan-100">Portiere fisso {fixedGoalkeeper.name}: correzione admin</p>
-              <label className="text-[11px] font-bold text-slate-300">Parate clamorose<input aria-label={`Parate clamorose ${fixedGoalkeeper.name}`} type="number" min={0} max={99} value={goalkeeperSaves} onChange={(e) => setGoalkeeperSaves(e.target.value)} className="liquid-input mt-1 w-full px-2 py-1.5 text-center text-xs text-white" /></label>
-              <label className="text-[11px] font-bold text-slate-300">Rigori parati<input aria-label={`Rigori parati ${fixedGoalkeeper.name}`} type="number" min={0} max={99} value={goalkeeperPenaltySaves} onChange={(e) => setGoalkeeperPenaltySaves(e.target.value)} className="liquid-input mt-1 w-full px-2 py-1.5 text-center text-xs text-white" /></label>
+              <label className="text-[11px] font-bold text-slate-300">Parate clamorose<input aria-label={`Parate clamorose ${fixedGoalkeeper.name}`} type="number" min={0} max={99} value={goalkeeperSaves[fixedGoalkeeper.id] ?? '0'} onChange={(e) => setGoalkeeperSaves((current) => ({ ...current, [fixedGoalkeeper.id]: e.target.value }))} className="liquid-input mt-1 w-full px-2 py-1.5 text-center text-xs text-white" /></label>
+              <label className="text-[11px] font-bold text-slate-300">Rigori parati<input aria-label={`Rigori parati ${fixedGoalkeeper.name}`} type="number" min={0} max={99} value={goalkeeperPenaltySaves[fixedGoalkeeper.id] ?? '0'} onChange={(e) => setGoalkeeperPenaltySaves((current) => ({ ...current, [fixedGoalkeeper.id]: e.target.value }))} className="liquid-input mt-1 w-full px-2 py-1.5 text-center text-xs text-white" /></label>
             </div>
-          )}
+          ))}
           <p className="text-[11px] leading-relaxed text-slate-400">La correzione admin deve far quadrare somma gol per squadra (autogol per gli avversari) e risultato, altrimenti non viene salvata.</p>
-          <button type="button" disabled={busy} onClick={() => void handleAdminCorrectMatch(match.id, { attendanceIn, playedPlayerIds: playedIds, goalsByUser: Object.fromEntries(playedIds.map((id) => [id, Number(goals[id] ?? 0)])), ownGoalsByUser: Object.fromEntries(playedIds.map((id) => [id, Number(ownGoals[id] ?? 0)])), guestGoalsByGuest: Object.fromEntries(guestIdsForMatch(match).map((id) => [id, Number(guestGoals[id] ?? 0)])), guestOwnGoalsByGuest: Object.fromEntries(guestIdsForMatch(match).map((id) => [id, Number(guestOwnGoals[id] ?? 0)])), savesByUser: fixedGoalkeeper && fixedGoalkeeperInGoal ? { [fixedGoalkeeper.id]: Number(goalkeeperSaves || 0) } : {}, penaltySavesByUser: fixedGoalkeeper && fixedGoalkeeperInGoal ? { [fixedGoalkeeper.id]: Number(goalkeeperPenaltySaves || 0) } : {}, teamAssignments: deriveTeamAssignments(match, playedIds.map((id) => friends.find((player) => player.id === id)).filter((player): player is Player => Boolean(player))), score: { teamA: Number(teamA), teamB: Number(teamB) } }).then((ok) => { if (ok) setEditingCorrection(false); })} className="liquid-btn-emerald w-full rounded-2xl py-2.5 text-xs font-bold text-white disabled:opacity-50">Salva correzione admin</button>
+          <button type="button" disabled={busy} onClick={() => void handleAdminCorrectMatch(match.id, { attendanceIn, playedPlayerIds: playedIds, goalsByUser: Object.fromEntries(playedIds.map((id) => [id, Number(goals[id] ?? 0)])), ownGoalsByUser: Object.fromEntries(playedIds.map((id) => [id, Number(ownGoals[id] ?? 0)])), guestGoalsByGuest: Object.fromEntries(guestIdsForMatch(match).map((id) => [id, Number(guestGoals[id] ?? 0)])), guestOwnGoalsByGuest: Object.fromEntries(guestIdsForMatch(match).map((id) => [id, Number(guestOwnGoals[id] ?? 0)])), savesByUser: Object.fromEntries(fixedGoalkeepersInGoal.map((fixedGoalkeeper) => [fixedGoalkeeper.id, Number(goalkeeperSaves[fixedGoalkeeper.id] ?? 0)])), penaltySavesByUser: Object.fromEntries(fixedGoalkeepersInGoal.map((fixedGoalkeeper) => [fixedGoalkeeper.id, Number(goalkeeperPenaltySaves[fixedGoalkeeper.id] ?? 0)])), teamAssignments: deriveTeamAssignments(match, playedIds.map((id) => friends.find((player) => player.id === id)).filter((player): player is Player => Boolean(player))), score: { teamA: Number(teamA), teamB: Number(teamB) } }).then((ok) => { if (ok) setEditingCorrection(false); })} className="liquid-btn-emerald w-full rounded-2xl py-2.5 text-xs font-bold text-white disabled:opacity-50">Salva correzione admin</button>
         </div>
       )}
       {match.status !== 'scheduled' && (

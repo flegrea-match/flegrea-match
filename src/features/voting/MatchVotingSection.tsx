@@ -141,7 +141,7 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
             <Star className="h-4 w-4 text-amber-300" /> Voti e pagelle
           </h3>
           <p className="mt-0.5 text-[12px] text-slate-400">
-            Voti segreti fino a chiusura: si vedono solo progresso e chi ha votato. Scorri da 4.0 a 10.0.
+            Voti segreti fino a chiusura: si vedono solo progresso e chi ha votato. Se tutti votano tutti, le pagelle si chiudono subito da sole. Scorri da 4.0 a 10.0.
           </p>
         </div>
         {match.status === 'voting' && (
@@ -158,7 +158,7 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
               ? 'Scadenza raggiunta: voti chiusi, in attesa che l’admin finalizzi e riveli medie/MVP.'
               : match.votingDeadlineAtMs
                 ? `${formatVotingCountdown(match.votingDeadlineAtMs, now)} • scadenza ${formatVotingDeadline(match.votingDeadlineAtMs)}`
-                : 'Pagelle aperte: chiusura manuale dell’admin.'}
+                : 'Pagelle aperte: chiusura automatica a votazione completa o manuale dell’admin.'}
           </p>
           <p className="text-[12px] text-slate-300">
             Hanno votato: {votedPlayers.length > 0 ? votedPlayers.map((player) => player.name).join(', ') : 'ancora nessuno'}.
@@ -296,8 +296,8 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
       {match.status === 'completed' && (
         <div className="space-y-2">
           <p className="px-1 text-[12px] leading-relaxed text-slate-400">
-            Pagelle chiuse: fantavoto = voto base + gol +0,25 ciascuno
-            (bonus gol max +3,00) + MVP +0,50 + parate clamorose del
+            Pagelle chiuse{match.votingAutoClosed ? ' automaticamente perché tutti hanno votato tutti' : ''}: fantavoto = voto base + gol +0,25 ciascuno
+            (bonus gol max +3,00) + MVP +0,50 + parate clamorose dei
             portiere fisso +0,25 ciascuna − autogol 0,50 ciascuno.
           </p>
           <SharePagelleButton match={match} players={friends} />

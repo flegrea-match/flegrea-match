@@ -3,12 +3,12 @@ import { getPlayedPlayerIds } from './selection.js';
 import type { GoalkeeperStats, MatchRecord, Player, TeamSide } from './types.js';
 
 /**
- * Statistiche del solo portiere fisso Brotherhood.
+ * Statistiche dei portieri fissi Brotherhood designati.
  *
  * Il flag `isFixedGoalkeeper` è impostato solo dall'admin Domenico e
- * vale per un membro alla volta. I portieri occasionali non hanno
- * sezione, dichiarazione parate né badge Muro. Contano solo le partite
- * completate in cui il portiere fisso ha occupato davvero lo slot POR.
+ * può valere per più membri contemporaneamente. I portieri occasionali
+ * non hanno sezione, dichiarazione parate né badge Muro. Contano solo
+ * le partite completate in cui il designato ha occupato lo slot POR.
  */
 
 export interface GoalkeeperMatchLine {

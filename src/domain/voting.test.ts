@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  completeVoterIdsFromVotes,
   computeFinalMatchVotes,
   formatVotingCountdown,
   getOpenVotingMatches,
   isValidVotingDurationHours,
   isVotingExpired,
+  isVotingComplete,
   isVotingOpen,
   submittedVoterIds,
   votingDeadlineFromHours,
@@ -38,6 +40,22 @@ describe('pagelle admin con scadenza 3-12 ore', () => {
     ];
     expect(computeFinalMatchVotes(['a', 'b', 'c'], votes)).toEqual({ b: 7, a: 7.5 });
     expect(submittedVoterIds(['a', 'b', 'c'], votes).sort()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('chiusura automatica solo se tutti hanno votato tutti gli altri', () => {
+    const partial = [
+      { voterUid: 'a', targetUid: 'b', vote: 8 },
+      { voterUid: 'a', targetUid: 'c', vote: 7 },
+      { voterUid: 'b', targetUid: 'a', vote: 7 },
+      { voterUid: 'b', targetUid: 'c', vote: 7 },
+      { voterUid: 'c', targetUid: 'a', vote: 7 },
+    ];
+    expect(completeVoterIdsFromVotes(['a', 'b', 'c'], partial)).toEqual(['a', 'b']);
+    expect(isVotingComplete(['a', 'b', 'c'], partial)).toBe(false);
+    const complete = [...partial, { voterUid: 'c', targetUid: 'b', vote: 6 }];
+    expect(completeVoterIdsFromVotes(['a', 'b', 'c'], complete)).toEqual(['a', 'b', 'c']);
+    expect(isVotingComplete(['a', 'b', 'c'], complete)).toBe(true);
+    expect(isVotingComplete(['a'], [])).toBe(false);
   });
 });
 

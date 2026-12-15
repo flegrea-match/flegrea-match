@@ -8,7 +8,7 @@ import type { MatchRecord, Player } from './types.js';
  * voto base pagelle
  * + gol: +0,25 ciascuno, massimo bonus gol +3,00
  * + MVP: +0,50
- * + solo portiere fisso: +0,25 per ogni parata clamorosa dichiarata
+ * + portieri fissi designati: +0,25 per ogni parata clamorosa dichiarata
  * - autogol: -0,50 ciascuno.
  *
  * Nessun bonus assist, clean sheet, rigore parato o parate normali.

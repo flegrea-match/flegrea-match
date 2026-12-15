@@ -323,20 +323,28 @@ service cloud.firestore {
     }
 
     function validGoalkeeperMap(data, mapValue) {
+      // Più portieri fissi possono essere designati nel gruppo; in una
+      // partita le porte sono al massimo due (5v5), una in 8v8.
       return mapValue is map
-        && mapValue.size() <= 1
+        && mapValue.size() <= 2
         && validGoalsMap(mapValue)
         && playedPlayerIdsForRules(data).hasAll(mapValue.keys());
     }
 
-    // Parate clamorose/rigori: una sola chiave, quella del portiere fisso.
+    function allGoalkeeperKeysAreFixed(mapValue) {
+      return (mapValue.size() == 0
+          || isFixedGoalkeeper(mapValue.keys()[0]))
+        && (mapValue.size() <= 1
+          || isFixedGoalkeeper(mapValue.keys()[1]));
+    }
+
+    // Parate clamorose/rigori: ogni chiave deve essere un portiere
+    // fisso designato dall'admin (anche due nella stessa partita).
     function goalkeeperMapsAreFixed(data) {
       return validGoalkeeperMap(data, data.get('savesByUser', {}))
         && validGoalkeeperMap(data, data.get('penaltySavesByUser', {}))
-        && (data.get('savesByUser', {}).size() == 0
-          || isFixedGoalkeeper(data.get('savesByUser', {}).keys()[0]))
-        && (data.get('penaltySavesByUser', {}).size() == 0
-          || isFixedGoalkeeper(data.get('penaltySavesByUser', {}).keys()[0]));
+        && allGoalkeeperKeysAreFixed(data.get('savesByUser', {}))
+        && allGoalkeeperKeysAreFixed(data.get('penaltySavesByUser', {}));
     }
 
     function ownGoalkeeperOnlyChanged() {
@@ -397,19 +405,6 @@ service cloud.firestore {
                   == resource.data.get('notificationVersion', 0))
               || notificationVersionIncremented()
             ))
-          // Invio/modifica propri voti: aggiorna solo progresso pubblico,
-          // mai medie. Scadenza rispettata anche nelle regole.
-          || (matchChangedOnly(['votedPlayerIds'])
-            && resource.data.status == 'voting'
-            && request.resource.data.status == 'voting'
-            && (!('votingDeadlineAt' in resource.data)
-              || resource.data.votingDeadlineAt > request.time)
-            && request.auth.uid in playedPlayerIdsForRules(resource.data)
-            && request.auth.uid in request.resource.data.get('votedPlayerIds', [])
-            && request.resource.data.get('votedPlayerIds', [])
-              .hasAll(resource.data.get('votedPlayerIds', []))
-            && request.resource.data.get('votedPlayerIds', []).size()
-              <= resource.data.get('votedPlayerIds', []).size() + 1)
           // Risultato: creatore o admin, prima delle pagelle. Il
           // creatore non cambia i gol dei membri (solo admin corregge
           // tutti), ma può correggere gli autogol; gol esterni
@@ -419,7 +414,8 @@ service cloud.firestore {
               'guestGoalsByGuest', 'guestOwnGoalsByGuest',
               'savesByUser', 'penaltySavesByUser',
               'teamAssignments', 'goalsOverrideReason', 'playedPlayerIds',
-              'selectedPlayerIds', 'finalMatchVotes', 'votedPlayerIds'
+              'selectedPlayerIds', 'finalMatchVotes', 'votedPlayerIds',
+              'completeVoterIds', 'votingAutoClosed'
             ])
             && canManageMatch()
             && resource.data.status == 'scheduled'
@@ -439,7 +435,7 @@ service cloud.firestore {
                 )))
           // Gol/autogol propri: ogni giocante dichiara/modifica solo la sua
           // chiave, dopo il risultato e prima dell'apertura pagelle.
-          // Parate clamorose/rigori solo se è il portiere fisso scelto dall'admin.
+          // Parate clamorose/rigori solo se è un portiere fisso designato dall'admin.
           || (matchChangedOnly([
               'goalsByUser', 'ownGoalsByUser', 'savesByUser', 'penaltySavesByUser'
             ])
@@ -475,7 +471,7 @@ service cloud.firestore {
             && canManageMatch() && notificationVersionIncremented()
             && (resource.data.get('resultEntered', false) == true
               || resource.data.status != 'scheduled'))
-          // Correzione gol/autogol di tutti e dati portiere fisso: SOLO admin.
+          // Correzione gol/autogol di tutti e dati portieri fissi: SOLO admin.
           || (matchChangedOnly([
               'goalsByUser', 'ownGoalsByUser', 'guestGoalsByGuest',
               'guestOwnGoalsByGuest', 'savesByUser',
@@ -501,6 +497,7 @@ service cloud.firestore {
           // repository; sblocco solo con motivo visibile salvato.
           || (matchChangedOnly([
               'status', 'finalMatchVotes', 'votedPlayerIds',
+              'completeVoterIds', 'votingAutoClosed',
               'votingDeadlineAt', 'notificationVersion', 'goalsOverrideReason'
             ])
             && isAdmin()
@@ -519,10 +516,14 @@ service cloud.firestore {
             && request.resource.data.votingDeadlineAt > request.time
             && request.resource.data.votingDeadlineAt
               <= request.time + duration.value(25, 'h'))
-          || (matchChangedOnly(['votedPlayerIds', 'notificationVersion'])
+          || (matchChangedOnly([
+              'votedPlayerIds', 'completeVoterIds', 'votingAutoClosed',
+              'notificationVersion'
+            ])
             && isAdmin() && notificationVersionIncremented()
             && resource.data.status == 'voting'
-            && request.resource.data.status == 'voting')
+            && request.resource.data.status == 'voting'
+            && request.resource.data.get('votingAutoClosed', false) == false)
           // Correzione admin presenze/giocanti/gol/risultato/squadre.
           || (matchChangedOnly([
               'attendance', 'selectedPlayerIds', 'playedPlayerIds',
@@ -530,14 +531,17 @@ service cloud.firestore {
               'guestOwnGoalsByGuest', 'savesByUser',
               'penaltySavesByUser', 'teamAssignments',
               'goalsOverrideReason', 'resultEntered', 'score',
-              'finalMatchVotes', 'votedPlayerIds', 'notificationVersion'
+              'finalMatchVotes', 'votedPlayerIds', 'completeVoterIds',
+              'votingAutoClosed', 'notificationVersion'
             ]) && isAdmin() && notificationVersionIncremented()
             && goalkeeperMapsAreFixed(request.resource.data))
-          // Chiusura/finalizzazione pagelle: SOLO admin, anche prima
-          // della scadenza; qui le medie vengono rivelate.
+          // Chiusura/finalizzazione manuale pagelle: SOLO admin, anche
+          // prima della scadenza; qui le medie vengono rivelate.
+          // La chiusura automatica completa è nella branch dedicata
+          // dentro matches/{matchId}, con prova dei voti propri.
           || (matchChangedOnly([
               'status', 'finalMatchVotes', 'votedPlayerIds',
-              'notificationVersion'
+              'completeVoterIds', 'votingAutoClosed', 'notificationVersion'
             ])
             && isAdmin() && notificationVersionIncremented()
             && resource.data.status == 'voting'
@@ -545,6 +549,7 @@ service cloud.firestore {
           // Riapertura o azzeramento voti: SOLO admin, nuova scadenza.
           || (matchChangedOnly([
               'status', 'finalMatchVotes', 'votedPlayerIds',
+              'completeVoterIds', 'votingAutoClosed',
               'votingDeadlineAt', 'notificationVersion'
             ])
             && isAdmin() && notificationVersionIncremented()
@@ -560,7 +565,8 @@ service cloud.firestore {
               'guestGoalsByGuest', 'guestOwnGoalsByGuest',
               'savesByUser', 'penaltySavesByUser',
               'teamAssignments', 'goalsOverrideReason', 'finalMatchVotes',
-              'votingDeadlineAt', 'votedPlayerIds', 'notificationVersion'
+              'votingDeadlineAt', 'votedPlayerIds', 'completeVoterIds',
+              'votingAutoClosed', 'notificationVersion'
             ])
             && isAdmin() && notificationVersionIncremented()
             && resource.data.status == 'scheduled'
@@ -588,7 +594,8 @@ service cloud.firestore {
           'guestGoalsByGuest', 'guestOwnGoalsByGuest',
               'savesByUser', 'penaltySavesByUser',
           'teamAssignments', 'goalsOverrideReason', 'finalMatchVotes',
-          'votingDeadlineAt', 'votedPlayerIds', 'notificationVersion',
+          'votingDeadlineAt', 'votedPlayerIds', 'completeVoterIds',
+          'votingAutoClosed', 'notificationVersion',
           'createdAt', 'updatedAt'
         ])
         && data.groupId == 'brotherhood'
@@ -648,6 +655,16 @@ service cloud.firestore {
         && (!('votingDeadlineAt' in data) || data.votingDeadlineAt is timestamp)
         && (!('votedPlayerIds' in data)
           || (data.votedPlayerIds is list && data.votedPlayerIds.size() <= 16))
+        && (!('completeVoterIds' in data)
+          || (data.completeVoterIds is list
+            && data.completeVoterIds.size() <= 16
+            && (!('playedPlayerIds' in data)
+              || data.completeVoterIds.hasOnly(data.playedPlayerIds))))
+        && (!('votingAutoClosed' in data) || data.votingAutoClosed is bool)
+        && (data.get('votingAutoClosed', false) != true
+          || (data.status == 'completed' && data.finalMatchVotes.size() == 0))
+        && (data.status != 'voting'
+          || data.get('votingAutoClosed', false) == false)
         && noDuplicateExplicitSlots(data)
         && (data.mode != '5v5'
           || data.get('slotOverrides', {}).values().hasOnly([
@@ -855,10 +872,92 @@ service cloud.firestore {
         && request.resource.data.get('goalsOverrideReason', '') == ''
         && request.resource.data.finalMatchVotes.size() == 0
         && request.resource.data.get('votedPlayerIds', []).size() == 0
+        && request.resource.data.get('completeVoterIds', []).size() == 0
+        && request.resource.data.get('votingAutoClosed', false) == false
         && request.resource.data.get('notificationVersion', 0) == 0
         && !('votingDeadlineAt' in request.resource.data)
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
+      // Prova completezza voti propri dopo la transazione: ogni
+      // documento voto verso gli altri giocanti deve esistere ed
+      // essere valido. playedPlayerIds max 10 (5v5) / 8 (8v8).
+      function ownVoteAfterIsValid(targetUid) {
+        let voteAfter = getAfter(/databases/$(database)/documents/matches/$(matchId)/votes/$(request.auth.uid + '_' + targetUid));
+        return targetUid == request.auth.uid
+          || (
+            voteAfter != null
+            && voteAfter.data.keys()
+              .hasOnly(['voterUid', 'targetUid', 'vote', 'createdAt', 'updatedAt'])
+            && voteAfter.data.voterUid == request.auth.uid
+            && voteAfter.data.targetUid == targetUid
+            && voteAfter.data.vote is number
+            && voteAfter.data.vote >= 4.0
+            && voteAfter.data.vote <= 10.0
+          );
+      }
+
+      function ownVotesCompleteAfter() {
+        let played = playedPlayerIdsForRules(resource.data);
+        return played.size() >= 2
+          && (played.size() <= 0 || ownVoteAfterIsValid(played[0]))
+          && (played.size() <= 1 || ownVoteAfterIsValid(played[1]))
+          && (played.size() <= 2 || ownVoteAfterIsValid(played[2]))
+          && (played.size() <= 3 || ownVoteAfterIsValid(played[3]))
+          && (played.size() <= 4 || ownVoteAfterIsValid(played[4]))
+          && (played.size() <= 5 || ownVoteAfterIsValid(played[5]))
+          && (played.size() <= 6 || ownVoteAfterIsValid(played[6]))
+          && (played.size() <= 7 || ownVoteAfterIsValid(played[7]))
+          && (played.size() <= 8 || ownVoteAfterIsValid(played[8]))
+          && (played.size() <= 9 || ownVoteAfterIsValid(played[9]));
+      }
+
+      function votingProgressOrAutoCloseIsAllowed() {
+        let played = playedPlayerIdsForRules(resource.data);
+        let oldComplete = resource.data.get('completeVoterIds', []);
+        let newComplete = request.resource.data.get('completeVoterIds', []);
+        return resource.data.status == 'voting'
+          && (!('votingDeadlineAt' in resource.data)
+            || resource.data.votingDeadlineAt > request.time)
+          && request.auth.uid in played
+          && request.resource.data.get('votedPlayerIds', []).hasOnly(played)
+          && newComplete.hasOnly(played)
+          && newComplete.hasAll(oldComplete)
+          && newComplete.toSet().difference(oldComplete.toSet())
+            .hasOnly([request.auth.uid].toSet())
+          && (!(request.auth.uid in newComplete) || ownVotesCompleteAfter())
+          && (
+            // Progresso: resta voting, niente medie, niente auto-chiusura.
+            (matchChangedOnly([
+                'votedPlayerIds', 'completeVoterIds', 'votingAutoClosed'
+              ])
+              && request.resource.data.status == 'voting'
+              && request.resource.data.get('votingAutoClosed', false) == false
+              && request.auth.uid in request.resource.data.get('votedPlayerIds', [])
+              && request.resource.data.get('votedPlayerIds', [])
+                .hasAll(resource.data.get('votedPlayerIds', []))
+              && request.resource.data.get('votedPlayerIds', []).size()
+                <= resource.data.get('votedPlayerIds', []).size() + 1
+              && !(newComplete.size() == played.size()
+                && newComplete.hasAll(played)))
+            // Chiusura automatica: ultimo votante, insieme completo
+            // esatto, medie non salvate (derivate dai voti rivelati),
+            // una sola transizione voting->completed.
+            || (matchChangedOnly([
+                'status', 'finalMatchVotes', 'votedPlayerIds',
+                'completeVoterIds', 'votingAutoClosed', 'notificationVersion'
+              ])
+              && request.resource.data.status == 'completed'
+              && request.resource.data.finalMatchVotes.size() == 0
+              && request.resource.data.get('votingAutoClosed', false) == true
+              && notificationVersionIncremented()
+              && request.resource.data.get('votedPlayerIds', []).size() == played.size()
+              && request.resource.data.get('votedPlayerIds', []).hasAll(played)
+              && newComplete.size() == played.size()
+              && newComplete.hasAll(played)
+              && request.auth.uid in newComplete)
+          );
+      }
+
       allow update: if isActiveMember()
         && validMatch(request.resource.data)
         && request.resource.data.groupId == resource.data.groupId
@@ -866,7 +965,7 @@ service cloud.firestore {
           || (isAdmin() && resource.data.status == 'scheduled'))
         && request.resource.data.createdBy == resource.data.createdBy
         && request.resource.data.createdByName == resource.data.createdByName
-        && matchUpdateIsAllowed()
+        && (matchUpdateIsAllowed() || votingProgressOrAutoCloseIsAllowed())
         && (!('createdAt' in resource.data)
           || request.resource.data.createdAt == resource.data.createdAt)
         && request.resource.data.updatedAt == request.time;
@@ -1213,8 +1312,11 @@ service cloud.firestore {
               && matchEventData().status == 'voting')
             || (eventData().type == 'votingClosed'
               && eventData().eventVersion >= 1
-              && isAdmin()
-              && matchEventData().status == 'completed')
+              && matchEventData().status == 'completed'
+              && (isAdmin()
+                || (matchEventData().get('votingAutoClosed', false) == true
+                  && request.auth.uid
+                    in matchEventData().get('completeVoterIds', []))))
           );
       }
 

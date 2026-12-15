@@ -44,11 +44,13 @@ hanno identità stabile (`guest-1`..`guest-5`). Domenico
 Profilo per membri (nome/numero/ruoli, libera avatar, sospendi/riattiva,
 reset password via email), partite (giorno/ora/campo/formato sicuro,
 correzioni presenze/giocanti/gol/risultato, elimina), sondaggi e pagelle.
-Solo Domenico inserisce/conferma risultato, apre/chiude/riapre/azzera le
-pagelle, stile Fantacalcio: scadenza 3–12 ore (slider/step 1h, scelte
-3/6/9/12), chiusura manuale in qualsiasi momento, voti segreti e
-modificabili fino a chiusura/scadenza; durante l'apertura si vedono solo
-progresso e chi ha votato, a chiusura si rivelano medie, MVP e classifiche.
+Creatore o Domenico segnano il risultato; solo Domenico apre, chiude
+manualmente, proroga, riapre e azzera le pagelle, stile Fantacalcio:
+scadenza 3–12 ore (slider/step 1h, scelte 3/6/9/12), voti segreti e
+modificabili fino a chiusura/scadenza. Appena ogni giocante ha votato
+tutti gli altri giocanti, le pagelle si chiudono e si rivelano
+automaticamente senza aspettare scadenza/admin, con notifica ai
+giocanti; durante l'apertura si vedono solo progresso e chi ha votato.
 Il creatore modifica la propria partita finché non è conclusa e gestisce
 il numero di esterni, ma non risultato/pagelle.
 Solo Antonio (`antoniopalumb34@gmail.com`) aggiunge/modifica i link
@@ -80,20 +82,21 @@ segnala, gli altri gli richiedono un passaggio, l'autista accetta/rifiuta
 e entrambi possono modificare la scelta (stati in attesa/accettato/
 rifiutato). In Home le pagelle aperte non scadute compaiono in card
 prioritarie ordinate per scadenza, con risultato, campo, countdown,
-progresso/chi ha votato, CTA Vota ora/modifica voti e chiusura admin.
+progresso/chi ha votato, CTA Vota ora/modifica voti, chiusura automatica a votazione completa e chiusura manuale admin.
 A pagelle concluse «Condividi pagelle su WhatsApp» genera un PNG verticale
 Liquid Glass con MVP, avatar, gol/autogol, voto base, fantavoto e breakdown; fallback download + testo wa.me.
-Statistiche portiere solo per l'unico **portiere fisso** scelto da Domenico
-nel Pannello admin Membri (`isFixedGoalkeeper`, uno alla volta): clean
+Statistiche portiere per i **portieri fissi designati** da Domenico
+nel Pannello admin Membri (`isFixedGoalkeeper`, anche più di uno): clean
 sheet, gol subiti/media, parate clamorose, rigori parati e badge **Muro** (clean
 sheet o voto da 7.5) sono visibili a tutti in Profilo, Classifiche/popup
-e pagelle; solo lui dichiara parate clamorose/rigori quando gioca POR, creatore/
-admin possono correggerli. I portieri occasionali non hanno sezione.
+e pagelle; ciascun designato dichiara le proprie parate clamorose/rigori
+quando gioca POR, creatore/admin possono correggerle. I portieri
+occasionali non hanno sezione.
 **Fantavoto Beta 0.9** = media voto pagelle + gol +0,25 ciascuno
-(bonus gol massimo +3,00) + MVP +0,50 + parate clamorose del solo
-portiere fisso +0,25 ciascuna − autogol 0,50 ciascuno. Niente bonus
+(bonus gol massimo +3,00) + MVP +0,50 + parate clamorose dei portieri
+fissi designati +0,25 ciascuna − autogol 0,50 ciascuno. Niente bonus
 assist/clean sheet/rigore parato/parate normali: clean sheet e rigori
-parati restano statistiche del portiere fisso. Ogni giocante dichiara
+parati restano statistiche dei portieri fissi designati. Ogni giocante dichiara
 propri gol e autogol (`ownGoalsByUser`); creatore/admin correggono gli
 autogol (anche esterni temporanei 5v5, `guestOwnGoalsByGuest`), l'admin anche i gol. Nelle somme gli autogol contano per gli
 avversari (5v5 Bianchi/Neri; in 8v8 un autogol Brotherhood conta per gli
@@ -164,7 +167,7 @@ storage.rules      Storage non usato: accesso negato
 - [x] Beta 0.6: pagelle −/+, filtri Classifiche, 20 avatar, WhatsApp Gennaro Innaro
 - [x] Beta 0.7: Home con partita più vicina e countdown live, scheda giocatore popup da Classifiche
 - [x] Beta 0.8: MVP/forma/streak/confronto, sondaggi, calendario, Admin completo, pagelle segrete solo admin 3–12h, formazione per tutti i membri, Innaro default 5v5
-- [x] Beta 0.9: risultato creatore/admin, gol/autogol propri e somme per squadra, fantavoto con breakdown/Top5-Flop5, Pannello admin in Profilo con panoramica/forfait/pagelle a metà/correzioni tabellini, statistiche solo portiere fisso con badge Muro
+- [x] Beta 0.9: risultato creatore/admin, gol/autogol propri e somme per squadra, fantavoto con breakdown/Top5-Flop5, Pannello admin in Profilo con panoramica/forfait/pagelle a metà/correzioni tabellini, statistiche portieri fissi designati con badge Muro
 - [x] Altezza PWA iOS da viewport reale (`--app-height`) senza banda nera
 - [x] Avatar campione unici con claim Firestore transazionali
 - [ ] Pubblicazione delle regole Firestore aggiornate in Firebase Console

@@ -72,8 +72,8 @@ export interface ProfileRepository {
   adminFreeAvatar(uid: string): Promise<void>;
   /** Solo admin: sospende/riattiva accesso app (non sé stesso). */
   adminSetSuspended(uid: string, suspended: boolean): Promise<void>;
-  /** Solo admin Domenico: unico portiere fisso, o nessuno con null. */
-  adminSetFixedGoalkeeper(uid: string | null): Promise<void>;
+  /** Solo admin Domenico: attiva/disattiva un portiere fisso senza toccare gli altri. */
+  adminSetFixedGoalkeeper(uid: string, enabled: boolean): Promise<void>;
 }
 
 export interface PlayerRepository {
@@ -120,7 +120,7 @@ export interface MatchRepository {
   saveResult(matchId: string, result: MatchResultInput): Promise<void>;
   /**
    * Giocante: dichiara/modifica solo i propri gol e autogol prima
-   * delle pagelle. Se è il portiere fisso e ha giocato POR, dichiara
+   * delle pagelle. Se è un portiere fisso designato e ha giocato POR, dichiara
    * anche parate clamorose e rigori parati propri.
    */
   submitOwnGoals(
@@ -130,7 +130,7 @@ export interface MatchRepository {
     ownGoals: number,
     goalkeeper?: { saves: number; penaltySaves: number },
   ): Promise<void>;
-  /** Solo admin: corregge gol/autogol di tutti, esterni e dati portiere fisso. */
+  /** Solo admin: corregge gol/autogol di tutti, esterni e dati portieri fissi. */
   adminCorrectGoals(
     matchId: string,
     goalsByUser: Record<string, number>,
@@ -163,7 +163,16 @@ export interface MatchRepository {
   adminExtendVoting(matchId: string, extraHours: number): Promise<void>;
   /** Solo admin: azzera solo i voti dati da un giocatore. */
   adminDeleteVoterVotes(matchId: string, voterUid: string): Promise<void>;
-  submitVotes(matchId: string, voterId: string, votes: Record<string, number>): Promise<void>;
+  /**
+   * Invia/modifica i propri voti in transazione. Se con questo invio
+   * tutti i giocanti hanno votato tutti gli altri, chiude e rivela
+   * automaticamente le pagelle (autoClosed=true, una sola volta).
+   */
+  submitVotes(
+    matchId: string,
+    voterId: string,
+    votes: Record<string, number>,
+  ): Promise<{ autoClosed: boolean }>;
   /** Solo admin: chiude/finalizza pagelle e rivela medie/MVP. */
   closeVoting(matchId: string): Promise<void>;
   /** Solo admin: cambio formato sicuro solo su partita programmata non terminata. */

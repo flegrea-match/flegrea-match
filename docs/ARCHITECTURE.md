@@ -172,23 +172,31 @@ finché l'utente sceglie preset/iniziale).
   solo admin apre pagelle 3–12 ore (sblocco somme solo con
   `goalsOverrideReason` visibile) → `voting` segreto: membri giocanti votano/modificano, vedono solo
   progresso/chi ha votato (`votedPlayerIds`) e i propri voti; rules negano
-  lettura voti altrui e `finalMatchVotes` resta vuoto. Scadenza passata =
-  voti chiusi in UI/rules anche prima della finalizzazione. Solo admin
-  termina in qualsiasi momento anche con voti parziali, proroga 1–12h
-  (tetto 24h), azzera singolo votante o tutti, riapre: alla chiusura calcola
-  `finalMatchVotes`, rivela medie/MVP/classifiche → `completed`.
-- Portiere fisso Beta 0.9: `users/{uid}.isFixedGoalkeeper` è modificabile
-  solo dall'admin Domenico dal Pannello admin Membri e il repository
-  azzera il precedente, così resta un solo membro alla volta. Solo lui,
-  quando occupa lo slot POR, dichiara `savesByUser`/`penaltySavesByUser`
-  insieme ai propri gol/autogol; creatore/admin correggono, rules limitano le
-  mappe a una sola chiave e verificano il flag sul profilo. Tutti i
+  lettura voti altrui e `finalMatchVotes` resta vuoto. Ogni invio completo
+  registra il votante in `completeVoterIds` solo dopo prova rules
+  `getAfter` di tutti i suoi documenti voto; quando l'insieme coincide
+  con i giocanti, la stessa transazione dell'ultimo voto passa a
+  `completed` con `votingAutoClosed=true`, `finalMatchVotes` vuoto e
+  `notificationVersion` incrementata una sola volta. Le medie sono poi
+  derivate dai documenti voto rivelati, così l'ultimo votante non può
+  inventarle; MVP/fantavoto/Top-Flop usano quelle medie. Scadenza passata =
+  voti chiusi in UI/rules anche prima della finalizzazione. Admin può
+  sempre terminare manualmente anche con voti parziali, prorogare 1–12h
+  (tetto 24h), azzerare singolo votante o tutti e riaprire: la chiusura
+  manuale calcola e salva `finalMatchVotes` in transazione.
+- Portieri fissi Beta 0.9: `users/{uid}.isFixedGoalkeeper` è modificabile
+  solo dall'admin Domenico dal Pannello admin Membri, con toggle per
+  membro: possono esserci più designati contemporaneamente. Ciascuno,
+  quando occupa lo slot POR, dichiara le proprie chiavi
+  `savesByUser`/`penaltySavesByUser` insieme ai gol/autogol;
+  creatore/admin correggono, rules consentono al massimo due chiavi per
+  partita (le due porte 5v5) e verificano il flag di ogni chiave. Tutti i
   membri vedono clean sheet, gol subiti/media, parate clamorose, rigori parati e
   badge Muro (clean sheet o voto >=7.5) in Profilo, Classifiche/popup e
   pagelle; `domain/goalkeeper.ts` conta solo partite completate da POR.
 - Fantavoto Beta 0.9: `domain/fantavoto.ts` calcola voto base pagelle
   + gol +0,25 ciascuno (cap bonus gol +3,00) + MVP +0,50 + parate
-  clamorose del solo portiere fisso +0,25 ciascuna - autogol 0,50
+  clamorose dei portieri fissi designati +0,25 ciascuna - autogol 0,50
   ciascuno, con breakdown per linea. Nessun bonus assist/clean sheet/
   rigore parato/parate normali. Media fantavoto in statistiche,
   ordinamento Classifiche Fantavoto, Top 5/Flop 5 nel dettaglio a

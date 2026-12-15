@@ -31,9 +31,9 @@ export interface UserProfile {
   /** Blocco accesso impostato solo dall'admin; assente = attivo. */
   suspended?: boolean;
   /**
-   * Unico portiere fisso Brotherhood, scelto solo dall'admin Domenico.
-   * Solo lui ha statistiche portiere, dichiarazione parate/rigori e
-   * badge Muro; tutti i membri possono vedere le sue statistiche.
+   * Portiere fisso Brotherhood designato solo dall'admin Domenico.
+   * Possono essercene più di uno: ciascuno ha statistiche portiere,
+   * dichiarazione parate/rigori e badge Muro visibili a tutti.
    */
   isFixedGoalkeeper?: boolean;
 }
@@ -78,7 +78,7 @@ export interface PlayerStats {
   mediaFantavoto: number;
   /** MVP vinti nel periodo (pari merito = MVP condivisi). */
   mvpCount: number;
-  /** Solo portiere fisso; null per tutti gli altri membri. */
+  /** Solo portieri fissi designati; null per gli altri membri. */
   goalkeeper: GoalkeeperStats | null;
   matches: PlayerMatchHistory[];
 }
@@ -159,9 +159,9 @@ export interface MatchRecord {
   guestGoalsByGuest?: Record<string, number>;
   /** Autogol esterni temporanei 5v5, assegnati da creatore/admin: contano per gli avversari. */
   guestOwnGoalsByGuest?: Record<string, number>;
-  /** Parate clamorose dichiarate dal solo portiere fisso (chiave = suo uid). */
+  /** Parate clamorose dei portieri fissi designati (chiave = uid, max due in porta). */
   savesByUser?: Record<string, number>;
-  /** Rigori parati del solo portiere fisso: statistica separata, nessun bonus fantavoto. */
+  /** Rigori parati dei portieri fissi designati: statistica separata, nessun bonus fantavoto. */
   penaltySavesByUser?: Record<string, number>;
   /**
    * Squadra congelata all'inserimento risultato per giocanti ed
@@ -176,6 +176,18 @@ export interface MatchRecord {
   votingDeadlineAtMs?: number;
   /** Chi ha inviato le pagelle: progresso pubblico senza rivelare i voti. */
   votedPlayerIds?: string[];
+  /**
+   * Chi ha votato tutti gli altri giocanti. Ogni aggiunta è verificata
+   * dalle rules sui documenti voto propri: quando l'insieme coincide
+   * con i giocanti, l'ultimo invio chiude automaticamente le pagelle.
+   */
+  completeVoterIds?: string[];
+  /**
+   * Chiusura automatica a votazione completa: finalMatchVotes resta
+   * vuoto nel documento e le medie sono derivate dai voti rivelati,
+   * così l'ultimo votante non può inventare le medie.
+   */
+  votingAutoClosed?: boolean;
   /** Versione eventi push: incrementata solo da modifiche notificabili. */
   notificationVersion?: number;
 }
@@ -211,9 +223,9 @@ export interface MatchResultInput {
   guestOwnGoalsByGuest?: Record<string, number>;
   /** Creatore/admin: correzione autogol di tutti i giocanti. */
   ownGoalsByUser?: Record<string, number>;
-  /** Creatore/admin: correzione parate del solo portiere fisso. */
+  /** Creatore/admin: correzione parate dei portieri fissi designati. */
   savesByUser?: Record<string, number>;
-  /** Creatore/admin: correzione rigori parati del solo portiere fisso. */
+  /** Creatore/admin: correzione rigori parati dei portieri fissi designati. */
   penaltySavesByUser?: Record<string, number>;
   /**
    * Solo admin: gol corretti di tutti i giocanti. Se assente, le

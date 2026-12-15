@@ -54,7 +54,7 @@ function match(partial: Partial<MatchRecord> = {}): MatchRecord {
   };
 }
 
-describe('statistiche solo portiere fisso', () => {
+describe('statistiche portieri fissi designati', () => {
   it('5v5: clean sheet, subiti, parate, rigori e badge Muro', () => {
     const keeper = player('keeper', true);
     const other = player('other');
@@ -69,6 +69,31 @@ describe('statistiche solo portiere fisso', () => {
       muroCount: 1,
     });
     expect(getGoalkeeperMatchLine(match(), keeper, [keeper, other])?.isMuro).toBe(true);
+  });
+
+  it('due portieri fissi designati: statistiche separate per ciascuno', () => {
+    const keeper = player('keeper', true);
+    const otherKeeper = player('other', true);
+    const shared = match({
+      savesByUser: { keeper: 6, other: 4 },
+      penaltySavesByUser: { keeper: 1, other: 0 },
+    });
+    expect(computeGoalkeeperStats(keeper, [shared], [keeper, otherKeeper])).toMatchObject({
+      appearancesAsGoalkeeper: 1,
+      cleanSheets: 1,
+      goalsConceded: 0,
+      saves: 6,
+      penaltySaves: 1,
+      muroCount: 1,
+    });
+    expect(computeGoalkeeperStats(otherKeeper, [shared], [keeper, otherKeeper])).toMatchObject({
+      appearancesAsGoalkeeper: 1,
+      cleanSheets: 0,
+      goalsConceded: 2,
+      saves: 4,
+      penaltySaves: 0,
+      muroCount: 0,
+    });
   });
 
   it('portiere occasionale: nessuna statistica e nessun badge Muro', () => {

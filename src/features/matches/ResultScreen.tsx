@@ -52,11 +52,18 @@ export function ResultScreen() {
       Object.entries(resultMatch?.ownGoalsByUser ?? {}).map(([id, value]) => [id, String(value)]),
     ),
   );
-  const [goalkeeperSaves, setGoalkeeperSaves] = useState(() =>
-    String(Object.values(resultMatch?.savesByUser ?? {})[0] ?? 0),
+  const [goalkeeperSaves, setGoalkeeperSaves] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      Object.entries(resultMatch?.savesByUser ?? {}).map(([id, value]) => [id, String(value)]),
+    ),
   );
-  const [goalkeeperPenaltySaves, setGoalkeeperPenaltySaves] = useState(() =>
-    String(Object.values(resultMatch?.penaltySavesByUser ?? {})[0] ?? 0),
+  const [goalkeeperPenaltySaves, setGoalkeeperPenaltySaves] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      Object.entries(resultMatch?.penaltySavesByUser ?? {}).map(([id, value]) => [
+        id,
+        String(value),
+      ]),
+    ),
   );
   const [guestGoals, setGuestGoals] = useState<Record<string, string>>(() =>
     Object.fromEntries(
@@ -133,9 +140,8 @@ export function ResultScreen() {
     .filter((player): player is NonNullable<typeof player> => Boolean(player));
   const assignments = deriveTeamAssignments(resultMatch, playedPlayers);
   const guestIds = guestIdsForMatch(resultMatch);
-  const fixedGoalkeeper = playedPlayers.find((player) => player.isFixedGoalkeeper);
-  const fixedGoalkeeperInGoal = Boolean(
-    fixedGoalkeeper && isFixedGoalkeeperInGoal(resultMatch, fixedGoalkeeper, friends),
+  const fixedGoalkeepersInGoal = playedPlayers.filter((player) =>
+    isFixedGoalkeeperInGoal(resultMatch, player, friends),
   );
 
   const togglePlayed = (playerId: string) => {
@@ -165,12 +171,20 @@ export function ResultScreen() {
           .filter((guestId) => (guestGoals[guestId] ?? '').trim() !== '')
           .map((guestId) => [guestId, Math.max(0, Number(guestGoals[guestId]) || 0)]),
       ),
-      ...(fixedGoalkeeper && fixedGoalkeeperInGoal
+      ...(fixedGoalkeepersInGoal.length > 0
         ? {
-            savesByUser: { [fixedGoalkeeper.id]: Math.max(0, Number(goalkeeperSaves) || 0) },
-            penaltySavesByUser: {
-              [fixedGoalkeeper.id]: Math.max(0, Number(goalkeeperPenaltySaves) || 0),
-            },
+            savesByUser: Object.fromEntries(
+              fixedGoalkeepersInGoal.map((fixedGoalkeeper) => [
+                fixedGoalkeeper.id,
+                Math.max(0, Number(goalkeeperSaves[fixedGoalkeeper.id]) || 0),
+              ]),
+            ),
+            penaltySavesByUser: Object.fromEntries(
+              fixedGoalkeepersInGoal.map((fixedGoalkeeper) => [
+                fixedGoalkeeper.id,
+                Math.max(0, Number(goalkeeperPenaltySaves[fixedGoalkeeper.id]) || 0),
+              ]),
+            ),
           }
         : {}),
       ...(isAdmin
@@ -346,20 +360,20 @@ export function ResultScreen() {
             </div>
           )}
 
-          {fixedGoalkeeper && fixedGoalkeeperInGoal && (
-            <div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl border border-cyan-300/25 bg-cyan-400/[0.07] p-3">
+          {fixedGoalkeepersInGoal.map((fixedGoalkeeper) => (
+            <div key={fixedGoalkeeper.id} className="mt-4 grid grid-cols-2 gap-2 rounded-2xl border border-cyan-300/25 bg-cyan-400/[0.07] p-3">
               <p className="col-span-2 text-[11px] font-bold leading-relaxed text-cyan-100">
                 Portiere fisso {fixedGoalkeeper.name}: creatore/admin possono correggere
                 parate clamorose e rigori parati. Lui li dichiara dal dettaglio partita.
               </p>
               <label className="text-[11px] font-bold text-slate-300">Parate clamorose
-                <input type="number" min="0" max="99" inputMode="numeric" value={goalkeeperSaves} onChange={(event) => setGoalkeeperSaves(event.target.value)} className="liquid-input mt-1 w-full rounded-xl py-2 text-center text-sm font-bold text-white" />
+                <input aria-label={`Parate clamorose ${fixedGoalkeeper.name}`} type="number" min="0" max="99" inputMode="numeric" value={goalkeeperSaves[fixedGoalkeeper.id] ?? '0'} onChange={(event) => setGoalkeeperSaves((current) => ({ ...current, [fixedGoalkeeper.id]: event.target.value }))} className="liquid-input mt-1 w-full rounded-xl py-2 text-center text-sm font-bold text-white" />
               </label>
               <label className="text-[11px] font-bold text-slate-300">Rigori parati
-                <input type="number" min="0" max="99" inputMode="numeric" value={goalkeeperPenaltySaves} onChange={(event) => setGoalkeeperPenaltySaves(event.target.value)} className="liquid-input mt-1 w-full rounded-xl py-2 text-center text-sm font-bold text-white" />
+                <input aria-label={`Rigori parati ${fixedGoalkeeper.name}`} type="number" min="0" max="99" inputMode="numeric" value={goalkeeperPenaltySaves[fixedGoalkeeper.id] ?? '0'} onChange={(event) => setGoalkeeperPenaltySaves((current) => ({ ...current, [fixedGoalkeeper.id]: event.target.value }))} className="liquid-input mt-1 w-full rounded-xl py-2 text-center text-sm font-bold text-white" />
               </label>
             </div>
-          )}
+          ))}
 
           {guestIds.length > 0 && (
             <div className="mt-4 space-y-2">

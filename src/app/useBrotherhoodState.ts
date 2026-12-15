@@ -1076,11 +1076,22 @@ export function useBrotherhoodState() {
       selectedMatch?.id === match.id ? selectedMatchDraftVotes : draftVotes;
     setMatchSaving(true);
     try {
-      await repositories.matches.submitVotes(match.id, authUser.uid, votesToSubmit);
+      const { autoClosed } = await repositories.matches.submitVotes(
+        match.id,
+        authUser.uid,
+        votesToSubmit,
+      );
+      if (autoClosed) {
+        await notifyPushBestEffort({ type: 'votingClosed', matchId: match.id });
+      }
       setSelectedMatchId(match.id);
       setActiveTab('matches');
       setScreenMode('matchDetail');
-      triggerToast('Pagelle inviate in segreto. Medie visibili a chiusura.');
+      triggerToast(
+        autoClosed
+          ? 'Tutti hanno votato: pagelle chiuse automaticamente e medie rivelate!'
+          : 'Pagelle inviate in segreto. Medie visibili a chiusura.',
+      );
     } catch {
       triggerToast('Pagelle non inviate. Controlla la connessione e riprova.');
     } finally {
@@ -1640,10 +1651,10 @@ export function useBrotherhoodState() {
       () => repositories.profiles.adminSetSuspended(uid, suspended),
       suspended ? 'Membro sospeso: accesso all’app bloccato.' : 'Membro riattivato.',
     );
-  const handleAdminSetFixedGoalkeeper = (uid: string | null) =>
+  const handleAdminSetFixedGoalkeeper = (uid: string, enabled: boolean) =>
     runAdminAction(
-      () => repositories.profiles.adminSetFixedGoalkeeper(uid),
-      uid ? 'Portiere fisso aggiornato.' : 'Portiere fisso rimosso.',
+      () => repositories.profiles.adminSetFixedGoalkeeper(uid, enabled),
+      enabled ? 'Portiere fisso aggiunto.' : 'Portiere fisso rimosso.',
     );
   const handleAdminSendPasswordReset = (emailAddress: string) =>
     runAdminAction(
