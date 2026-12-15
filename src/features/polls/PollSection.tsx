@@ -14,9 +14,9 @@ import { useBrotherhood } from '../../app/useBrotherhood';
 import { LocationChips } from '../../components/ui/LocationChips';
 import { DEFAULT_MATCH_LOCATION } from '../../domain/constants';
 import { formatMatchDateLabel } from '../../domain/matchManagement';
-import { CARPOOL_POLL_QUESTION, getPollResults, getWinningPollOption, MAX_POLL_OPTIONS, SHOWER_POLL_QUESTION } from '../../domain/polls';
+import { CARPOOL_POLL_QUESTION, getPollResults, getWinningPollOption, MAX_POLL_OPTIONS, selectCanonicalPolls, SHOWER_POLL_QUESTION } from '../../domain/polls';
 import { CarpoolCard } from './CarpoolCard';
-import type { MatchPoll } from '../../domain/types';
+import type { MatchPoll, PollKind } from '../../domain/types';
 
 interface OptionDraft {
   isoDate: string;
@@ -47,7 +47,7 @@ function PollCard({ poll }: { poll: MatchPoll }) {
   const nameById = new Map(friends.map((player) => [player.id, player.name]));
 
   return (
-    <article className="liquid-glass rounded-[28px] p-4">
+    <article id={`poll-${poll.id}`} className="liquid-glass scroll-mt-4 rounded-[28px] p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h4 className="text-sm font-bold leading-snug text-white">{poll.question}</h4>
@@ -191,7 +191,22 @@ function PollCard({ poll }: { poll: MatchPoll }) {
 }
 
 export function PollSection() {
-  const { polls, isAdmin, pollSaving, handleCreatePoll, upcomingMatch } = useBrotherhood();
+  const {
+    polls,
+    isAdmin,
+    pollSaving,
+    handleCreatePoll,
+    handleDeleteDuplicatePolls,
+    upcomingMatch,
+  } = useBrotherhood();
+  const canonical = selectCanonicalPolls(polls, upcomingMatch?.id);
+  const [confirmDeleteDuplicates, setConfirmDeleteDuplicates] = useState(false);
+
+  const scrollToPoll = (pollId: string) => {
+    document
+      .getElementById(`poll-${pollId}`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
   const [showForm, setShowForm] = useState(false);
   const [question, setQuestion] = useState('Quando giochiamo la prossima partita?');
   const [options, setOptions] = useState<OptionDraft[]>([emptyOption(), emptyOption()]);
@@ -203,6 +218,7 @@ export function PollSection() {
   };
 
   const createShowerPoll = async () => {
+    if (!upcomingMatch) return;
     const question = upcomingMatch
       ? `${SHOWER_POLL_QUESTION.replace('?', '')} dopo la partita di ${upcomingMatch.dateLabel.toLowerCase()} alle ${upcomingMatch.time} a ${upcomingMatch.location}?`
       : SHOWER_POLL_QUESTION;
@@ -218,6 +234,7 @@ export function PollSection() {
   };
 
   const createCarpoolPoll = async () => {
+    if (!upcomingMatch) return;
     const question = upcomingMatch
       ? `${CARPOOL_POLL_QUESTION.replace('?', '')} per ${upcomingMatch.dateLabel.toLowerCase()} alle ${upcomingMatch.time} a ${upcomingMatch.location}?`
       : CARPOOL_POLL_QUESTION;
@@ -225,7 +242,7 @@ export function PollSection() {
   };
 
   const submit = async () => {
-    const created = await handleCreatePoll(question, options);
+    const created = await handleCreatePoll(question, options, 'schedule', upcomingMatch?.id);
     if (created) {
       setShowForm(false);
       setOptions([emptyOption(), emptyOption()]);
@@ -240,41 +257,104 @@ export function PollSection() {
           <BarChart3 className="h-4 w-4 text-emerald-300" /> Sondaggi
         </h4>
         <p className="mt-0.5 text-[12px] text-slate-400">
-          Scelte modificabili, risultati con nomi.
+          Uno per tipo, riferiti alla prossima partita. Scelte modificabili, risultati con nomi.
         </p>
       </div>
 
       {isAdmin && !showForm && (
         <div className="grid grid-cols-3 gap-2" role="group" aria-label="Crea sondaggio">
-          <button
-            type="button"
-            onClick={() => setShowForm(true)}
-            className="liquid-glass flex min-h-[76px] flex-col items-center justify-center gap-1 rounded-[22px] px-2 py-3 text-center text-white transition active:scale-[0.98]"
-          >
-            <CalendarPlus className="h-5 w-5 text-emerald-300" />
-            <span className="text-xs font-extrabold leading-tight">Giorno/orario</span>
-            <span className="text-[10px] font-semibold leading-tight text-slate-400">Prossima partita</span>
-          </button>
-          <button
-            type="button"
-            disabled={pollSaving}
-            onClick={() => void createShowerPoll()}
-            className="liquid-glass flex min-h-[76px] flex-col items-center justify-center gap-1 rounded-[22px] px-2 py-3 text-center text-white transition active:scale-[0.98] disabled:opacity-50"
-          >
-            <Droplets className="h-5 w-5 text-cyan-300" />
-            <span className="text-xs font-extrabold leading-tight">Doccia</span>
-            <span className="text-[10px] font-semibold leading-tight text-slate-400">Spogliatoio Sì/No</span>
-          </button>
-          <button
-            type="button"
-            disabled={pollSaving}
-            onClick={() => void createCarpoolPoll()}
-            className="liquid-glass flex min-h-[76px] flex-col items-center justify-center gap-1 rounded-[22px] px-2 py-3 text-center text-white transition active:scale-[0.98] disabled:opacity-50"
-          >
-            <Car className="h-5 w-5 text-amber-300" />
-            <span className="text-xs font-extrabold leading-tight">Auto</span>
-            <span className="text-[10px] font-semibold leading-tight text-slate-400">Richiedi passaggio</span>
-          </button>
+          {(
+            [
+              {
+                kind: 'schedule' as PollKind,
+                icon: <CalendarPlus className="h-5 w-5 text-emerald-300" />,
+                title: 'Giorno/orario',
+                subtitle: 'Prossima partita',
+                onCreate: () => setShowForm(true),
+              },
+              {
+                kind: 'yesNo' as PollKind,
+                icon: <Droplets className="h-5 w-5 text-cyan-300" />,
+                title: 'Doccia',
+                subtitle: upcomingMatch ? 'Spogliatoio Sì/No' : 'Serve la partita',
+                onCreate: () => void createShowerPoll(),
+              },
+              {
+                kind: 'carpool' as PollKind,
+                icon: <Car className="h-5 w-5 text-amber-300" />,
+                title: 'Auto',
+                subtitle: upcomingMatch ? 'Richiedi passaggio' : 'Serve la partita',
+                onCreate: () => void createCarpoolPoll(),
+              },
+            ]
+          ).map((action) => {
+            const existing = canonical.byKind[action.kind];
+            const needsMatch = action.kind !== 'schedule' && !upcomingMatch;
+            const isOpen = existing?.status === 'open';
+            return (
+              <button
+                key={action.kind}
+                type="button"
+                disabled={pollSaving || needsMatch}
+                onClick={() =>
+                  existing && isOpen ? scrollToPoll(existing.id) : action.onCreate()
+                }
+                className="liquid-glass flex min-h-[76px] flex-col items-center justify-center gap-1 rounded-[22px] px-2 py-3 text-center text-white transition active:scale-[0.98] disabled:opacity-50"
+              >
+                {action.icon}
+                <span className="text-xs font-extrabold leading-tight">{action.title}</span>
+                <span className="text-[10px] font-semibold leading-tight text-slate-400">
+                  {existing && isOpen
+                    ? 'Vedi sondaggio'
+                    : existing
+                      ? 'Chiuso · Ricrea'
+                      : action.subtitle}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {isAdmin && canonical.duplicates.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-amber-300/30 bg-amber-400/10 px-3 py-2.5">
+          <p className="min-w-0 flex-1 text-[11px] font-semibold text-amber-100">
+            {canonical.duplicates.length}{' '}
+            {canonical.duplicates.length === 1
+              ? 'sondaggio duplicato o di una vecchia partita è nascosto.'
+              : 'sondaggi duplicati o di vecchie partite sono nascosti.'}
+          </p>
+          {confirmDeleteDuplicates ? (
+            <>
+              <button
+                type="button"
+                disabled={pollSaving}
+                onClick={() =>
+                  void handleDeleteDuplicatePolls(
+                    canonical.duplicates.map((poll) => poll.id),
+                  )
+                }
+                className="rounded-full bg-rose-500/25 px-2.5 py-1.5 text-[11px] font-extrabold text-rose-100 disabled:opacity-50"
+              >
+                Conferma elimina
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteDuplicates(false)}
+                className="rounded-full bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-white"
+              >
+                Annulla
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmDeleteDuplicates(true)}
+              className="rounded-full bg-white/10 px-2.5 py-1.5 text-[11px] font-extrabold text-white"
+            >
+              Elimina duplicati
+            </button>
+          )}
         </div>
       )}
 
@@ -368,14 +448,16 @@ export function PollSection() {
         </div>
       )}
 
-      {polls.length === 0 && !showForm ? (
+      {canonical.polls.length === 0 && !showForm ? (
         <div className="liquid-glass-subtle rounded-[24px] p-4 text-xs text-slate-300">
           {isAdmin
-            ? 'Nessun sondaggio attivo: creane uno giorno/orario, doccia Sì/No o passaggi in auto.'
-            : 'Nessun sondaggio attivo al momento.'}
+            ? upcomingMatch
+              ? 'Nessun sondaggio per la prossima partita: creane uno giorno/orario, doccia Sì/No o passaggi in auto.'
+              : 'Nessuna prossima partita: puoi creare il sondaggio giorno/orario per sceglierla.'
+            : 'Nessun sondaggio attivo per la prossima partita.'}
         </div>
       ) : (
-        polls.slice(0, 3).map((poll) => <PollCard key={poll.id} poll={poll} />)
+        canonical.polls.map((poll) => <PollCard key={poll.id} poll={poll} />)
       )}
     </section>
   );

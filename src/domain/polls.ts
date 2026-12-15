@@ -154,3 +154,96 @@ export function buildPollDocumentData(input: {
     notificationVersion: 0,
   };
 }
+
+/**
+ * Un solo sondaggio per tipo e prossima partita. L'id deterministico
+ * rende impossibile creare due doccia/auto/schedule per lo stesso match:
+ * una seconda create trova il documento esistente. Lo schedule senza
+ * partita (serve proprio a scegliere la prossima) ha un id unico dedicato.
+ */
+export function deterministicPollId(kind: PollKind, linkedMatchId?: string): string {
+  const matchId = linkedMatchId?.trim();
+  return matchId ? `next-${matchId}-${kind}` : 'next-schedule-unlinked';
+}
+
+export function pollKindOf(poll: Pick<MatchPoll, 'kind'>): PollKind {
+  return poll.kind ?? 'schedule';
+}
+
+/** Duplicato legacy: stesso tipo e stessa partita (schedule: anche senza link). */
+export function isSamePollSlot(
+  poll: Pick<MatchPoll, 'kind' | 'linkedMatchId'>,
+  kind: PollKind,
+  linkedMatchId?: string,
+): boolean {
+  if (pollKindOf(poll) !== kind) return false;
+  if (kind === 'schedule' && !linkedMatchId) return true;
+  return Boolean(linkedMatchId) && poll.linkedMatchId === linkedMatchId;
+}
+
+function canonicalPollRank(poll: MatchPoll, upcomingMatchId?: string): number {
+  const deterministic =
+    poll.id === deterministicPollId(pollKindOf(poll), poll.linkedMatchId) ||
+    (pollKindOf(poll) === 'schedule' && poll.id === deterministicPollId('schedule'));
+  return (
+    (upcomingMatchId && poll.linkedMatchId === upcomingMatchId ? 8 : 0) +
+    (poll.status === 'open' ? 4 : 0) +
+    (deterministic ? 1 : 0)
+  );
+}
+
+export interface CanonicalPollSelection {
+  /** Massimo tre card: schedule, doccia, auto della prossima partita. */
+  polls: MatchPoll[];
+  /** Duplicati legacy nascosti (stesso tipo/partita o non più prossima). */
+  duplicates: MatchPoll[];
+  byKind: Partial<Record<PollKind, MatchPoll>>;
+}
+
+/**
+ * Vista Home/Admin: solo sondaggi della partita più vicina, uno per tipo.
+ * Doccia/auto senza linkedMatchId alla prossima partita non sono mostrati.
+ * Lo schedule senza link resta visibile solo finché non esiste uno schedule
+ * collegato alla prossima partita (caso pre-partita/legacy).
+ * Tra duplicati vince: collegato alla prossima, aperto, id deterministico, più recente.
+ */
+export function selectCanonicalPolls(
+  polls: readonly MatchPoll[],
+  upcomingMatchId?: string,
+): CanonicalPollSelection {
+  const kinds: PollKind[] = ['schedule', 'yesNo', 'carpool'];
+  const byKind: Partial<Record<PollKind, MatchPoll>> = {};
+  const duplicates: MatchPoll[] = [];
+
+  for (const kind of kinds) {
+    const candidates = polls.filter((poll) => {
+      if (pollKindOf(poll) !== kind) return false;
+      if (upcomingMatchId && poll.linkedMatchId === upcomingMatchId) return true;
+      // Schedule pre-partita/legacy senza link: candidato solo di riserva.
+      return kind === 'schedule' && !poll.linkedMatchId;
+    });
+    const sorted = [...candidates].sort(
+      (a, b) =>
+        canonicalPollRank(b, upcomingMatchId) - canonicalPollRank(a, upcomingMatchId) ||
+        (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0) ||
+        b.id.localeCompare(a.id),
+    );
+    const [main, ...rest] = sorted;
+    if (main) byKind[kind] = main;
+    duplicates.push(...rest);
+  }
+
+  // Sondaggi collegati a partite non più prossime o doccia/auto legacy
+  // senza link: non in Home, ma segnalati come duplicati da ripulire.
+  const shownIds = new Set(Object.values(byKind).map((poll) => poll.id));
+  const duplicateIds = new Set(duplicates.map((poll) => poll.id));
+  for (const poll of polls) {
+    if (!shownIds.has(poll.id) && !duplicateIds.has(poll.id)) duplicates.push(poll);
+  }
+
+  return {
+    polls: kinds.flatMap((kind) => (byKind[kind] ? [byKind[kind] as MatchPoll] : [])),
+    duplicates,
+    byKind,
+  };
+}

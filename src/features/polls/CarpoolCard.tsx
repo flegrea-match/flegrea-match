@@ -1,9 +1,14 @@
-import { Car, Check, Clock, Trash2, UserCheck, X } from 'lucide-react';
+import { Car, Check, Clock, Megaphone, Trash2, UserCheck, X } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
 import {
   canRequestRide,
+  getBroadcastOffers,
+  getBroadcastRejections,
+  getBroadcastRequests,
   getPassengerRequest,
+  isBroadcastRideRequest,
+  myBroadcastResponse,
   rideRequestStatusLabel,
   summarizeCarpool,
 } from '../../domain/carpool';
@@ -26,18 +31,24 @@ export function CarpoolCard({ poll }: { poll: MatchPoll }) {
     handleRequestRide,
     handleCancelRideRequest,
     handleRespondRideRequest,
+    handleRequestRideBroadcast,
+    handleRespondRideBroadcast,
+    handleChooseBroadcastDriver,
   } = useBrotherhood();
   const state = carpoolByPollId[poll.id] ?? { drivers: [], requests: [] };
   const summaries = summarizeCarpool(state.drivers, state.requests);
   const playerById = new Map(friends.map((player) => [player.id, player]));
   const myDriver = state.drivers.find((driver) => driver.uid === authUser?.uid);
   const myRequest = authUser ? getPassengerRequest(authUser.uid, state.requests) : null;
+  const myBroadcast =
+    myRequest && isBroadcastRideRequest(myRequest) ? myRequest : null;
+  const broadcastRequests = getBroadcastRequests(state.requests);
   const open = poll.status === 'open';
   const nameOf = (uid: string) => playerById.get(uid)?.name ?? 'Membro Brotherhood';
 
   return (
     <div className="mt-3 space-y-3">
-      {myRequest && (
+      {myRequest && !myBroadcast && (
         <div className={`rounded-2xl border p-3 ${statusClasses(myRequest.status)}`}>
           <div className="flex items-center justify-between gap-3">
             <p className="flex items-center gap-1.5 text-xs font-bold">
@@ -64,6 +75,157 @@ export function CarpoolCard({ poll }: { poll: MatchPoll }) {
           <p className="mt-1 text-[11px] opacity-80">
             Puoi annullare o richiedere il passaggio a un altro autista quando vuoi.
           </p>
+        </div>
+      )}
+
+      {open && authUser && (
+        <div className="rounded-2xl border border-amber-300/30 bg-amber-400/10 p-3">
+          <div className="flex items-start gap-3">
+            <Megaphone className="mt-0.5 h-6 w-6 shrink-0 text-amber-300" />
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-bold text-white">Cerchi un passaggio?</p>
+              <p className="text-[11px] leading-relaxed text-slate-300">
+                Invia la richiesta a tutti i convocati della prossima partita:
+                chi può darti un passaggio si offre, poi scegli tu.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={pollSaving || Boolean(myBroadcast && myBroadcast.status === 'pending')}
+            onClick={() => void handleRequestRideBroadcast(poll.id)}
+            className="liquid-btn-emerald mt-3 w-full rounded-xl py-2.5 text-xs font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            {myBroadcast?.status === 'pending'
+              ? 'Richiesta inviata a tutti · in attesa di offerte'
+              : myBroadcast?.status === 'accepted'
+                ? 'Riapri richiesta passaggio a tutti'
+                : 'Richiedi passaggio a tutti'}
+          </button>
+        </div>
+      )}
+
+      {broadcastRequests.length > 0 && (
+        <div className="space-y-2">
+          <p className="px-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            Richieste a tutti
+          </p>
+          {broadcastRequests.map((request) => {
+            const offers = getBroadcastOffers(request);
+            const rejections = getBroadcastRejections(request);
+            const mine = request.passengerUid === authUser?.uid;
+            const myResponse = authUser
+              ? myBroadcastResponse(request, authUser.uid)
+              : undefined;
+            const passengerPlayer = playerById.get(request.passengerUid);
+            return (
+              <article
+                key={request.passengerUid}
+                className={`rounded-2xl border p-3 ${
+                  mine
+                    ? 'border-amber-300/40 bg-amber-400/10'
+                    : 'border-white/10 bg-white/[0.04]'
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <PlayerAvatar
+                    name={nameOf(request.passengerUid)}
+                    color={passengerPlayer?.color ?? 'from-amber-400 to-orange-600'}
+                    avatarUrl={passengerPlayer?.avatarUrl || undefined}
+                    className="h-11 w-11 text-sm shadow-md"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-bold text-white">
+                      {nameOf(request.passengerUid)}{mine ? ' (tu)' : ''} cerca un passaggio
+                    </p>
+                    <p className="text-[11px] text-slate-300">
+                      {request.status === 'accepted'
+                        ? `Passaggio confermato con ${nameOf(request.driverUid)}`
+                        : offers.length > 0
+                          ? `${offers.length} ${offers.length === 1 ? 'offerta' : 'offerte'} ricevute`
+                          : 'In attesa che qualcuno si offra'}
+                    </p>
+                  </div>
+                  <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${statusClasses(request.status)}`}>
+                    {request.status === 'accepted' ? 'Confermato' : 'Aperta'}
+                  </span>
+                </div>
+
+                {offers.length > 0 && (
+                  <div className="mt-2 space-y-1.5">
+                    <p className="text-[11px] font-bold text-emerald-200">
+                      Si sono offerti:
+                    </p>
+                    {offers.map((uid) => (
+                      <div
+                        key={uid}
+                        className="flex flex-wrap items-center gap-2 rounded-xl bg-black/20 px-2.5 py-2"
+                      >
+                        <span className="min-w-0 flex-1 truncate text-xs font-semibold text-white">
+                          {nameOf(uid)}
+                          {request.driverUid === uid ? ' · scelto' : ''}
+                        </span>
+                        {open && mine && request.status === 'pending' && (
+                          <button
+                            type="button"
+                            disabled={pollSaving}
+                            onClick={() => void handleChooseBroadcastDriver(poll.id, uid)}
+                            className="inline-flex items-center gap-1 rounded-full bg-emerald-400/20 px-2.5 py-1.5 text-[11px] font-extrabold text-emerald-100 disabled:opacity-40"
+                          >
+                            <Check className="h-3.5 w-3.5" /> Scegli {nameOf(uid)}
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {rejections.length > 0 && (
+                  <p className="mt-2 text-[11px] text-rose-200">
+                    <strong>Non possono:</strong>{' '}
+                    {rejections.map((uid) => nameOf(uid)).join(', ')}
+                  </p>
+                )}
+
+                {open && authUser && !mine && request.status === 'pending' && (
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={pollSaving || myResponse === 'accepted'}
+                      onClick={() =>
+                        void handleRespondRideBroadcast(poll.id, request.passengerUid, true)
+                      }
+                      className="inline-flex items-center justify-center gap-1 rounded-xl bg-emerald-400/20 py-2.5 text-xs font-extrabold text-emerald-100 disabled:opacity-45"
+                    >
+                      <Check className="h-4 w-4" />
+                      {myResponse === 'accepted' ? 'Ti sei offerto' : 'Gli do un passaggio'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={pollSaving || myResponse === 'rejected'}
+                      onClick={() =>
+                        void handleRespondRideBroadcast(poll.id, request.passengerUid, false)
+                      }
+                      className="inline-flex items-center justify-center gap-1 rounded-xl bg-rose-500/20 py-2.5 text-xs font-extrabold text-rose-100 disabled:opacity-45"
+                    >
+                      <X className="h-4 w-4" />
+                      {myResponse === 'rejected' ? 'Hai rifiutato' : 'Non posso'}
+                    </button>
+                  </div>
+                )}
+
+                {open && (mine || isAdmin) && (
+                  <button
+                    type="button"
+                    disabled={pollSaving}
+                    onClick={() => void handleCancelRideRequest(poll.id, request.passengerUid)}
+                    className="mt-2 text-[11px] font-bold text-rose-200 disabled:opacity-50"
+                  >
+                    {mine ? 'Annulla la mia richiesta a tutti' : 'Admin: annulla richiesta'}
+                  </button>
+                )}
+              </article>
+            );
+          })}
         </div>
       )}
 
@@ -186,7 +348,7 @@ export function CarpoolCard({ poll }: { poll: MatchPoll }) {
                       <span className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${statusClasses(request.status)}`}>
                         {rideRequestStatusLabel(request.status)}
                       </span>
-                      {open && request.status !== 'accepted' && (
+                      {open && !isBroadcastRideRequest(request) && request.status !== 'accepted' && (
                         <button
                           type="button"
                           disabled={pollSaving}
@@ -196,7 +358,7 @@ export function CarpoolCard({ poll }: { poll: MatchPoll }) {
                           <Check className="h-3.5 w-3.5" /> Accetta
                         </button>
                       )}
-                      {open && request.status !== 'rejected' && (
+                      {open && !isBroadcastRideRequest(request) && request.status !== 'rejected' && (
                         <button
                           type="button"
                           disabled={pollSaving}

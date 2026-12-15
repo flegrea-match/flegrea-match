@@ -1,4 +1,4 @@
-import type { CarDriver, RideRequest, RideRequestStatus } from './types.js';
+import type { CarDriver, RideBroadcastResponse, RideRequest, RideRequestStatus } from './types.js';
 
 /**
  * Passaggi in auto per la prossima partita.
@@ -84,4 +84,59 @@ export function rideRequestStatusLabel(status: RideRequestStatus): string {
   if (status === 'accepted') return 'Accettato';
   if (status === 'rejected') return 'Rifiutato';
   return 'In attesa';
+}
+
+
+export function isBroadcastRideRequest(request: RideRequest): boolean {
+  return request.mode === 'broadcast';
+}
+
+export function getBroadcastRequests(requests: readonly RideRequest[]): RideRequest[] {
+  return requests.filter(isBroadcastRideRequest);
+}
+
+/** Chi si è offerto di dare il passaggio alla richiesta broadcast. */
+export function getBroadcastOffers(request: RideRequest): string[] {
+  return Object.entries(request.responses ?? {})
+    .filter(([, response]) => response === 'accepted')
+    .map(([uid]) => uid)
+    .sort();
+}
+
+export function getBroadcastRejections(request: RideRequest): string[] {
+  return Object.entries(request.responses ?? {})
+    .filter(([, response]) => response === 'rejected')
+    .map(([uid]) => uid)
+    .sort();
+}
+
+export function myBroadcastResponse(
+  request: RideRequest,
+  uid: string,
+): RideBroadcastResponse | undefined {
+  return request.responses?.[uid];
+}
+
+/** Risponde alla broadcast chiunque tranne il passeggero, finché è aperta. */
+export function canRespondToBroadcast(
+  request: RideRequest,
+  responderUid: string,
+): boolean {
+  return (
+    isBroadcastRideRequest(request) &&
+    request.status === 'pending' &&
+    responderUid !== request.passengerUid
+  );
+}
+
+/** Il passeggero sceglie solo tra chi si è offerto (accepted). */
+export function canChooseBroadcastDriver(
+  request: RideRequest,
+  driverUid: string,
+): boolean {
+  return (
+    isBroadcastRideRequest(request) &&
+    request.status === 'pending' &&
+    getBroadcastOffers(request).includes(driverUid)
+  );
 }

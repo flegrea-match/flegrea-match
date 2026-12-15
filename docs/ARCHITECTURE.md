@@ -71,18 +71,23 @@ matches/{matchId}           groupId, mode (5v5|8v8), isoDate, dateLabel,
                             finalMatchVotes{} (vuoto durante voting),
                             votingDeadlineAt?, votedPlayerIds[],
                             createdAt, updatedAt
-polls/{pollId}              groupId, question, createdBy, createdByName,
-                            status (open|closed), kind? (schedule|yesNo|carpool),
-                            linkedMatchId?, options[0|2..6]
+polls/{pollId}              id deterministico next-{matchId}-{kind}
+                            (schedule senza partita: next-schedule-unlinked),
+                            groupId, question, createdBy, createdByName,
+                            status (open|closed), kind (schedule|yesNo|carpool),
+                            linkedMatchId (obbligatorio doccia/auto),
+                            options[0|2..6]
                             {id option-1..6, isoDate, time, location, label?},
                             votes {uid: optionId}, notificationVersion,
                             createdAt, updatedAt, closedAt?
 polls/{pollId}/carDrivers/{uid}
                             uid, createdAt, updatedAt (nessun numero posti)
 polls/{pollId}/rideRequests/{passengerUid}
-                            passengerUid, driverUid,
-                            status (pending|accepted|rejected), version,
-                            createdAt, updatedAt
+                            passengerUid, driverUid (vuoto se broadcast
+                            non assegnata), status (pending|accepted|rejected),
+                            mode (direct|broadcast),
+                            responses {uid: accepted|rejected} (broadcast),
+                            version, createdAt, updatedAt
 matches/{matchId}/votes/{voterUid}_{targetUid}
                             voterUid, targetUid, vote (4.0..10.0),
                             createdAt, updatedAt
@@ -137,7 +142,7 @@ finché l'utente sceglie preset/iniziale).
   Le scelte esplicite hanno precedenza, poi auto-assegnazione deterministica.
 - Permessi Beta 0.9 (`domain/matchManagement.ts`, `domain/admin.ts`, `domain/resultGoals.ts`,
   `domain/voting.ts` + rules su email Auth): solo Domenico admin gestisce
-  Pannello admin (pulsante in Profilo dopo modifica profilo, tab sotto
+  Pannello admin (pulsante in Profilo dopo modifica profilo, schermata separata full-screen con dock Admin inferiore Panoramica/Membri/Partite/Sondaggi/Pagelle e freccia indietro a Profilo; pulsante «i» in alto a destra con regolamento completo scorrevole; tab sotto
   header: Panoramica/Membri/Partite/Sondaggi/Pagelle), membri/
   sospensioni/avatar, forfait con promozione lista attesa, esterno
   sostituto, correzioni presenze/squadre/slot/tabellini, formato sicuro
@@ -205,10 +210,12 @@ finché l'utente sceglie preset/iniziale).
 - Insight Beta 0.8/0.9: `domain/playerInsights.ts` deriva MVP (media più alta,
   spareggio gol, condiviso a parità), forma ultime 5, miglior voto, streak
   e testa a testa 5v5 solo con slot espliciti di entrambi.
-  `domain/polls.ts` valida sondaggi schedule, yesNo e carpool (preset
-  doccia/auto collegati con `linkedMatchId`); `domain/carpool.ts` gestisce
-  autisti senza numero posti, richiesta/cambio autista, annullamento e
-  accetta/rifiuta modificabili con stati visibili. `domain/calendar.ts` genera ICS
+  `domain/polls.ts` valida sondaggi schedule, yesNo e carpool, id
+  deterministici anti-duplicato e selezione canonica (uno per tipo,
+  prossima partita, duplicati legacy nascosti); `domain/carpool.ts`
+  gestisce autisti senza numero posti, richiesta diretta/cambio autista,
+  richiesta broadcast a tutti i convocati con offerte/rifiuti, scelta
+  del passeggero, annullamento e accetta/rifiuta modificabili. `domain/calendar.ts` genera ICS
   Europe/Rome 1h e link Google Calendar. Campo default `Innaro` (solito,
   5v5, WhatsApp Gennaro); Zeus/Maracanà suggerimenti discreti 5v5,
   selezione imposta/suggerisce 5v5, testo libero e cambio manuale liberi.
@@ -266,7 +273,10 @@ consentire cambi scelta successivi, decifra le subscription con la chiave
 privata server e invia con `web-push`. Eventi: `newMatch` a tutti tranne
 creatore; `matchUpdated` ai confermati escluso editor; `newPoll`/
 `pollClosed` ai membri escluso admin; `rideRequested` all'autista;
-`rideAccepted`/`rideRejected` al passeggero; `votingOpen`/`votingClosed`
+`rideBroadcastRequested` ai convocati della prossima partita escluso
+passeggero; `rideAccepted`/`rideRejected` al passeggero (diretta o
+offerta/rifiuto broadcast); `rideConfirmed` all'autista scelto;
+`votingOpen`/`votingClosed`
 solo ai giocanti escluso admin. `notificationVersion` su match/poll e
 `version` su rideRequests incrementano solo a cambi notificabili; regole
 Firestore verificano ID dedupe, stato, attore e versione sorgente.

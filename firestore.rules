@@ -1067,8 +1067,15 @@ service cloud.firestore {
         && data.createdByName is string && data.createdByName.size() <= 60
         && data.status in ['open', 'closed']
         && kind in ['schedule', 'yesNo', 'carpool']
+        && (kind == 'schedule'
+          || ('linkedMatchId' in data
+            && data.linkedMatchId is string
+            && data.linkedMatchId.size() >= 1))
         && (!('linkedMatchId' in data)
-          || (data.linkedMatchId is string && data.linkedMatchId.size() <= 128))
+          || (data.linkedMatchId is string
+            && data.linkedMatchId.size() >= 1
+            && data.linkedMatchId.size() <= 128
+            && exists(/databases/$(database)/documents/matches/$(data.linkedMatchId))))
         && data.options is list
         && data.votes is map
         && data.votes.size() <= 50
@@ -1110,9 +1117,18 @@ service cloud.firestore {
     }
 
     match /polls/{pollId} {
+      // Un solo sondaggio per tipo e prossima partita: id deterministico.
+      function pollIdIsDeterministic(data) {
+        return 'linkedMatchId' in data
+          ? pollId == 'next-' + data.linkedMatchId + '-' + data.get('kind', 'schedule')
+          : pollId == 'next-schedule-unlinked'
+            && data.get('kind', 'schedule') == 'schedule';
+      }
+
       allow read: if isActiveMember();
       allow create: if isAdmin()
         && validPoll(request.resource.data)
+        && pollIdIsDeterministic(request.resource.data)
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.status == 'open'
         && request.resource.data.votes.size() == 0
@@ -1122,11 +1138,11 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
       allow update: if isActiveMember()
         && validPoll(request.resource.data)
-        && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time
         && (
           // Voto/modifica: solo propria chiave in votes, sondaggio aperto.
-          (pollChangedOnly(['votes'])
+          (request.resource.data.createdAt == resource.data.createdAt
+            && pollChangedOnly(['votes'])
             && resource.data.get('kind', 'schedule') != 'carpool'
             && resource.data.status == 'open'
             && request.resource.data.status == 'open'
@@ -1136,12 +1152,28 @@ service cloud.firestore {
               request.resource.data.votes[request.auth.uid]
             ))
           // Chiusura: solo admin, versione push incrementata.
-          || (pollChangedOnly(['status', 'closedAt', 'notificationVersion'])
+          || (request.resource.data.createdAt == resource.data.createdAt
+            && pollChangedOnly(['status', 'closedAt', 'notificationVersion'])
             && isAdmin()
             && notificationVersionIncremented()
             && resource.data.status == 'open'
             && request.resource.data.status == 'closed'
             && request.resource.data.closedAt == request.time)
+          // Ricreazione dopo chiusura: stesso id deterministico, reset
+          // completo. Dopo eliminazione vale la create qui sopra.
+          || (isAdmin()
+            && pollIdIsDeterministic(request.resource.data)
+            && resource.data.status == 'closed'
+            && request.resource.data.status == 'open'
+            && request.resource.data.get('kind', 'schedule')
+              == resource.data.get('kind', 'schedule')
+            && request.resource.data.get('linkedMatchId', '')
+              == resource.data.get('linkedMatchId', '')
+            && request.resource.data.createdBy == request.auth.uid
+            && request.resource.data.votes.size() == 0
+            && request.resource.data.get('notificationVersion', 0) == 0
+            && !('closedAt' in request.resource.data)
+            && request.resource.data.createdAt == request.time)
         );
       allow delete: if isAdmin();
 
@@ -1179,25 +1211,43 @@ service cloud.firestore {
       }
 
       // Richiesta passaggio: documento = passengerUid, una scelta attiva
-      // per passeggero. Passeggero crea/cambia/annulla; autista cambia
-      // accetta/rifiuta; admin gestisce tutto. Version incrementata a
-      // ogni cambio per dedupe push.
+      // per passeggero. Diretta: driverUid autista segnalato. Broadcast:
+      // driverUid vuoto finché il passeggero non sceglie tra chi si è
+      // offerto in responses. Version incrementata a ogni cambio (dedupe).
       match /rideRequests/{passengerUid} {
+        function rideMode(data) {
+          return data.get('mode', 'direct');
+        }
+
         function validRideRequest(data) {
           return data.keys().hasOnly([
-              'passengerUid', 'driverUid', 'status', 'version',
-              'createdAt', 'updatedAt'
+              'passengerUid', 'driverUid', 'status', 'mode', 'responses',
+              'version', 'createdAt', 'updatedAt'
             ])
             && data.passengerUid == passengerUid
             && data.driverUid is string
-            && data.driverUid.size() >= 1 && data.driverUid.size() <= 128
+            && data.driverUid.size() <= 128
             && data.driverUid != passengerUid
             && data.status in ['pending', 'accepted', 'rejected']
+            && rideMode(data) in ['direct', 'broadcast']
+            && data.get('responses', {}) is map
+            && data.get('responses', {}).size() <= 50
+            && (data.get('responses', {}).size() == 0
+              || data.get('responses', {}).values()
+                .hasOnly(['accepted', 'rejected']))
+            && !(passengerUid in data.get('responses', {}))
             && data.version is int
             && data.version >= 1 && data.version <= 100000
             && data.createdAt is timestamp
             && data.updatedAt is timestamp
-            && exists(/databases/$(database)/documents/polls/$(pollId)/carDrivers/$(data.driverUid));
+            && (rideMode(data) == 'direct'
+              ? (data.driverUid.size() >= 1
+                && data.get('responses', {}).size() == 0
+                && exists(/databases/$(database)/documents/polls/$(pollId)/carDrivers/$(data.driverUid)))
+              : (data.status == 'accepted'
+                ? (data.driverUid.size() >= 1
+                  && data.get('responses', {}).get(data.driverUid, '') == 'accepted')
+                : data.driverUid == ''));
         }
 
         allow read: if isActiveMember();
@@ -1216,21 +1266,63 @@ service cloud.firestore {
           && request.resource.data.updatedAt == request.time
           && request.resource.data.version == resource.data.version + 1
           && (
-            // Passeggero cambia autista/riprova: torna sempre in attesa.
+            // Passeggero crea/cambia/riapre: torna sempre in attesa,
+            // diretta o broadcast con risposte azzerate dal client.
             ((isAdmin() || request.auth.uid == passengerUid)
-              && request.resource.data.status == 'pending')
-            // Autista accetta/rifiuta e può cambiare risposta, senza
-            // cambiare passeggero/autista.
+              && request.resource.data.status == 'pending'
+              && request.resource.data.get('responses', {}).size() == 0)
+            // Passeggero sceglie chi si è offerto: broadcast confermata.
+            || ((isAdmin() || request.auth.uid == passengerUid)
+              && rideMode(resource.data) == 'broadcast'
+              && rideMode(request.resource.data) == 'broadcast'
+              && resource.data.status == 'pending'
+              && request.resource.data.status == 'accepted'
+              && request.resource.data.responses == resource.data.get('responses', {}))
+            // Autista diretto accetta/rifiuta e può cambiare risposta.
             || ((isAdmin() || request.auth.uid == resource.data.driverUid)
+              && rideMode(resource.data) == 'direct'
+              && rideMode(request.resource.data) == 'direct'
               && request.resource.data.driverUid == resource.data.driverUid
               && request.resource.data.status in ['accepted', 'rejected']
               && request.resource.data.status != resource.data.status)
+            // Risposta alla broadcast: ognuno cambia solo la propria
+            // chiave in responses, finché il passeggero non ha scelto.
+            || (rideMode(resource.data) == 'broadcast'
+              && rideMode(request.resource.data) == 'broadcast'
+              && resource.data.status == 'pending'
+              && request.resource.data.status == 'pending'
+              && request.resource.data.driverUid == ''
+              && request.auth.uid != passengerUid
+              && request.resource.data.responses
+                .diff(resource.data.get('responses', {}))
+                .affectedKeys().hasOnly([request.auth.uid])
+              && request.resource.data.responses[request.auth.uid]
+                != resource.data.get('responses', {}).get(request.auth.uid, ''))
+            // Autista ritira disponibilità/offerta: rimuove solo la
+            // propria risposta; se era scelto la broadcast si riapre.
+            || (rideMode(resource.data) == 'broadcast'
+              && rideMode(request.resource.data) == 'broadcast'
+              && request.resource.data.responses
+                .diff(resource.data.get('responses', {}))
+                .affectedKeys().size() == 1
+              && request.resource.data.responses.size()
+                == resource.data.get('responses', {}).size() - 1
+              && (isAdmin()
+                || (request.auth.uid != passengerUid
+                  && request.resource.data.responses
+                    .diff(resource.data.get('responses', {}))
+                    .affectedKeys().hasOnly([request.auth.uid])))
+              && ((request.resource.data.driverUid == resource.data.driverUid
+                  && request.resource.data.status == resource.data.status)
+                || (request.resource.data.driverUid == ''
+                  && request.resource.data.status == 'pending')))
           );
         allow delete: if isAdmin()
           || (isActiveMember()
             && carpoolPollIsOpen()
             && (request.auth.uid == passengerUid
-              || request.auth.uid == resource.data.driverUid));
+              || (rideMode(resource.data) == 'direct'
+                && request.auth.uid == resource.data.driverUid)));
       }
     }
 
@@ -1358,6 +1450,7 @@ service cloud.firestore {
           && eventData().passengerUid.size() >= 1
           && eventData().passengerUid.size() <= 128
           && eventData().driverUid is string
+          && eventData().driverUid.size() <= 128
           && eventData().eventVersion is int
           && eventId == eventData().type + '_' + eventData().pollId
             + '_' + eventData().passengerUid
@@ -1367,19 +1460,51 @@ service cloud.firestore {
           && pollEventData().groupId == 'brotherhood'
           && pollEventData().get('kind', 'schedule') == 'carpool'
           && pollEventData().status == 'open'
+          && 'linkedMatchId' in pollEventData()
           && rideEventData().passengerUid == eventData().passengerUid
-          && rideEventData().driverUid == eventData().driverUid
           && eventData().eventVersion == rideEventData().version
           && (
-            (eventData().type == 'rideRequested'
+            // Diretta: richiesta all'autista, esito al passeggero.
+            (rideEventData().get('mode', 'direct') == 'direct'
+              && rideEventData().driverUid == eventData().driverUid
+              && (
+                (eventData().type == 'rideRequested'
+                  && rideEventData().status == 'pending'
+                  && (request.auth.uid == eventData().passengerUid || isAdmin()))
+                || (eventData().type == 'rideAccepted'
+                  && rideEventData().status == 'accepted'
+                  && (request.auth.uid == eventData().driverUid || isAdmin()))
+                || (eventData().type == 'rideRejected'
+                  && rideEventData().status == 'rejected'
+                  && (request.auth.uid == eventData().driverUid || isAdmin()))
+              ))
+            // Broadcast a tutti i convocati: driverUid evento vuoto.
+            || (eventData().type == 'rideBroadcastRequested'
+              && rideEventData().get('mode', 'direct') == 'broadcast'
               && rideEventData().status == 'pending'
+              && rideEventData().driverUid == ''
+              && eventData().driverUid == ''
               && (request.auth.uid == eventData().passengerUid || isAdmin()))
-            || (eventData().type == 'rideAccepted'
+            // Offerta/rifiuto broadcast: driverUid evento = rispondente,
+            // che deve coincidere col chiamante e con responses.
+            || ((eventData().type == 'rideAccepted'
+                || eventData().type == 'rideRejected')
+              && rideEventData().get('mode', 'direct') == 'broadcast'
+              && rideEventData().status == 'pending'
+              && rideEventData().driverUid == ''
+              && eventData().driverUid == request.auth.uid
+              && eventData().driverUid != eventData().passengerUid
+              && rideEventData().get('responses', {})
+                .get(eventData().driverUid, '')
+                == (eventData().type == 'rideAccepted' ? 'accepted' : 'rejected'))
+            // Scelta del passeggero: conferma all'autista scelto.
+            || (eventData().type == 'rideConfirmed'
+              && rideEventData().get('mode', 'direct') == 'broadcast'
               && rideEventData().status == 'accepted'
-              && (request.auth.uid == eventData().driverUid || isAdmin()))
-            || (eventData().type == 'rideRejected'
-              && rideEventData().status == 'rejected'
-              && (request.auth.uid == eventData().driverUid || isAdmin()))
+              && rideEventData().driverUid == eventData().driverUid
+              && rideEventData().get('responses', {})
+                .get(eventData().driverUid, '') == 'accepted'
+              && (request.auth.uid == eventData().passengerUid || isAdmin()))
           );
       }
 

@@ -373,7 +373,9 @@ export function useBrotherhoodState() {
         ? 'suspended'
         : !profileReady || !profile?.isProfileCompleted || isEditingProfile
         ? 'onboarding'
-        : requestedScreenMode === 'auth' || requestedScreenMode === 'onboarding'
+        : requestedScreenMode === 'auth' ||
+            requestedScreenMode === 'onboarding' ||
+            (requestedScreenMode === 'admin' && !isAdminUser)
           ? 'app'
           : requestedScreenMode;
 
@@ -1054,6 +1056,16 @@ export function useBrotherhoodState() {
     setActiveTab('matches');
   }, []);
 
+  const openAdminPanel = useCallback(() => {
+    if (!isAdminUser) return;
+    setScreenMode('admin');
+  }, [isAdminUser]);
+
+  const closeAdminPanel = useCallback(() => {
+    setActiveTab('profile');
+    setScreenMode('app');
+  }, []);
+
   const handleConfirmAllRatings = async (matchId?: string) => {
     const match = matchId
       ? matches.find((item) => item.id === matchId) ?? null
@@ -1457,6 +1469,13 @@ export function useBrotherhoodState() {
       triggerToast('Solo l’admin può creare un sondaggio.');
       return false;
     }
+    // Tutti i sondaggi si riferiscono alla prossima partita più vicina.
+    // Solo lo schedule può nascere senza partita (serve a sceglierla).
+    const effectiveLinkedMatchId = upcomingMatch?.id ?? linkedMatchId;
+    if (kind !== 'schedule' && !effectiveLinkedMatchId) {
+      triggerToast('Doccia e auto si riferiscono alla prossima partita: crea prima la partita.');
+      return false;
+    }
     setPollSaving(true);
     try {
       const pollId = await repositories.polls.createPoll(ACTIVE_GROUP_ID, {
@@ -1464,7 +1483,7 @@ export function useBrotherhoodState() {
         createdBy: authUser.uid,
         createdByName: profile.name,
         kind,
-        linkedMatchId,
+        linkedMatchId: effectiveLinkedMatchId,
         options,
       });
       await notifyPushBestEffort({ type: 'newPoll', pollId });
@@ -1526,6 +1545,29 @@ export function useBrotherhoodState() {
         error instanceof Error && error.message
           ? error.message
           : 'Eliminazione sondaggio non riuscita. Riprova.',
+      );
+    } finally {
+      setPollSaving(false);
+    }
+  };
+
+  const handleDeleteDuplicatePolls = async (duplicateIds: string[]) => {
+    if (!isAdmin || duplicateIds.length === 0) return;
+    setPollSaving(true);
+    try {
+      for (const pollId of duplicateIds) {
+        await repositories.polls.deletePoll(pollId);
+      }
+      triggerToast(
+        duplicateIds.length === 1
+          ? 'Sondaggio duplicato eliminato.'
+          : `${duplicateIds.length} sondaggi duplicati eliminati.`,
+      );
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Eliminazione duplicati non riuscita. Riprova.',
       );
     } finally {
       setPollSaving(false);
@@ -1595,6 +1637,59 @@ export function useBrotherhoodState() {
         });
       }
     }, accepted ? 'Passaggio accettato.' : 'Richiesta rifiutata.');
+  };
+
+  const handleRequestRideBroadcast = async (pollId: string) => {
+    if (!authUser) return;
+    await runCarpoolAction(async () => {
+      const change = await repositories.polls.requestRideBroadcast(pollId, authUser.uid);
+      if (change.changed) {
+        await notifyPushBestEffort({
+          type: 'rideBroadcastRequested',
+          pollId,
+          passengerUid: authUser.uid,
+        });
+      }
+    }, 'Richiesta di passaggio inviata a tutti i convocati.');
+  };
+
+  const handleRespondRideBroadcast = async (
+    pollId: string,
+    passengerUid: string,
+    accepted: boolean,
+  ) => {
+    await runCarpoolAction(async () => {
+      const change = await repositories.polls.respondRideBroadcast(
+        pollId,
+        passengerUid,
+        accepted,
+      );
+      if (change.changed) {
+        await notifyPushBestEffort({
+          type: accepted ? 'rideAccepted' : 'rideRejected',
+          pollId,
+          passengerUid,
+        });
+      }
+    }, accepted ? 'Ti sei offerto di dare il passaggio.' : 'Richiesta rifiutata.');
+  };
+
+  const handleChooseBroadcastDriver = async (pollId: string, driverUid: string) => {
+    if (!authUser) return;
+    await runCarpoolAction(async () => {
+      const change = await repositories.polls.chooseBroadcastDriver(
+        pollId,
+        authUser.uid,
+        driverUid,
+      );
+      if (change.changed) {
+        await notifyPushBestEffort({
+          type: 'rideConfirmed',
+          pollId,
+          passengerUid: authUser.uid,
+        });
+      }
+    }, 'Passaggio confermato.');
   };
 
   const openCreateMatchFromPoll = (option: {
@@ -1828,13 +1923,19 @@ export function useBrotherhoodState() {
     handleVotePoll,
     handleClosePoll,
     handleDeletePoll,
+    handleDeleteDuplicatePolls,
     handleSetCarDriver,
     handleRequestRide,
     handleCancelRideRequest,
     handleRespondRideRequest,
+    handleRequestRideBroadcast,
+    handleRespondRideBroadcast,
+    handleChooseBroadcastDriver,
     openCreateMatchFromPoll,
     openMatchDetail,
     closeMatchDetail,
+    openAdminPanel,
+    closeAdminPanel,
     openResultEntry,
     closeResultEntry,
     handleSaveResult,

@@ -109,7 +109,13 @@ function parseEvent(body: unknown): PushEventInput {
     }
     return { type, pollId: data.pollId };
   }
-  if (type === 'rideRequested' || type === 'rideAccepted' || type === 'rideRejected') {
+  if (
+    type === 'rideRequested' ||
+    type === 'rideBroadcastRequested' ||
+    type === 'rideAccepted' ||
+    type === 'rideRejected' ||
+    type === 'rideConfirmed'
+  ) {
     if (
       typeof data.pollId !== 'string' ||
       !ID_PATTERN.test(data.pollId) ||
@@ -495,53 +501,117 @@ async function prepareRideEvent(
   const passengerUid = stringField(fields, 'passengerUid');
   const driverUid = stringField(fields, 'driverUid');
   const status = stringField(fields, 'status');
+  const mode = stringField(fields, 'mode') === 'broadcast' ? 'broadcast' : 'direct';
+  const responseFields = mapFields(fields, 'responses');
+  const responses = Object.fromEntries(
+    Object.entries(responseFields).flatMap(([uid, value]) =>
+      typeof value.stringValue === 'string' ? [[uid, value.stringValue]] : [],
+    ),
+  );
   const version = Math.max(0, Math.floor(numberField(fields, 'version')));
-  const expectedStatus =
-    event.type === 'rideRequested'
-      ? 'pending'
-      : event.type === 'rideAccepted'
-        ? 'accepted'
-        : 'rejected';
   if (
     poll.groupId !== 'brotherhood' ||
     poll.kind !== 'carpool' ||
     poll.status !== 'open' ||
+    !poll.linkedMatchId ||
     passengerUid !== event.passengerUid ||
-    !driverUid ||
-    driverUid === passengerUid ||
-    status !== expectedStatus ||
     version < 1
   ) {
     throw new HttpError(403, 'Evento passaggio non autorizzato.');
   }
+
+  // driverUid dell'evento: autista diretto, rispondente broadcast o scelto.
+  let eventDriverUid = driverUid;
   if (event.type === 'rideRequested') {
-    if (caller.uid !== passengerUid && !isAdmin(caller.email)) {
-      throw new HttpError(403, 'Solo il passeggero può inviare questa notifica.');
+    if (
+      mode !== 'direct' ||
+      !driverUid ||
+      driverUid === passengerUid ||
+      status !== 'pending' ||
+      (caller.uid !== passengerUid && !isAdmin(caller.email))
+    ) {
+      throw new HttpError(403, 'Evento passaggio non autorizzato.');
     }
-  } else if (caller.uid !== driverUid && !isAdmin(caller.email)) {
-    throw new HttpError(403, 'Solo l’autista può inviare questa notifica.');
+  } else if (event.type === 'rideBroadcastRequested') {
+    eventDriverUid = '';
+    if (
+      mode !== 'broadcast' ||
+      status !== 'pending' ||
+      driverUid ||
+      (caller.uid !== passengerUid && !isAdmin(caller.email))
+    ) {
+      throw new HttpError(403, 'Evento passaggio non autorizzato.');
+    }
+  } else if (event.type === 'rideConfirmed') {
+    if (
+      mode !== 'broadcast' ||
+      status !== 'accepted' ||
+      !driverUid ||
+      responses[driverUid] !== 'accepted' ||
+      (caller.uid !== passengerUid && !isAdmin(caller.email))
+    ) {
+      throw new HttpError(403, 'Evento passaggio non autorizzato.');
+    }
+  } else {
+    const expected = event.type === 'rideAccepted' ? 'accepted' : 'rejected';
+    if (mode === 'broadcast') {
+      // Il chiamante è il rispondente: la sua risposta deve esistere.
+      eventDriverUid = caller.uid;
+      if (
+        status !== 'pending' ||
+        driverUid ||
+        caller.uid === passengerUid ||
+        responses[caller.uid] !== expected
+      ) {
+        throw new HttpError(403, 'Evento passaggio non autorizzato.');
+      }
+    } else if (
+      !driverUid ||
+      driverUid === passengerUid ||
+      status !== expected ||
+      (caller.uid !== driverUid && !isAdmin(caller.email))
+    ) {
+      throw new HttpError(403, 'Evento passaggio non autorizzato.');
+    }
   }
 
-  const [passengerName, driverName, linkedMatch] = await Promise.all([
+  const linkedMatch = await readDocument(
+    caller.idToken,
+    `/matches/${encodeURIComponent(poll.linkedMatchId)}`,
+    'Partita non trovata.',
+  )
+    .then((document) => mapMatch(poll.linkedMatchId as string, document))
+    .catch(() => null);
+  const [passengerName, driverName] = await Promise.all([
     readUserName(caller.idToken, passengerUid),
-    readUserName(caller.idToken, driverUid),
-    poll.linkedMatchId
-      ? readDocument(
-          caller.idToken,
-          `/matches/${encodeURIComponent(poll.linkedMatchId)}`,
-          'Partita non trovata.',
-        )
-          .then((document) => mapMatch(poll.linkedMatchId as string, document))
-          .catch(() => null)
-      : Promise.resolve(null),
+    eventDriverUid
+      ? readUserName(caller.idToken, eventDriverUid)
+      : Promise.resolve('Un compagno Brotherhood'),
   ]);
-  const recipientUid = event.type === 'rideRequested' ? driverUid : passengerUid;
+
+  let recipients: StoredSubscription[];
+  if (event.type === 'rideBroadcastRequested') {
+    // Tutti gli altri convocati della prossima partita.
+    const selected = linkedMatch?.selectedPlayerIds ?? [];
+    const confirmed = linkedMatch?.attendance.in ?? [];
+    const targets = selected.length > 0 ? selected : confirmed;
+    recipients =
+      targets.length > 0
+        ? selectPushRecipientsByUid(subscriptions, targets, passengerUid)
+        : selectAllPushRecipientsExcept(subscriptions, passengerUid);
+  } else if (event.type === 'rideRequested' || event.type === 'rideConfirmed') {
+    recipients = selectPushRecipientsByUid(subscriptions, [eventDriverUid]);
+  } else {
+    recipients = selectPushRecipientsByUid(subscriptions, [passengerUid]);
+  }
+
   return {
-    recipients: selectPushRecipientsByUid(subscriptions, [recipientUid]),
+    recipients,
     notification: buildRidePushNotification(event.type, {
       pollId: poll.id,
       passengerName,
       driverName,
+      broadcast: mode === 'broadcast',
       matchLabel: linkedMatch
         ? `${linkedMatch.dateLabel.toLowerCase()} alle ${linkedMatch.time} a ${linkedMatch.location}`
         : undefined,
@@ -550,7 +620,7 @@ async function prepareRideEvent(
     eventFields: eventFields(caller.uid, event.type, version, {
       pollId: poll.id,
       passengerUid,
-      driverUid,
+      driverUid: eventDriverUid,
     }),
   };
 }

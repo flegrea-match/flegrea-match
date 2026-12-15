@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  canChooseBroadcastDriver,
   canRequestRide,
   canRespondRideRequest,
+  canRespondToBroadcast,
+  getBroadcastOffers,
+  getBroadcastRejections,
   rideRequestStatusLabel,
   summarizeCarDriver,
 } from './carpool';
@@ -57,5 +61,34 @@ describe('passaggi in auto senza numero posti', () => {
     expect(rideRequestStatusLabel('pending')).toBe('In attesa');
     expect(rideRequestStatusLabel('accepted')).toBe('Accettato');
     expect(rideRequestStatusLabel('rejected')).toBe('Rifiutato');
+  });
+});
+
+
+describe('richiesta passaggio a tutti (broadcast)', () => {
+  const broadcast: RideRequest = {
+    passengerUid: 'luca',
+    driverUid: '',
+    status: 'pending',
+    mode: 'broadcast',
+    responses: { andrea: 'accepted', matteo: 'rejected', domenico: 'accepted' },
+    version: 3,
+  };
+
+  it('offerte e rifiuti separati e ordinati', () => {
+    expect(getBroadcastOffers(broadcast)).toEqual(['andrea', 'domenico']);
+    expect(getBroadcastRejections(broadcast)).toEqual(['matteo']);
+  });
+
+  it('rispondono tutti tranne il passeggero, solo finché è aperta', () => {
+    expect(canRespondToBroadcast(broadcast, 'andrea')).toBe(true);
+    expect(canRespondToBroadcast(broadcast, 'luca')).toBe(false);
+    expect(canRespondToBroadcast({ ...broadcast, status: 'accepted', driverUid: 'andrea' }, 'matteo')).toBe(false);
+  });
+
+  it('il passeggero sceglie solo chi si è offerto', () => {
+    expect(canChooseBroadcastDriver(broadcast, 'andrea')).toBe(true);
+    expect(canChooseBroadcastDriver(broadcast, 'matteo')).toBe(false);
+    expect(canChooseBroadcastDriver(broadcast, 'sconosciuto')).toBe(false);
   });
 });

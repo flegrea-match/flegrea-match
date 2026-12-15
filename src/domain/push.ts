@@ -13,8 +13,10 @@ export type PushNotificationType =
   | 'newPoll'
   | 'pollClosed'
   | 'rideRequested'
+  | 'rideBroadcastRequested'
   | 'rideAccepted'
-  | 'rideRejected';
+  | 'rideRejected'
+  | 'rideConfirmed';
 
 export type PushEventInput =
   | {
@@ -23,7 +25,12 @@ export type PushEventInput =
     }
   | { type: 'newPoll' | 'pollClosed'; pollId: string }
   | {
-      type: 'rideRequested' | 'rideAccepted' | 'rideRejected';
+      type:
+        | 'rideRequested'
+        | 'rideBroadcastRequested'
+        | 'rideAccepted'
+        | 'rideRejected'
+        | 'rideConfirmed';
       pollId: string;
       passengerUid: string;
     };
@@ -156,17 +163,24 @@ export function buildPollPushNotification(
 }
 
 export function buildRidePushNotification(
-  type: 'rideRequested' | 'rideAccepted' | 'rideRejected',
+  type:
+    | 'rideRequested'
+    | 'rideBroadcastRequested'
+    | 'rideAccepted'
+    | 'rideRejected'
+    | 'rideConfirmed',
   {
     pollId,
     passengerName,
     driverName,
     matchLabel,
+    broadcast = false,
   }: {
     pollId: string;
     passengerName: string;
     driverName: string;
     matchLabel?: string;
+    broadcast?: boolean;
   },
 ): PushNotificationContent {
   const context = matchLabel ? ` per ${matchLabel}` : '';
@@ -178,10 +192,28 @@ export function buildRidePushNotification(
       tag: `flegrea-match-ride-request-${pollId}`,
     };
   }
+  if (type === 'rideBroadcastRequested') {
+    return {
+      title: 'Chi dà un passaggio? 🚗',
+      body: `${passengerName} cerca un passaggio in auto${context}. Puoi darglielo tu? Accetta o rifiuta in app.`,
+      url: '/?view=polls',
+      tag: `flegrea-match-ride-broadcast-${pollId}`,
+    };
+  }
+  if (type === 'rideConfirmed') {
+    return {
+      title: 'Passaggio confermato 🚗',
+      body: `${passengerName} ha scelto te per il passaggio in auto${context}.`,
+      url: '/?view=polls',
+      tag: `flegrea-match-ride-confirmed-${pollId}`,
+    };
+  }
   if (type === 'rideAccepted') {
     return {
       title: 'Passaggio accettato 🚗',
-      body: `${driverName} ti ha accettato in auto${context}.`,
+      body: broadcast
+        ? `${driverName} si è offerto di darti un passaggio in auto${context}. Sceglilo in app per confermare.`
+        : `${driverName} ti ha accettato in auto${context}.`,
       url: '/?view=polls',
       tag: `flegrea-match-ride-accepted-${pollId}`,
     };

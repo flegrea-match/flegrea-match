@@ -1,24 +1,21 @@
-import {
-  LogOut,
-  Bell,
-  Share2,
-} from 'lucide-react';
+import { useState } from 'react';
+import { LogOut, Share2 } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { APP_VERSION_LABEL } from '../../domain/constants';
+import { RulesModal } from './RulesModal';
 
 export function TopBar() {
   const {
     profile,
     friends,
-    votingMatch,
-    hasVotedLastMatch,
-    openMatchDetail,
-    triggerToast,
     handleCopyInvite,
     handleSignOut,
   } = useBrotherhood();
+  const [showRules, setShowRules] = useState(false);
 
   return (
+    <>
+
         <header className="relative z-10 px-3.5 pt-[calc(env(safe-area-inset-top)+32px)] pb-3 flex items-center justify-between gap-2 shrink-0">
           <div className="flex min-w-0 items-center gap-2">
             <div className="liquid-glass relative h-10 w-10 shrink-0 rounded-2xl p-0.5">
@@ -60,18 +57,16 @@ export function TopBar() {
               <span>Esci</span>
             </button>
             <button
-              onClick={() => votingMatch && !hasVotedLastMatch ? openMatchDetail(votingMatch.id) : triggerToast('Nessuna pagella in attesa.')}
-              className="liquid-glass-subtle w-9 h-9 rounded-full flex items-center justify-center relative active:scale-95 transition-transform"
+              type="button"
+              aria-label="Informazioni e regolamento"
+              onClick={() => setShowRules(true)}
+              className="liquid-glass-subtle flex h-9 w-9 items-center justify-center rounded-full font-serif text-[18px] font-bold italic leading-none text-slate-100 active:scale-95 transition-transform"
             >
-              <Bell className="w-4 h-4 text-slate-200" />
-              {votingMatch && !hasVotedLastMatch && (
-                <>
-                  <span className="absolute top-2 right-2.5 w-2 h-2 rounded-full bg-amber-400 animate-ping" />
-                  <span className="absolute top-2 right-2.5 w-2 h-2 rounded-full bg-amber-400" />
-                </>
-              )}
+              i
             </button>
           </div>
         </header>
+      {showRules && <RulesModal onClose={() => setShowRules(false)} />}
+    </>
   );
 }

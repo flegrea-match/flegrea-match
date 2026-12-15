@@ -43,7 +43,7 @@ hanno identità stabile (`guest-1`..`guest-5`). Domenico
 (`domenico.colandrea007@gmail.com`) è l'unico admin: sezione Admin in
 Profilo per membri (nome/numero/ruoli, libera avatar, sospendi/riattiva,
 reset password via email), partite (giorno/ora/campo/formato sicuro,
-correzioni presenze/giocanti/gol/risultato, elimina), sondaggi e pagelle.
+correzioni presenze/giocanti/gol/risultato, elimina), sondaggi e pagelle. Il pulsante «Pannello admin» in Profilo apre una schermata separata full-screen con dock Admin (Panoramica, Membri, Partite, Sondaggi, Pagelle) e freccia indietro verso Profilo; in alto a destra il pulsante «i» apre il regolamento completo.
 Creatore o Domenico segnano il risultato; solo Domenico apre, chiude
 manualmente, proroga, riapre e azzera le pagelle, stile Fantacalcio:
 scadenza 3–12 ore (slider/step 1h, scelte 3/6/9/12), voti segreti e
@@ -76,11 +76,16 @@ miglior voto, serie presenze consecutive, confronto diretto tra due
 giocatori con testa a testa 5v5 solo da slot espliciti affidabili,
 sondaggi admin: giorno/orario 2–6 opzioni data/ora/luogo con voto
 modificabile e creazione partita dall'opzione vincente, preset doccia
-spogliatoio Sì/No e passaggi in auto collegabili alla prossima partita.
-Per le auto non si indica il numero di posti: chi prende la macchina si
-segnala, gli altri gli richiedono un passaggio, l'autista accetta/rifiuta
-e entrambi possono modificare la scelta (stati in attesa/accettato/
-rifiutato). In Home le pagelle aperte non scadute compaiono in card
+spogliatoio Sì/No e passaggi in auto. Tutti i sondaggi si riferiscono
+alla prossima partita più vicina, uno solo per tipo (id deterministico
+`next-{matchId}-{kind}`; schedule senza partita `next-schedule-unlinked`),
+con duplicati legacy nascosti ed eliminabili dall'admin e ricreazione
+dopo chiusura/eliminazione. Per le auto non si indica il numero di
+posti: chi prende la macchina si segnala, gli altri gli richiedono un
+passaggio, l'autista accetta/rifiuta e entrambi possono modificare la
+scelta. In più «Richiedi passaggio a tutti» notifica i convocati della
+prossima partita: chi vuole si offre o rifiuta, il passeggero vede le
+offerte e sceglie chi gli dà il passaggio (conferma notificata). In Home le pagelle aperte non scadute compaiono in card
 prioritarie ordinate per scadenza, con risultato, campo, countdown,
 progresso/chi ha votato, CTA Vota ora/modifica voti, chiusura automatica a votazione completa e chiusura manuale admin.
 A pagelle concluse «Condividi pagelle su WhatsApp» genera un PNG verticale
@@ -179,7 +184,9 @@ Le notifiche sono Web Push standard con VAPID, senza Firebase Blaze:
 vengono inviate dall'endpoint Vercel `api/send-push.ts` per eventi mirati:
 nuova partita a tutti tranne creatore; modifica giorno/orario/campo ai
 confermati; nuovo sondaggio/chiusura ai membri tranne admin; richiesta
-passaggio all'autista; accettato/rifiutato al passeggero; pagelle aperte
+passaggio all'autista; richiesta a tutti ai convocati della prossima
+partita; offerta/rifiuto al passeggero; conferma all'autista scelto;
+pagelle aperte
 e chiuse/rivelate solo ai giocanti. Dedupe per versione dell'evento, così
 cambi scelta successivi notificano senza doppioni/spam. Ogni membro le attiva dal
 Profilo sul proprio dispositivo; su iPhone la PWA deve essere aggiunta
