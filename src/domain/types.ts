@@ -9,7 +9,7 @@ export type Role = 'POR' | 'DIF' | 'EST' | 'CEN' | 'ATT';
 export type MatchMode = '5v5' | '8v8';
 export type MatchStatus = 'scheduled' | 'voting' | 'completed';
 export type RsvpStatus = 'in' | 'maybe' | 'out';
-export type ScreenMode = 'auth' | 'onboarding' | 'app' | 'matchDetail' | 'createMatch' | 'result';
+export type ScreenMode = 'auth' | 'onboarding' | 'app' | 'matchDetail' | 'createMatch' | 'result' | 'suspended';
 export type AppTab = 'home' | 'matches' | 'stats' | 'profile';
 export type StatSortKey = 'mediaVoto' | 'gol' | 'presenze';
 
@@ -28,6 +28,8 @@ export interface UserProfile {
   avatarUrl: string;
   avatarGradient: string;
   isProfileCompleted: boolean;
+  /** Blocco accesso impostato solo dall'admin; assente = attivo. */
+  suspended?: boolean;
 }
 
 export interface PlayerMatchHistory {
@@ -52,6 +54,8 @@ export interface PlayerStats {
   presenze: number;
   gol: number;
   mediaVoto: number;
+  /** MVP vinti nel periodo (pari merito = MVP condivisi). */
+  mvpCount: number;
   matches: PlayerMatchHistory[];
 }
 
@@ -78,6 +82,8 @@ export interface MatchRecord {
   dateLabel: string;
   time: string;
   location: string;
+  /** Quota campo a persona; default 6€ per Innaro/Zeus/Maracanà. */
+  pricePerPerson?: number;
   createdBy: string;
   createdByName: string;
   status: MatchStatus;
@@ -110,7 +116,14 @@ export interface MatchRecord {
   youtubeLinks?: string[];
   score: MatchScore;
   goalsByUser: Record<string, number>;
+  /** Medie rivelate solo a pagelle chiuse/finalizzate dall'admin. */
   finalMatchVotes: Record<string, number>;
+  /** Scadenza pagelle scelta dall'admin (3-12 ore dall'apertura). */
+  votingDeadlineAtMs?: number;
+  /** Chi ha inviato le pagelle: progresso pubblico senza rivelare i voti. */
+  votedPlayerIds?: string[];
+  /** Versione eventi push: incrementata solo da modifiche notificabili. */
+  notificationVersion?: number;
 }
 
 /** Nome storico mantenuto per compatibilità interna. */
@@ -122,6 +135,7 @@ export interface CreateMatchInput {
   dateLabel: string;
   time: string;
   location: string;
+  pricePerPerson?: number;
   createdBy: string;
   createdByName: string;
 }
@@ -130,16 +144,91 @@ export interface EditMatchInput {
   isoDate: string;
   time: string;
   location: string;
+  pricePerPerson?: number;
 }
 
 export interface MatchResultInput {
   score: MatchScore;
   goalsByUser: Record<string, number>;
   playedPlayerIds: string[];
+  /** Ore di apertura pagelle scelte dall'admin: intero 3-12. */
+  votingDurationHours: number;
 }
 
 export interface MatchVote {
   voterUid: string;
   targetUid: string;
   vote: number;
+}
+
+
+export type PollStatus = 'open' | 'closed';
+export type PollKind = 'schedule' | 'yesNo' | 'carpool';
+
+export type RideRequestStatus = 'pending' | 'accepted' | 'rejected';
+
+/** Disponibilità auto in `polls/{pollId}/carDrivers/{uid}`. */
+export interface CarDriver {
+  uid: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+/** Richiesta passaggio in `polls/{pollId}/rideRequests/{passengerUid}`. */
+export interface RideRequest {
+  passengerUid: string;
+  driverUid: string;
+  status: RideRequestStatus;
+  /** Incrementata a ogni cambio scelta/stato: dedupe push mirate. */
+  version: number;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export interface CarpoolState {
+  drivers: CarDriver[];
+  requests: RideRequest[];
+}
+
+export interface RideRequestChange {
+  changed: boolean;
+  version: number;
+  driverUid: string;
+  status: RideRequestStatus;
+}
+
+export interface PollOption {
+  id: string;
+  isoDate: string;
+  time: string;
+  location: string;
+  /** Etichetta per sondaggi Sì/No o scelte semplici. */
+  label?: string;
+}
+
+export interface MatchPoll {
+  id: string;
+  groupId: string;
+  question: string;
+  createdBy: string;
+  createdByName: string;
+  status: PollStatus;
+  kind?: PollKind;
+  linkedMatchId?: string;
+  options: PollOption[];
+  /** uid membro -> optionId scelto. Un solo voto, modificabile. */
+  votes: Record<string, string>;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+  closedAtMs?: number;
+  notificationVersion?: number;
+}
+
+export interface CreatePollInput {
+  question: string;
+  createdBy: string;
+  createdByName: string;
+  kind?: PollKind;
+  linkedMatchId?: string;
+  options: Array<Omit<PollOption, 'id'>>;
 }

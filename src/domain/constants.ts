@@ -1,8 +1,8 @@
 import type { Role } from './types';
 
 /** Versione corrente dell'app, mostrata in piccolo nella TopBar. */
-export const APP_VERSION = '0.7.0';
-export const APP_VERSION_LABEL = 'Beta 0.7';
+export const APP_VERSION = '0.8.0';
+export const APP_VERSION_LABEL = 'Beta 0.8';
 
 /** Admin dell'app: stessa email deve essere presente nelle regole Firestore. */
 export const ADMIN_EMAIL = 'domenico.colandrea007@gmail.com';
@@ -40,3 +40,14 @@ export const VOTE_STEP = 0.5;
 
 /** Esterni temporanei aggiungibili a una sfida interna 5v5. */
 export const MAX_GUESTS_5V5 = 5;
+
+/** Scadenza pagelle impostabile solo dall'admin, in ore intere. */
+export const VOTING_DEADLINE_MIN_HOURS = 3;
+export const VOTING_DEADLINE_MAX_HOURS = 12;
+
+/** Campo più usato: default creazione partita/sondaggio, attiva WhatsApp Gennaro. */
+export const DEFAULT_MATCH_LOCATION = 'Innaro';
+/** Suggerimenti secondari/discreti; tutti campi calcio a 5, testo libero. */
+export const SECONDARY_MATCH_LOCATIONS = ['Zeus', 'Maracanà'] as const;
+/** Campi noti di calcio a 5: selezionarli suggerisce formato 5v5. */
+export const FIVE_A_SIDE_LOCATIONS = [DEFAULT_MATCH_LOCATION, ...SECONDARY_MATCH_LOCATIONS] as const;

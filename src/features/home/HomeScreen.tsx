@@ -16,8 +16,12 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useBrotherhood } from '../../app/useBrotherhood';
+import { AddToCalendarButtons } from '../../components/ui/AddToCalendarButtons';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
-import { canManageMatchOperations } from '../../domain/matchManagement';
+import { PollSection } from '../polls/PollSection';
+import { formatPricePerPerson } from '../../domain/locations';
+import { formatVotingCountdown, formatVotingDeadline } from '../../domain/voting';
+import { getPlayedPlayerIds } from '../../domain/selection';
 import { getEffectiveMatchRole } from '../../domain/matchRoles';
 import { formatMatchCountdown } from '../../domain/matchState';
 import type { MatchRecord } from '../../domain/types';
@@ -54,17 +58,15 @@ function MatchCountdown({ match }: { match: MatchRecord }) {
 export function HomeScreen() {
   const {
     setScreenMode,
-    profile,
     authUser,
+    profile,
     isAdmin,
     friends,
     upcomingMatch,
-    votingMatch,
+    openVotingMatches,
     resultCandidate,
     myRsvp,
     guestCount,
-    hasVotedLastMatch,
-    votingProgress,
     openMatchDetail,
     handleRsvpChange,
     handleGuestCountChange,
@@ -75,7 +77,6 @@ export function HomeScreen() {
     selectedPlayerIds,
     waitlistPlayerIds,
     mySelectionStatus,
-    canVote,
     totalReadyMatch,
     maxPlayersMatch,
     myStats,
@@ -90,14 +91,7 @@ export function HomeScreen() {
   const waitlistPlayers = waitlistPlayerIds
     .map((id) => playerById.get(id))
     .filter((player): player is NonNullable<typeof player> => Boolean(player));
-  const votingLabels =
-    votingMatch?.mode === '8v8'
-      ? { teamA: 'Brotherhood', teamB: 'Esterni' }
-      : { teamA: 'Bianchi', teamB: 'Neri' };
-
-  const canManageUpcoming = upcomingMatch
-    ? canManageMatchOperations(upcomingMatch, authUser?.uid, authUser?.email)
-    : false;
+  const canManageUpcoming = isAdmin;
   const gennaroUrl = upcomingMatch
     ? gennaroWhatsappUrl(upcomingMatch, new Date(now))
     : null;
@@ -133,74 +127,124 @@ export function HomeScreen() {
         </div>
       )}
 
-      {votingMatch && (
-        <section className="relative overflow-hidden rounded-[28px] p-4 liquid-glass border-amber-300/30">
-          <div className="pointer-events-none absolute -right-10 -top-10 w-36 h-36 rounded-full bg-amber-400/20 blur-2xl" />
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400/15 border border-amber-300/30 text-[11px] font-semibold text-amber-200 uppercase tracking-wider mb-1.5">
-                <Flame className="w-3 h-3 text-amber-300" />
-                <span>Pagelle Partita • {votingMatch.mode}</span>
-              </div>
-              <h3 className="text-sm font-bold text-white">
-                {votingLabels.teamA}{' '}
-                <span className="text-emerald-300">
-                  {votingMatch.score.teamA} - {votingMatch.score.teamB}
-                </span>{' '}
-                {votingLabels.teamB}
-              </h3>
-              <p className="text-xs text-slate-300/80 mt-0.5">
-                {votingMatch.dateLabel} • Vota i compagni che hanno giocato
-              </p>
-            </div>
-            <div className="text-right shrink-0">
-              <span className="text-xs font-bold text-white">
-                {votingProgress.submitted}/{votingProgress.total}
-              </span>
-              <span className="block text-[11px] text-slate-400">voti dati</span>
-            </div>
-          </div>
-
-          <div className="w-full h-1.5 bg-black/40 rounded-full overflow-hidden mt-3 mb-3">
-            <div
-              className="h-full bg-gradient-to-r from-amber-400 to-emerald-400 rounded-full transition-all duration-500"
-              style={{
-                width: `${votingProgress.total ? (votingProgress.submitted / votingProgress.total) * 100 : 0}%`,
-              }}
-            />
-          </div>
-
-          {!canVote ? (
-            <div className="py-2.5 px-3 rounded-2xl bg-white/10 border border-white/15 text-slate-200 text-xs font-medium text-center">
-              Non hai giocato questa partita, quindi non puoi votare.
-            </div>
-          ) : !hasVotedLastMatch ? (
-            <button
-              type="button"
-              onClick={() => openMatchDetail(votingMatch.id)}
-              className="w-full py-2.5 px-4 rounded-2xl bg-gradient-to-r from-amber-400/90 to-orange-500/90 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform cursor-pointer"
-            >
-              <Star className="w-3.5 h-3.5 fill-slate-950" />
-              <span>Vota i compagni che hanno giocato</span>
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          ) : (
-            <div className="space-y-2">
-              <div className="py-2 px-3 rounded-2xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 text-xs font-medium flex items-center justify-center gap-1.5">
-                <Check className="w-4 h-4" />
-                <span>Voti inviati! Medie aggiornate in Classifica.</span>
-              </div>
-{canManageMatchOperations(votingMatch, authUser?.uid, authUser?.email) && (
-              <button
-                type="button"
-                onClick={() => void handleCloseVoting()}
-                className="w-full py-2 px-3 rounded-2xl bg-white/10 border border-white/15 text-white text-xs font-semibold"
+      {openVotingMatches.length > 0 && (
+        <section className="space-y-3" aria-label="Pagelle aperte">
+          {openVotingMatches.map((match) => {
+            const labels =
+              match.mode === '8v8'
+                ? { teamA: 'Brotherhood', teamB: 'Esterni' }
+                : { teamA: 'Bianchi', teamB: 'Neri' };
+            const playedIds = getPlayedPlayerIds(match);
+            const votedIds = (match.votedPlayerIds ?? []).filter((id) =>
+              playedIds.includes(id),
+            );
+            const canVoteThisMatch = Boolean(authUser && playedIds.includes(authUser.uid));
+            const hasVotedThisMatch = Boolean(
+              authUser && votedIds.includes(authUser.uid),
+            );
+            const progressPercent = playedIds.length
+              ? (votedIds.length / playedIds.length) * 100
+              : 0;
+            return (
+              <article
+                key={match.id}
+                className="relative overflow-hidden rounded-[28px] border border-amber-300/40 bg-amber-400/[0.08] p-4 shadow-[0_18px_50px_rgba(245,158,11,0.12)] liquid-glass"
               >
-                Chiudi pagelle e completa la partita
-              </button>
-              )}
-            </div>
-          )}
+                <div className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-amber-400/25 blur-2xl" />
+                <div className="relative flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-amber-300/40 bg-amber-400/20 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-amber-100">
+                      <Flame className="h-3.5 w-3.5 text-amber-300" />
+                      Pagelle aperte • {match.mode}
+                    </div>
+                    <h3 className="text-base font-extrabold text-white">
+                      {labels.teamA}{' '}
+                      <span className="text-emerald-300">
+                        {match.score.teamA} - {match.score.teamB}
+                      </span>{' '}
+                      {labels.teamB}
+                    </h3>
+                    <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-200">
+                      <span>{match.dateLabel} • ore {match.time}</span>
+                      <span className="inline-flex items-center gap-1 font-semibold text-cyan-200">
+                        <MapPin className="h-3.5 w-3.5" /> {match.location}
+                      </span>
+                    </p>
+                    {match.votingDeadlineAtMs ? (
+                      <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-amber-300/30 bg-black/25 px-2.5 py-1 text-[12px] font-bold text-amber-100">
+                        <Clock className="h-3.5 w-3.5" />
+                        {formatVotingCountdown(match.votingDeadlineAtMs, now)} • scade{' '}
+                        {formatVotingDeadline(match.votingDeadlineAtMs)}
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-[12px] font-semibold text-amber-200">
+                        Chiusura manuale dell’admin
+                      </p>
+                    )}
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <span className="text-base font-extrabold text-white">
+                      {votedIds.length}/{playedIds.length}
+                    </span>
+                    <span className="block text-[11px] text-slate-300">hanno votato</span>
+                  </div>
+                </div>
+
+                <div className="relative mt-3 h-2 overflow-hidden rounded-full bg-black/40">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all duration-500"
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+                <p className="relative mt-1.5 text-[11px] text-slate-300">
+                  {votedIds.length
+                    ? `Hanno votato: ${votedIds
+                        .map((id) => playerById.get(id)?.name ?? 'Membro')
+                        .join(', ')}`
+                    : 'Ancora nessuno ha votato. Voti segreti fino a chiusura.'}
+                </p>
+
+                <div className="relative mt-3 space-y-2">
+                  {!canVoteThisMatch ? (
+                    <div className="rounded-2xl border border-white/15 bg-white/10 px-3 py-2.5 text-center text-xs font-semibold text-slate-200">
+                      Non hai giocato questa partita, quindi non puoi votare.
+                    </div>
+                  ) : hasVotedThisMatch ? (
+                    <>
+                      <div className="flex items-center justify-center gap-1.5 rounded-2xl border border-emerald-400/30 bg-emerald-500/15 px-3 py-2.5 text-xs font-bold text-emerald-100">
+                        <Check className="h-4 w-4" /> Hai già votato in segreto
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openMatchDetail(match.id)}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-amber-300/35 bg-amber-400/15 px-4 py-2.5 text-xs font-extrabold text-amber-100 active:scale-[0.98]"
+                      >
+                        Modifica voti <ChevronRight className="h-4 w-4" />
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => openMatchDetail(match.id)}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 px-4 py-3 text-sm font-extrabold text-slate-950 shadow-lg shadow-amber-500/20 active:scale-[0.98]"
+                    >
+                      <Star className="h-4 w-4 fill-slate-950" /> Vota ora
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
+                  )}
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => void handleCloseVoting(match.id)}
+                      className="w-full rounded-2xl border border-white/15 bg-white/10 px-3 py-2.5 text-xs font-bold text-white active:scale-[0.98]"
+                    >
+                      Termina pagelle ora (admin)
+                    </button>
+                  )}
+                </div>
+              </article>
+            );
+          })}
         </section>
       )}
 
@@ -279,6 +323,9 @@ export function HomeScreen() {
               </span>
             )}
           </div>
+          {formatPricePerPerson(upcomingMatch, selectedPlayerIds.length + guestCount) && (
+            <p className="mt-1 text-[12px] font-bold text-emerald-300">Quota campo: {formatPricePerPerson(upcomingMatch, selectedPlayerIds.length + guestCount)}</p>
+          )}
           <p className="text-[11px] leading-tight text-slate-400 mt-0.5">Creata da {upcomingMatch.createdByName}</p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <span className={`px-2.5 py-0.5 rounded-full border text-[12px] font-bold ${mySelectionStatus.kind === 'selected' ? 'bg-emerald-400/15 border-emerald-300/40 text-emerald-200' : mySelectionStatus.kind === 'waitlist' ? 'bg-amber-400/15 border-amber-300/40 text-amber-200' : 'bg-white/10 border-white/15 text-slate-300'}`}>
@@ -418,8 +465,14 @@ onClick={() => openMatchDetail(upcomingMatch.id)}
           <div className="mt-2 w-full">
             <MatchCountdown key={`${upcomingMatch.id}-${upcomingMatch.isoDate}-${upcomingMatch.time}`} match={upcomingMatch} />
           </div>
+          <AddToCalendarButtons
+            match={upcomingMatch}
+            confirmedNames={selectedPlayers.map((player) => player.name)}
+          />
         </section>
       )}
+
+      <PollSection />
 
       <section>
         <div className="flex items-center justify-between mb-2.5 px-1">

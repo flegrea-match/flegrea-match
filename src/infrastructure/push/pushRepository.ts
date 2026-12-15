@@ -157,7 +157,7 @@ export function createPushRepository(): PushRepository {
       const registration = await getRegistration();
       if (!registration) throw new Error('Service worker non disponibile.');
       await registration.showNotification('Flegrea Match', {
-        body: 'Notifica di prova riuscita: sei pronto per nuove partite e pagelle.',
+        body: 'Notifica di prova riuscita: sei pronto per partite, sondaggi, passaggi e pagelle.',
         icon: '/icon-192.png',
         badge: '/icon-192.png',
         tag: 'flegrea-match-test',
@@ -165,7 +165,7 @@ export function createPushRepository(): PushRepository {
       });
     },
 
-    async notify(type, matchId): Promise<PushNotifyResult> {
+    async notify(event): Promise<PushNotifyResult> {
       const auth = await getFirebaseAuth();
       const user = auth.currentUser;
       if (!user) throw new Error('Sessione scaduta.');
@@ -176,7 +176,7 @@ export function createPushRepository(): PushRepository {
           Authorization: `Bearer ${idToken}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ type, matchId }),
+        body: JSON.stringify(event),
         signal: AbortSignal.timeout(10_000),
       });
       const payload = (await response.json().catch(() => null)) as

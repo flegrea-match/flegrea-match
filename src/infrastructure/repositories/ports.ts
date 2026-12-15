@@ -2,15 +2,21 @@ import type {
   AuthUser,
   CreateMatchInput,
   EditMatchInput,
+  MatchMode,
   MatchRecord,
   MatchResultInput,
   MatchVote,
+  CarpoolState,
+  CreatePollInput,
+  MatchPoll,
   Player,
+  RideRequestChange,
   RsvpStatus,
   UserProfile,
 } from '../../domain/types';
+import type { AdminMatchCorrectionInput, AdminProfilePatch } from '../../domain/admin';
 import type { AvatarClaim } from '../../domain/avatars';
-import type { PushNotificationType, PushStatus } from '../../domain/push';
+import type { PushEventInput, PushStatus } from '../../domain/push';
 
 /**
  * Porte verso l'esterno. Stato e feature dipendono solo da queste
@@ -55,6 +61,17 @@ export interface ProfileRepository {
    * se appartiene a un altro.
    */
   ensureAvatarClaim(profile: UserProfile): Promise<EnsureAvatarClaimResult>;
+  /** Solo admin: tutti i profili, inclusi incompleti e sospesi. */
+  observeAllProfiles(
+    onChange: (profiles: UserProfile[]) => void,
+    onError: (error: Error) => void,
+  ): Unsubscribe;
+  /** Solo admin: modifica nome/numero/ruoli di un membro. */
+  adminUpdateProfile(uid: string, patch: AdminProfilePatch): Promise<void>;
+  /** Solo admin: libera avatar campione (claim + profilo in transazione). */
+  adminFreeAvatar(uid: string): Promise<void>;
+  /** Solo admin: sospende/riattiva accesso app (non sé stesso). */
+  adminSetSuspended(uid: string, suspended: boolean): Promise<void>;
 }
 
 export interface PlayerRepository {
@@ -82,10 +99,10 @@ export interface MatchRepository {
   setGuestCount(matchId: string, guestCount: number): Promise<void>;
   /**
    * Sposta un giocatore registrato in uno slot libero, in transazione.
-   * Utente normale: solo sé stesso. Admin: qualsiasi convocato.
+   * Tutti i membri: qualsiasi convocato, solo slot liberi.
    */
   setMatchSlot(matchId: string, playerId: string, slotId: string): Promise<void>;
-  /** Sposta un esterno stabile (guest-1..guest-5); solo creatore/admin. */
+  /** Sposta un esterno stabile (guest-1..guest-5); tutti i membri, slot liberi. */
   setGuestSlot(matchId: string, guestId: string, slotId: string): Promise<void>;
   /** Modifica giorno/orario/campo; creatore non su conclusa, admin sempre. */
   updateMatchDetails(matchId: string, input: EditMatchInput): Promise<void>;
@@ -93,9 +110,57 @@ export interface MatchRepository {
   deleteMatch(matchId: string): Promise<void>;
   /** Solo Antonio può salvare i link YouTube della partita. */
   setYoutubeLinks(matchId: string, links: string[]): Promise<void>;
+  /** Solo admin: conferma risultato e apre pagelle con scadenza 3-12 ore. */
   saveResult(matchId: string, result: MatchResultInput): Promise<void>;
   submitVotes(matchId: string, voterId: string, votes: Record<string, number>): Promise<void>;
+  /** Solo admin: chiude/finalizza pagelle e rivela medie/MVP. */
   closeVoting(matchId: string): Promise<void>;
+  /** Solo admin: cambio formato sicuro solo su partita programmata non terminata. */
+  adminUpdateMatchFormat(matchId: string, mode: MatchMode): Promise<void>;
+  /** Solo admin: correzione presenze/giocanti/gol/risultato. */
+  adminCorrectMatch(matchId: string, input: AdminMatchCorrectionInput): Promise<void>;
+  /** Solo admin: riapre pagelle concluse con nuova scadenza 3-12 ore. */
+  adminReopenVoting(matchId: string, votingDurationHours: number): Promise<void>;
+  /** Solo admin: azzera voti e riapre pagelle con scadenza 3-12 ore. */
+  adminResetVotes(matchId: string, votingDurationHours: number): Promise<void>;
+}
+
+export interface PollRepository {
+  observeGroupPolls(
+    groupId: string,
+    onChange: (polls: MatchPoll[]) => void,
+    onError: (error: Error) => void,
+  ): Unsubscribe;
+  /** Solo admin: creazione sondaggio con 2-6 opzioni validate. */
+  createPoll(groupId: string, poll: CreatePollInput): Promise<string>;
+  /** Voto/modifica voto solo per il proprio uid, sondaggio aperto. */
+  votePoll(pollId: string, uid: string, optionId: string): Promise<void>;
+  /** Solo admin; true solo se chiuso ora (per push dedupe). */
+  closePoll(pollId: string): Promise<boolean>;
+  /** Solo admin. */
+  deletePoll(pollId: string): Promise<void>;
+  /** Autisti e richieste passaggio di un sondaggio auto, realtime. */
+  observeCarpool(
+    pollId: string,
+    onChange: (state: CarpoolState) => void,
+    onError: (error: Error) => void,
+  ): Unsubscribe;
+  /** Dichiara/rimuove disponibilità a prendere la macchina. Admin può gestire altri. */
+  setCarDriver(pollId: string, uid: string, available: boolean): Promise<void>;
+  /** Richiede/cambia autista; restituisce versione per push dedupe. */
+  requestRide(
+    pollId: string,
+    passengerUid: string,
+    driverUid: string,
+  ): Promise<RideRequestChange>;
+  /** Passeggero annulla la propria richiesta; admin può annullare qualsiasi richiesta. */
+  cancelRideRequest(pollId: string, passengerUid: string): Promise<void>;
+  /** Autista accetta/rifiuta e può cambiare risposta; admin può gestire tutto. */
+  respondRideRequest(
+    pollId: string,
+    passengerUid: string,
+    accepted: boolean,
+  ): Promise<RideRequestChange>;
 }
 
 export interface PushNotifyResult {
@@ -110,7 +175,7 @@ export interface PushRepository {
   enable(uid: string): Promise<PushStatus>;
   disable(uid: string): Promise<PushStatus>;
   sendTest(): Promise<void>;
-  notify(type: PushNotificationType, matchId: string): Promise<PushNotifyResult>;
+  notify(event: PushEventInput): Promise<PushNotifyResult>;
 }
 
 export interface Repositories {
@@ -118,5 +183,6 @@ export interface Repositories {
   profiles: ProfileRepository;
   players: PlayerRepository;
   matches: MatchRepository;
+  polls: PollRepository;
   push: PushRepository;
 }

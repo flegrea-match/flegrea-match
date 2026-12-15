@@ -6,6 +6,7 @@ import type {
   RankedPlayer,
   StatSortKey,
 } from './types';
+import { countPlayerMvps } from './playerInsights';
 import { getPlayedPlayerIds } from './selection';
 
 /**
@@ -41,24 +42,26 @@ export function computePlayerStats(
   player: Player,
   startDate = '',
   endDate = '',
+  matches: readonly MatchRecord[] = [],
 ): PlayerStats {
-  const matches = player.history.filter((match) => {
+  const historyMatches = player.history.filter((match) => {
     if (startDate && match.isoDate < startDate) return false;
     if (endDate && match.isoDate > endDate) return false;
     return true;
   });
-  const votedMatches = matches.filter(
+  const votedMatches = historyMatches.filter(
     (match): match is PlayerMatchHistory & { matchVote: number } => match.matchVote !== null,
   );
 
   return {
-    presenze: matches.length,
-    gol: matches.reduce((acc, match) => acc + match.goals, 0),
+    presenze: historyMatches.length,
+    gol: historyMatches.reduce((acc, match) => acc + match.goals, 0),
     mediaVoto:
       votedMatches.length > 0
         ? votedMatches.reduce((acc, match) => acc + match.matchVote, 0) / votedMatches.length
         : 0,
-    matches,
+    mvpCount: countPlayerMvps(player.id, matches, startDate, endDate),
+    matches: historyMatches,
   };
 }
 
@@ -67,9 +70,13 @@ export function rankPlayers(
   sortBy: StatSortKey,
   startDate = '',
   endDate = '',
+  matches: readonly MatchRecord[] = [],
 ): RankedPlayer[] {
   return players
-    .map((player) => ({ ...player, stats: computePlayerStats(player, startDate, endDate) }))
+    .map((player) => ({
+      ...player,
+      stats: computePlayerStats(player, startDate, endDate, matches),
+    }))
     .sort((a, b) => {
       // Ordinamento sempre decrescente: metrica scelta, poi le altre
       // due come spareggio, infine nome per stabilità.

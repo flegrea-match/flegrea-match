@@ -5,10 +5,13 @@ import {
   Clock,
   MapPin,
   Swords,
+  Trophy,
   Users,
 } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
-import { canManageMatchOperations } from '../../domain/matchManagement';
+import { AddToCalendarButtons } from '../../components/ui/AddToCalendarButtons';
+import { formatPricePerPerson } from '../../domain/locations';
+import { getMatchMvps } from '../../domain/playerInsights';
 import { getDerivedMatchState } from '../../domain/matchState';
 import { getEffectiveMatchRole, sortPlayersByMatchRole } from '../../domain/matchRoles';
 import {
@@ -76,12 +79,12 @@ export function MatchDetailScreen() {
   const mySelectionStatus = authUser
     ? getSelectionStatus(match, authUser.uid)
     : { kind: 'not-confirmed' as const };
-  const canManage = canManageMatchOperations(match, authUser?.uid, authUser?.email);
   const title = match.mode === '5v5' ? 'Bianchi vs Neri' : 'Brotherhood vs Esterni';
   const scoreLabels =
     match.mode === '5v5'
       ? { teamA: 'Bianchi', teamB: 'Neri' }
       : { teamA: 'Brotherhood', teamB: 'Esterni' };
+  const mvps = getMatchMvps(match);
 
   return (
     <div className="relative z-10 flex flex-1 flex-col overflow-hidden">
@@ -126,6 +129,9 @@ export function MatchDetailScreen() {
                   <MapPin className="h-3.5 w-3.5 text-cyan-300" /> {match.location}
                 </span>
               </div>
+              {formatPricePerPerson(match, listedPlayers.length + (match.mode === '5v5' ? match.guestCount : 0)) && (
+                <p className="mt-1 text-[12px] font-bold text-emerald-300">Quota campo: {formatPricePerPerson(match, listedPlayers.length + (match.mode === '5v5' ? match.guestCount : 0))}</p>
+              )}
               <p className="mt-1 text-[11px] text-slate-500">Creata da {match.createdByName}</p>
             </div>
             <span className="shrink-0 rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-bold text-white">
@@ -151,7 +157,32 @@ export function MatchDetailScreen() {
             </div>
           )}
 
-          {canManage && match.status === 'scheduled' && state.isEnded && (
+          {match.status === 'scheduled' && (
+            <AddToCalendarButtons
+              match={match}
+              confirmedNames={listedPlayers.map((player) => player.name)}
+            />
+          )}
+
+          {mvps.length > 0 && (
+            <div className="mt-4 flex items-center gap-3 rounded-2xl border border-amber-300/40 bg-amber-400/15 px-4 py-3">
+              <Trophy className="h-6 w-6 shrink-0 text-amber-300" />
+              <div className="min-w-0">
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-amber-200">
+                  {mvps.length > 1 ? 'MVP condivisi' : 'MVP della partita'}
+                </p>
+                <p className="truncate text-sm font-bold text-white">
+                  {mvps.map((mvp) => playerById.get(mvp.playerId)?.name ?? 'Membro').join(' • ')}
+                  <span className="ml-2 text-amber-300">{mvps[0].vote.toFixed(2)}</span>
+                </p>
+                <p className="text-[11px] text-amber-100/70">
+                  Media più alta; a parità spareggiano i gol, poi MVP condiviso.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {isAdmin && match.status === 'scheduled' && state.isEnded && (
             <button
               type="button"
               onClick={() => openResultEntry(match.id)}
@@ -171,11 +202,7 @@ export function MatchDetailScreen() {
               <p className="text-[12px] text-slate-400">
                 {state.isEnded
                   ? 'Partita terminata: formazione in sola lettura.'
-                  : isAdmin
-                    ? 'Tocca un giocatore o un esterno, poi uno slot libero.'
-                    : canManage
-                      ? 'Tocca uno slot libero per spostarti o un esterno per spostarlo.'
-                      : 'Tocca uno slot libero per spostare il tuo avatar.'}
+                  : 'Tutti i membri possono formare le squadre: tocca un giocatore o un esterno, poi uno slot libero.'}
               </p>
             </div>
             <span className="shrink-0 rounded-full bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
@@ -187,8 +214,7 @@ export function MatchDetailScreen() {
             match={match}
             players={pitchPlayers}
             currentUserId={authUser?.uid}
-            isAdmin={isAdmin}
-            canManageGuests={canManage}
+            canManageFormation
             editable={!state.isEnded && match.status === 'scheduled'}
             slotSaving={slotSavingMatchId === match.id}
             onMovePlayer={(playerId, playerName, slotId, slotLabel) =>
