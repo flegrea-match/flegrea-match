@@ -167,7 +167,7 @@ finché l'utente sceglie preset/iniziale).
   resize/orientation/visualViewport e, in standalone, colma scarti
   safe-area plausibili con lo schermo logico. HTML/body/root/AppShell
   usano la variabile e lo sfondo gradiente arriva al bordo inferiore;
-  dock e contenuti mantengono `env(safe-area-inset-bottom)`.
+  dock principale/Admin abbassate di circa 11px (`max(2px, safe-area - 3px)`, sopra home indicator) e padding contenuti ridotti in pari misura.
 - Flusso partita Beta 0.9: `scheduled` terminata → creatore/admin
   segnano `score`, `resultEntered`, `playedPlayerIds`, `teamAssignments`
   congelate dalla formazione e `guestGoalsByGuest` esterni 5v5 → ogni

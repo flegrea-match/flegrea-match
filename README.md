@@ -80,7 +80,7 @@ spogliatoio Sì/No e passaggi in auto. Tutti i sondaggi si riferiscono
 alla prossima partita più vicina, uno solo per tipo (id deterministico
 `next-{matchId}-{kind}`; schedule senza partita `next-schedule-unlinked`),
 con duplicati legacy nascosti ed eliminabili dall'admin e ricreazione
-dopo chiusura/eliminazione. Per le auto non si indica il numero di
+dopo chiusura/eliminazione. In Home le tre icone sono un accordion esclusivo: sotto si vede solo il sondaggio/form selezionato, secondo tocco chiude, altra icona sostituisce. Per le auto non si indica il numero di
 posti: chi prende la macchina si segnala, gli altri gli richiedono un
 passaggio, l'autista accetta/rifiuta e entrambi possono modificare la
 scelta. In più «Richiedi passaggio a tutti» notifica i convocati della

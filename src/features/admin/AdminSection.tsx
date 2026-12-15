@@ -281,21 +281,20 @@ function MatchAdminCard({ match }: { match: MatchRecord }) {
           <p className="text-[12px] text-slate-400">Spunta confermati e giocanti. I giocanti devono essere tra i confermati.</p>
           <div className="space-y-1.5">
             {members.map((member) => (
-              <div key={member.uid} className="flex items-center gap-2 rounded-xl bg-white/[0.04] px-2.5 py-2">
-                <span className="min-w-0 flex-1 truncate text-xs font-bold text-white">{member.name}</span>
+              <div key={member.uid} className="flex flex-col gap-2 overflow-hidden rounded-xl bg-white/[0.04] p-2.5">
+                <div className="flex min-w-0 items-center gap-2"><span className="min-w-0 flex-1 truncate text-xs font-bold text-white">{member.name}</span>
                 <label className="flex items-center gap-1 text-[11px] text-slate-300"><input type="checkbox" checked={attendanceIn.includes(member.uid)} onChange={() => toggleAttendance(member.uid)} /> Confermato</label>
-                <label className="flex items-center gap-1 text-[11px] text-slate-300"><input type="checkbox" disabled={!attendanceIn.includes(member.uid)} checked={playedIds.includes(member.uid)} onChange={() => togglePlayed(member.uid)} /> Giocato</label>
-                <label className="flex items-center gap-1 text-[10px] font-bold text-slate-400">Gol<input aria-label={`Gol ${member.name}`} type="number" min={0} max={99} disabled={!playedIds.includes(member.uid)} value={goals[member.uid] ?? '0'} onChange={(e) => setGoals((current) => ({ ...current, [member.uid]: e.target.value }))} className="liquid-input w-12 px-2 py-1.5 text-center text-xs text-white disabled:opacity-40" /></label>
-                <label className="flex items-center gap-1 text-[10px] font-bold text-slate-400">Autogol<input aria-label={`Autogol ${member.name}`} type="number" min={0} max={99} disabled={!playedIds.includes(member.uid)} value={ownGoals[member.uid] ?? '0'} onChange={(e) => setOwnGoals((current) => ({ ...current, [member.uid]: e.target.value }))} className="liquid-input w-12 px-2 py-1.5 text-center text-xs text-white disabled:opacity-40" /></label>
+                <label className="flex items-center gap-1 text-[11px] text-slate-300"><input type="checkbox" disabled={!attendanceIn.includes(member.uid)} checked={playedIds.includes(member.uid)} onChange={() => togglePlayed(member.uid)} /> Giocato</label></div><div className="grid grid-cols-2 gap-2"><label className="flex min-w-0 items-center justify-between gap-2 rounded-lg bg-black/20 px-2 py-1 text-[11px] font-bold text-slate-300">Gol<input aria-label={`Gol ${member.name}`} type="number" min={0} max={99} disabled={!playedIds.includes(member.uid)} value={goals[member.uid] ?? '0'} onChange={(e) => setGoals((current) => ({ ...current, [member.uid]: e.target.value }))} className="liquid-input w-16 shrink-0 px-2 py-1.5 text-center text-xs text-white disabled:opacity-40" /></label>
+                <label className="flex min-w-0 items-center justify-between gap-2 rounded-lg bg-black/20 px-2 py-1 text-[11px] font-bold text-slate-300">Autogol<input aria-label={`Autogol ${member.name}`} type="number" min={0} max={99} disabled={!playedIds.includes(member.uid)} value={ownGoals[member.uid] ?? '0'} onChange={(e) => setOwnGoals((current) => ({ ...current, [member.uid]: e.target.value }))} className="liquid-input w-16 shrink-0 px-2 py-1.5 text-center text-xs text-white disabled:opacity-40" /></label></div>
               </div>
             ))}
           </div>
           {guestIdsForMatch(match).map((guestId) => (
-            <label key={guestId} className="flex items-center gap-2 rounded-xl bg-white/[0.04] px-2.5 py-2 text-xs font-bold text-white">
-              <span className="min-w-0 flex-1">Esterno {guestId.replace('guest-', '')} (gol)</span>
-              <label className="flex items-center gap-1 text-[10px] font-bold text-slate-400">Gol<input aria-label={`Gol esterno ${guestId.replace('guest-', '')}`} type="number" min={0} max={99} value={guestGoals[guestId] ?? '0'} onChange={(e) => setGuestGoals((current) => ({ ...current, [guestId]: e.target.value }))} className="liquid-input w-12 px-2 py-1.5 text-center text-xs text-white" /></label>
-              <label className="flex items-center gap-1 text-[10px] font-bold text-slate-400">Autogol<input aria-label={`Autogol esterno ${guestId.replace('guest-', '')}`} type="number" min={0} max={99} value={guestOwnGoals[guestId] ?? '0'} onChange={(e) => setGuestOwnGoals((current) => ({ ...current, [guestId]: e.target.value }))} className="liquid-input w-12 px-2 py-1.5 text-center text-xs text-white" /></label>
-            </label>
+            <div key={guestId} className="flex flex-col gap-2 overflow-hidden rounded-xl bg-white/[0.04] p-2.5 text-xs font-bold text-white">
+              <span className="min-w-0 truncate">Esterno {guestId.replace('guest-', '')}</span><div className="grid grid-cols-2 gap-2">
+              <label className="flex min-w-0 items-center justify-between gap-2 rounded-lg bg-black/20 px-2 py-1 text-[11px] font-bold text-slate-300">Gol<input aria-label={`Gol esterno ${guestId.replace('guest-', '')}`} type="number" min={0} max={99} value={guestGoals[guestId] ?? '0'} onChange={(e) => setGuestGoals((current) => ({ ...current, [guestId]: e.target.value }))} className="liquid-input w-12 px-2 py-1.5 text-center text-xs text-white" /></label>
+              <label className="flex min-w-0 items-center justify-between gap-2 rounded-lg bg-black/20 px-2 py-1 text-[11px] font-bold text-slate-300">Autogol<input aria-label={`Autogol esterno ${guestId.replace('guest-', '')}`} type="number" min={0} max={99} value={guestOwnGoals[guestId] ?? '0'} onChange={(e) => setGuestOwnGoals((current) => ({ ...current, [guestId]: e.target.value }))} className="liquid-input w-16 shrink-0 px-2 py-1.5 text-center text-xs text-white" /></label></div>
+            </div>
           ))}
           {fixedGoalkeepersInGoal.map((fixedGoalkeeper) => (
             <div key={fixedGoalkeeper.id} className="grid grid-cols-2 gap-2 rounded-xl border border-cyan-300/25 bg-cyan-400/[0.07] p-2.5">
@@ -583,7 +582,6 @@ export function AdminSection() {
     polls,
     upcomingMatch,
     now,
-    dataError,
     openMatchDetail,
     closeAdminPanel,
   } = useBrotherhood();
@@ -703,24 +701,8 @@ export function AdminSection() {
         </div>
       </header>
 
-      <main className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 pt-1 pb-[calc(env(safe-area-inset-bottom)+112px)] no-scrollbar">
-        <div className="liquid-glass space-y-3 rounded-[28px] p-4">
-          <p className="text-xs leading-relaxed text-slate-400">
-            Risolvi qui forfait, tabellini e pagelle a metà senza Firebase
-            Console; account Auth e password altrui restano nei collegamenti
-            sotto.
-          </p>
-          <p
-            className={`rounded-2xl border px-3 py-2 text-[11px] font-semibold leading-relaxed ${
-              dataError
-                ? 'border-rose-400/40 bg-rose-500/15 text-rose-100'
-                : 'border-emerald-300/30 bg-emerald-400/10 text-emerald-100'
-            }`}
-          >
-            {dataError
-              ? `Permessi/dati: errore rilevato (${dataError}). Controlla regole Firestore pubblicate.`
-              : 'Permessi: accesso admin attivo e dati caricati. Se un’azione dà “missing permission”, le regole Firestore pubblicate non sono aggiornate.'}
-          </p>
+      <main className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 pt-1 pb-[calc(env(safe-area-inset-bottom)+101px)] no-scrollbar">
+        <div className="liquid-glass rounded-[22px] p-2">
           <div className="grid grid-cols-2 gap-2">
             <a
               href={FIREBASE_AUTH_URL}
@@ -944,7 +926,7 @@ export function AdminSection() {
 
       <nav
         aria-label="Sezioni pannello admin"
-        className="absolute inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+8px)] z-30"
+        className="absolute inset-x-3 bottom-[max(2px,calc(env(safe-area-inset-bottom)-3px))] z-30"
       >
         <div className="ios-liquid-dock relative grid grid-cols-5 items-center rounded-[28px] p-1">
           <div

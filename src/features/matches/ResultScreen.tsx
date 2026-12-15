@@ -251,10 +251,8 @@ export function ResultScreen() {
             </label>
           </div>
           <p className="mt-3 text-[12px] leading-relaxed text-slate-400">
-            Dopo il salvataggio ogni giocante segna i propri gol e autogol
-            (autogol per gli avversari, −0,50 fantavoto). L’admin aprirà
-            le pagelle solo quando la somma gol di ogni squadra
-            coinciderà con questo risultato.
+            Ogni giocante segnerà i propri gol/autogol. Pagelle aperte
+            dall’admin solo quando le somme quadrano.
           </p>
         </section>
 
@@ -263,12 +261,8 @@ export function ResultScreen() {
             Chi ha giocato
           </h3>
           <p className="mb-3 mt-1 text-[12px] leading-relaxed text-slate-400">
-            Conferma i giocanti (massimo {memberCapacity} membri). Squadra
-            dalla formazione Bianchi/Neri; solo i giocanti dichiarano gol/autogol,
-            votano e accumulano statistiche.
-            {isAdmin
-              ? ' Come admin puoi anche correggere gol e autogol di tutti qui sotto.'
-              : ' Come creatore puoi correggere gli autogol di tutti; i gol li dichiara ognuno per sé.'}
+            Conferma chi ha giocato (max {memberCapacity}).
+            {isAdmin ? ' Puoi correggere gol e autogol di tutti.' : ' Puoi correggere gli autogol; i gol li dichiara ognuno.'}
           </p>
           {confirmedPlayers.length === 0 ? (
             <p className="text-xs text-slate-300">Nessun membro ha confermato la presenza.</p>
@@ -284,8 +278,9 @@ export function ResultScreen() {
                 return (
                   <div
                     key={player.id}
-                    className={`flex items-center gap-3 rounded-2xl border p-2.5 transition-colors ${present ? 'border-emerald-300/30 bg-emerald-400/10' : 'border-white/10 bg-white/[0.04] opacity-70'}`}
+                    className={`flex flex-col gap-2.5 overflow-hidden rounded-2xl border p-3 transition-colors ${present ? 'border-emerald-300/30 bg-emerald-400/10' : 'border-white/10 bg-white/[0.04] opacity-70'}`}
                   >
+                    <div className="flex min-w-0 items-center gap-3">
                     <button
                       type="button"
                       onClick={() => togglePlayed(player.id)}
@@ -303,7 +298,7 @@ export function ResultScreen() {
                     />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-xs font-bold text-white">{player.name}</p>
-                      <p className="text-[11px] text-slate-400">
+                      <p className="truncate text-[11px] text-slate-400">
                         {selectionLabel} • {getEffectiveMatchRole(resultMatch, player)}
                         {present && resultMatch.mode === '5v5'
                           ? ` • ${labels[assignments[player.id] ?? 'teamA']}`
@@ -315,8 +310,10 @@ export function ResultScreen() {
                             : ''}
                       </p>
                     </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
                     {isAdmin && (
-                      <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                      <label className="flex min-w-0 items-center justify-between gap-2 rounded-xl bg-black/20 px-2.5 py-1.5 text-[11px] font-bold text-slate-300">
                         Gol
                         <input
                           type="number"
@@ -332,11 +329,11 @@ export function ResultScreen() {
                               [player.id]: event.target.value,
                             }))
                           }
-                          className="liquid-input w-14 rounded-xl py-2 text-center text-sm font-bold text-white disabled:opacity-40"
+                          className="liquid-input w-16 shrink-0 rounded-xl px-2 py-2 text-center text-sm font-bold text-white disabled:opacity-40"
                         />
                       </label>
                     )}
-                    <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                    <label className={`flex min-w-0 items-center justify-between gap-2 rounded-xl bg-black/20 px-2.5 py-1.5 text-[11px] font-bold text-slate-300 ${isAdmin ? '' : 'col-span-2'}`}>
                       Autogol
                       <input
                         type="number"
@@ -351,9 +348,10 @@ export function ResultScreen() {
                             [player.id]: event.target.value,
                           }))
                         }
-                        className="liquid-input w-12 rounded-xl py-2 text-center text-sm font-bold text-white disabled:opacity-40"
+                        className="liquid-input w-16 shrink-0 rounded-xl px-2 py-2 text-center text-sm font-bold text-white disabled:opacity-40"
                       />
                     </label>
+                    </div>
                   </div>
                 );
               })}
@@ -381,21 +379,21 @@ export function ResultScreen() {
                 Gol e autogol esterni temporanei
               </h4>
               <p className="text-[12px] text-slate-400">
-                Gli esterni non hanno account: assegna tu gol e autogol, servono
-                per far quadrare le somme Bianchi/Neri (autogol per gli avversari).
+Assegna gol e autogol degli esterni per far quadrare le somme.
               </p>
               {guestIds.map((guestId) => (
-                <label
+                <div
                   key={guestId}
-                  className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-2.5 text-xs font-bold text-white"
+                  className="flex flex-col gap-2.5 overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] p-3 text-xs font-bold text-white"
                 >
-                  <span className="min-w-0 flex-1">
+                  <span className="min-w-0 truncate">
                     Esterno {guestId.replace('guest-', '')}
                     <span className="ml-1.5 text-[10px] font-extrabold uppercase text-slate-400">
                       {labels[assignments[guestId] ?? 'teamA']}
                     </span>
                   </span>
-                  <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
+                  <div className="grid grid-cols-2 gap-2">
+                  <label className="flex min-w-0 items-center justify-between gap-2 rounded-xl bg-black/20 px-2.5 py-1.5 text-[11px] font-bold text-slate-300">
                     Gol
                     <input
                       type="number"
@@ -410,10 +408,10 @@ export function ResultScreen() {
                           [guestId]: event.target.value,
                         }))
                       }
-                      className="liquid-input w-14 rounded-xl py-2 text-center text-sm font-bold text-white"
+                      className="liquid-input w-16 shrink-0 rounded-xl px-2 py-2 text-center text-sm font-bold text-white"
                     />
-                  </span>
-                  <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
+                  </label>
+                  <label className="flex min-w-0 items-center justify-between gap-2 rounded-xl bg-black/20 px-2.5 py-1.5 text-[11px] font-bold text-slate-300">
                     Autogol
                     <input
                       type="number"
@@ -427,10 +425,11 @@ export function ResultScreen() {
                           [guestId]: event.target.value,
                         }))
                       }
-                      className="liquid-input w-12 rounded-xl py-2 text-center text-sm font-bold text-white"
+                      className="liquid-input w-16 shrink-0 rounded-xl px-2 py-2 text-center text-sm font-bold text-white"
                     />
-                  </span>
-                </label>
+                  </label>
+                  </div>
+                </div>
               ))}
             </div>
           )}

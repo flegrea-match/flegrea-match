@@ -319,18 +319,19 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
           {showAdminCorrection && (
             <div className="space-y-1.5">
               {playedPlayers.map((player) => (
-                <label
+                <div
                   key={player.id}
-                  className="flex items-center gap-2 rounded-xl bg-white/[0.04] px-2.5 py-2 text-xs font-bold text-white"
+                  className="flex flex-col gap-2 overflow-hidden rounded-xl bg-white/[0.04] p-2.5 text-xs font-bold text-white"
                 >
-                  <span className="min-w-0 flex-1 truncate">
+                  <span className="min-w-0 truncate">
                     {player.name}
                     <span className="ml-1.5 text-[10px] font-extrabold uppercase text-slate-400">
                       {labels[assignments[player.id] ?? 'teamA']}
                     </span>
                   </span>
+                  <div className="grid grid-cols-2 gap-2">
                   {isAdmin && (
-                    <label className="flex items-center gap-1 text-[10px] font-bold text-slate-400">
+                    <label className="flex min-w-0 items-center justify-between gap-2 rounded-lg bg-black/20 px-2 py-1 text-[11px] font-bold text-slate-300">
                       Gol
                       <input
                         aria-label={`Gol ${player.name}`}
@@ -346,7 +347,7 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
                             [player.id]: event.target.value,
                           }))
                         }
-                        className="liquid-input w-14 rounded-xl px-2 py-1.5 text-center text-sm font-extrabold text-white"
+                        className="liquid-input w-16 shrink-0 rounded-xl px-2 py-1.5 text-center text-sm font-extrabold text-white"
                       />
                     </label>
                   )}
@@ -365,10 +366,11 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
                           [player.id]: event.target.value,
                         }))
                       }
-                      className="liquid-input w-14 rounded-xl px-2 py-1.5 text-center text-sm font-extrabold text-white"
+                      className="liquid-input w-16 shrink-0 rounded-xl px-2 py-1.5 text-center text-sm font-extrabold text-white"
                     />
                   </label>
-                </label>
+                  </div>
+                </div>
               ))}
               {isAdmin && fixedGoalkeepersInGoal.map((fixedGoalkeeper) => (
                 <div key={fixedGoalkeeper.id} className="grid grid-cols-2 gap-2 rounded-xl border border-cyan-300/25 bg-cyan-400/[0.07] p-2.5">
@@ -384,18 +386,19 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
                 </div>
               ))}
               {guestIds.map((guestId) => (
-                <label
+                <div
                   key={guestId}
-                  className="flex items-center gap-2 rounded-xl bg-white/[0.04] px-2.5 py-2 text-xs font-bold text-white"
+                  className="flex flex-col gap-2 overflow-hidden rounded-xl bg-white/[0.04] p-2.5 text-xs font-bold text-white"
                 >
-                  <span className="min-w-0 flex-1 truncate">
+                  <span className="min-w-0 truncate">
                     Esterno {guestId.replace('guest-', '')}
                     <span className="ml-1.5 text-[10px] font-extrabold uppercase text-slate-400">
                       {labels[assignments[guestId] ?? 'teamA']}
                     </span>
                   </span>
+                  <div className="grid grid-cols-2 gap-2">
                   {isAdmin && (
-                    <label className="flex items-center gap-1 text-[10px] font-bold text-slate-400">
+                    <label className="flex min-w-0 items-center justify-between gap-2 rounded-lg bg-black/20 px-2 py-1 text-[11px] font-bold text-slate-300">
                       Gol
                       <input
                         aria-label={`Gol esterno ${guestId.replace('guest-', '')}`}
@@ -411,7 +414,7 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
                             [guestId]: event.target.value,
                           }))
                         }
-                        className="liquid-input w-14 rounded-xl px-2 py-1.5 text-center text-sm font-extrabold text-white"
+                        className="liquid-input w-16 shrink-0 rounded-xl px-2 py-1.5 text-center text-sm font-extrabold text-white"
                       />
                     </label>
                   )}
@@ -430,10 +433,11 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
                           [guestId]: event.target.value,
                         }))
                       }
-                      className="liquid-input w-14 rounded-xl px-2 py-1.5 text-center text-sm font-extrabold text-white"
+                      className="liquid-input w-16 shrink-0 rounded-xl px-2 py-1.5 text-center text-sm font-extrabold text-white"
                     />
                   </label>
-                </label>
+                  </div>
+                </div>
               ))}
               <button
                 type="button"

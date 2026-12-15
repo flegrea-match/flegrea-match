@@ -8,7 +8,6 @@ import {
   HelpCircle,
   MapPin,
   MessageCircle,
-  Plus,
   Star,
   Swords,
   Users,
@@ -61,6 +60,7 @@ function MatchCountdown({ match }: { match: MatchRecord }) {
 export function HomeScreen() {
   const {
     setScreenMode,
+    setActiveTab,
     authUser,
     profile,
     isAdmin,
@@ -111,10 +111,23 @@ export function HomeScreen() {
 
   return (
     <>
-      <div className="flex items-center justify-between px-1">
-        <div>
+      <div className="flex items-center gap-3 px-1">
+        <button
+          type="button"
+          onClick={() => setActiveTab('profile')}
+          aria-label="Vai al tuo profilo"
+          className="shrink-0 rounded-full ring-2 ring-emerald-300/40 transition-transform active:scale-95"
+        >
+          <PlayerAvatar
+            name={profile?.name || 'Membro'}
+            color={profile?.avatarGradient || 'from-emerald-400 to-cyan-500'}
+            avatarUrl={profile?.avatarUrl || undefined}
+            className="h-11 w-11 text-base"
+          />
+        </button>
+        <div className="min-w-0">
           <span className="text-[12px] text-slate-400 block">Spogliatoio attivo</span>
-          <h3 className="text-base font-bold text-white">
+          <h3 className="truncate text-base font-bold text-white">
             Ciao, {profile?.name || 'membro'}
             {isAdmin && (
               <span className="ml-2 align-middle rounded-full border border-amber-300/40 bg-amber-400/15 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-200">
@@ -123,14 +136,6 @@ export function HomeScreen() {
             )}
           </h3>
         </div>
-        <button
-          type="button"
-          onClick={() => setScreenMode('createMatch')}
-          className="liquid-btn-emerald px-3.5 py-2 rounded-full text-xs font-bold text-white flex items-center gap-1.5 active:scale-95 transition-transform cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Nuova Partita</span>
-        </button>
       </div>
 
       {dataError && (
