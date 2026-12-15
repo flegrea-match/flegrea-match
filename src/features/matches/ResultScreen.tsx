@@ -17,7 +17,7 @@ import { getMemberCapacity, getSelectedPlayerIds } from '../../domain/selection'
  * Domenico admin. Qui si confermano giocanti, squadre e gol degli
  * esterni temporanei; gol/autogol dei membri li dichiara ognuno per sé
  * (creatore/admin correggono gli autogol, l'admin anche i gol). Le pagelle le apre solo l'admin
- * dal dettaglio quando le somme quadrano.
+ * dal dettaglio quando dichiarazioni interne ed eventuali eccessi sono a posto.
  */
 export function ResultScreen() {
   const {
@@ -251,8 +251,9 @@ export function ResultScreen() {
             </label>
           </div>
           <p className="mt-3 text-[12px] leading-relaxed text-slate-400">
-            Ogni giocante segnerà i propri gol/autogol. Pagelle aperte
-            dall’admin solo quando le somme quadrano.
+            Ogni giocante segnerà i propri gol/autogol. Con esterni
+            temporanei i gol mancanti restano attribuiti a loro; senza
+            esterni la somma deve quadrare con il risultato.
           </p>
         </section>
 
@@ -379,7 +380,7 @@ export function ResultScreen() {
                 Gol e autogol esterni temporanei
               </h4>
               <p className="text-[12px] text-slate-400">
-Assegna gol e autogol degli esterni per far quadrare le somme.
+Assegna gol e autogol degli esterni se li conosci: quelli non assegnati restano attribuiti agli esterni e non bloccano le pagelle.
               </p>
               {guestIds.map((guestId) => (
                 <div

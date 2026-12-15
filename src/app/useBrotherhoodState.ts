@@ -1213,7 +1213,7 @@ export function useBrotherhoodState() {
       setActiveTab('matches');
       setScreenMode('matchDetail');
       triggerToast(
-        'Risultato salvato. Ora ogni giocante segna i propri gol e autogol; l’admin aprirà le pagelle quando le somme quadrano.',
+        'Risultato salvato. Ora ogni giocante segna i propri gol e autogol; con esterni temporanei i gol mancanti restano attribuiti a loro.',
       );
       return true;
     } catch (error) {

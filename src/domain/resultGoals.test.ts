@@ -95,7 +95,7 @@ describe('resultGoals', () => {
     ]);
   });
 
-  it('segnala mancanti, mancano gol ed eccesso per squadra', () => {
+  it('segnala interni mancanti ed eccesso; differenza con esterni non blocca', () => {
     const current = match({
       goalsByUser: { a: 4, c: 1 },
       guestGoalsByGuest: { 'guest-2': 0 },
@@ -108,7 +108,86 @@ describe('resultGoals', () => {
     expect(check.missingGuestIds).toEqual(['guest-1']);
     expect(check.blockers.join(' ')).toContain('Mancano i gol di: B, D');
     expect(check.blockers.join(' ')).toContain('Bianchi: dichiarati 4/3');
+    expect(check.blockers.join(' ')).not.toContain('Neri: dichiarati 1/2');
+    expect(check.teams[1]).toMatchObject({
+      hasTemporaryGuests: true,
+      guestAttributedGoals: 1,
+      balanced: true,
+    });
+  });
+
+  it('con esterni temporanei la somma inferiore è attribuita a loro e non blocca', () => {
+    const current = match({
+      score: { teamA: 5, teamB: 4 },
+      goalsByUser: { a: 2, b: 0, c: 1, d: 0 },
+      guestGoalsByGuest: {},
+    });
+    const check = checkResultGoals(current, current.teamAssignments!);
+    expect(check.missingGuestIds).toEqual(['guest-1', 'guest-2']);
+    expect(check.teams).toEqual([
+      expect.objectContaining({ declared: 2, expected: 5, guestAttributedGoals: 3, balanced: true }),
+      expect.objectContaining({ declared: 1, expected: 4, guestAttributedGoals: 3, balanced: true }),
+    ]);
+    expect(check.blockers).toEqual([]);
+    expect(check.readyToOpenVoting).toBe(true);
+  });
+
+  it('senza esterni la somma deve quadrare esattamente', () => {
+    const current = match({
+      guestCount: 0,
+      guestSlotOverrides: {},
+      guestGoalsByGuest: {},
+      score: { teamA: 3, teamB: 2 },
+      goalsByUser: { a: 2, b: 0, c: 1, d: 0 },
+      teamAssignments: { a: 'teamA', b: 'teamA', c: 'teamB', d: 'teamB' },
+    });
+    const check = checkResultGoals(current, current.teamAssignments!);
+    expect(check.readyToOpenVoting).toBe(false);
+    expect(check.blockers.join(' ')).toContain('Bianchi: dichiarati 2/3');
     expect(check.blockers.join(' ')).toContain('Neri: dichiarati 1/2');
+  });
+
+  it('esterno in una sola squadra non copre la differenza dell’altra', () => {
+    const current = match({
+      guestCount: 1,
+      guestSlotOverrides: { 'guest-1': 'white-es' },
+      guestGoalsByGuest: {},
+      score: { teamA: 3, teamB: 2 },
+      goalsByUser: { a: 2, b: 0, c: 1, d: 0 },
+      teamAssignments: { a: 'teamA', b: 'teamA', c: 'teamB', d: 'teamB', 'guest-1': 'teamA' },
+    });
+    const check = checkResultGoals(current, current.teamAssignments!);
+    expect(check.teams[0]).toMatchObject({ guestAttributedGoals: 1, balanced: true });
+    expect(check.teams[1]).toMatchObject({ guestAttributedGoals: 0, balanced: false });
+    expect(check.readyToOpenVoting).toBe(false);
+    expect(check.blockers.join(' ')).toContain('Neri: dichiarati 1/2');
+  });
+
+  it('con esterni un eccesso resta bloccante', () => {
+    const current = match({
+      score: { teamA: 2, teamB: 2 },
+      goalsByUser: { a: 3, b: 0, c: 1, d: 0 },
+      guestGoalsByGuest: { 'guest-1': 0, 'guest-2': 0 },
+    });
+    const check = checkResultGoals(current, current.teamAssignments!);
+    expect(check.readyToOpenVoting).toBe(false);
+    expect(check.teams[0]).toMatchObject({ difference: -1, guestAttributedGoals: 0, balanced: false });
+    expect(check.blockers.join(' ')).toContain('eccesso di 1');
+  });
+
+  it('autogol conta agli avversari e il resto può restare agli esterni', () => {
+    const current = match({
+      score: { teamA: 3, teamB: 3 },
+      goalsByUser: { a: 1, b: 0, c: 1, d: 0 },
+      ownGoalsByUser: { a: 0, b: 1, c: 0, d: 0 },
+      guestGoalsByGuest: {},
+    });
+    const check = checkResultGoals(current, current.teamAssignments!);
+    expect(check.teams).toEqual([
+      expect.objectContaining({ declared: 1, guestAttributedGoals: 2 }),
+      expect.objectContaining({ declared: 2, guestAttributedGoals: 1 }),
+    ]);
+    expect(check.readyToOpenVoting).toBe(true);
   });
 
   it('risultato mancante blocca anche con 0-0', () => {

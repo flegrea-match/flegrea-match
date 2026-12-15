@@ -303,7 +303,7 @@ function MatchAdminCard({ match }: { match: MatchRecord }) {
               <label className="text-[11px] font-bold text-slate-300">Rigori parati<input aria-label={`Rigori parati ${fixedGoalkeeper.name}`} type="number" min={0} max={99} value={goalkeeperPenaltySaves[fixedGoalkeeper.id] ?? '0'} onChange={(e) => setGoalkeeperPenaltySaves((current) => ({ ...current, [fixedGoalkeeper.id]: e.target.value }))} className="liquid-input mt-1 w-full px-2 py-1.5 text-center text-xs text-white" /></label>
             </div>
           ))}
-          <p className="text-[11px] leading-relaxed text-slate-400">La correzione admin deve far quadrare somma gol per squadra (autogol per gli avversari) e risultato, altrimenti non viene salvata.</p>
+          <p className="text-[11px] leading-relaxed text-slate-400">La correzione admin non può superare il risultato; senza esterni temporanei in una squadra la somma deve quadrare, con esterni può essere inferiore (autogol per gli avversari).</p>
           <button type="button" disabled={busy} onClick={() => void handleAdminCorrectMatch(match.id, { attendanceIn, playedPlayerIds: playedIds, goalsByUser: Object.fromEntries(playedIds.map((id) => [id, Number(goals[id] ?? 0)])), ownGoalsByUser: Object.fromEntries(playedIds.map((id) => [id, Number(ownGoals[id] ?? 0)])), guestGoalsByGuest: Object.fromEntries(guestIdsForMatch(match).map((id) => [id, Number(guestGoals[id] ?? 0)])), guestOwnGoalsByGuest: Object.fromEntries(guestIdsForMatch(match).map((id) => [id, Number(guestOwnGoals[id] ?? 0)])), savesByUser: Object.fromEntries(fixedGoalkeepersInGoal.map((fixedGoalkeeper) => [fixedGoalkeeper.id, Number(goalkeeperSaves[fixedGoalkeeper.id] ?? 0)])), penaltySavesByUser: Object.fromEntries(fixedGoalkeepersInGoal.map((fixedGoalkeeper) => [fixedGoalkeeper.id, Number(goalkeeperPenaltySaves[fixedGoalkeeper.id] ?? 0)])), teamAssignments: deriveTeamAssignments(match, playedIds.map((id) => friends.find((player) => player.id === id)).filter((player): player is Player => Boolean(player))), score: { teamA: Number(teamA), teamB: Number(teamB) } }).then((ok) => { if (ok) setEditingCorrection(false); })} className="liquid-btn-emerald w-full rounded-2xl py-2.5 text-xs font-bold text-white disabled:opacity-50">Salva correzione admin</button>
         </div>
       )}
@@ -755,7 +755,7 @@ export function AdminSection() {
                     : !match.resultEntered
                       ? 'Risultato mancante.'
                       : check.readyToOpenVoting
-                        ? 'Gol quadrano: puoi aprire le pagelle.'
+                        ? 'Gol a posto: puoi aprire le pagelle.'
                         : check.blockers.join(' ');
                 return (
                   <button
@@ -911,7 +911,7 @@ export function AdminSection() {
         <div className="space-y-3">
           <p className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
             <Star className="h-3.5 w-3.5 text-amber-300" />
-            Apri solo a somme quadrate, oppure sblocca con motivo visibile.
+            Apri quando dichiarazioni interne e somme sono a posto (con esterni i gol mancanti restano a loro), oppure sblocca con motivo visibile.
             Proroga, chiudi parziale, riapri e azzera singoli voti da qui.
           </p>
           {pagelleMatches.length === 0 && (

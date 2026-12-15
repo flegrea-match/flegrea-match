@@ -53,7 +53,7 @@ describe('validazioni Admin', () => {
           score: { teamA: 3, teamB: 2 },
         },
       ).ok,
-    ).toBe(false);
+    ).toBe(true); // Bianchi 2/3: 1 gol resta attribuito all'esterno
     expect(
       validateAdminMatchCorrection(
         { mode: '5v5', guestCount: 2 },
@@ -86,6 +86,48 @@ describe('validazioni Admin', () => {
         penaltySavesByUser: { a: 1, b: 0 },
       },
     });
+
+    // Eccesso con esterni: sempre errore.
+    expect(
+      validateAdminMatchCorrection(
+        { mode: '5v5', guestCount: 1 },
+        {
+          attendanceIn: ['a', 'b'],
+          playedPlayerIds: ['a', 'b'],
+          goalsByUser: { a: 3, b: 0 },
+          guestGoalsByGuest: { 'guest-1': 0 },
+          teamAssignments: { a: 'teamA', b: 'teamB', 'guest-1': 'teamA' },
+          score: { teamA: 2, teamB: 0 },
+        },
+      ).ok,
+    ).toBe(false);
+    // Esterno solo Bianchi: Neri senza esterni deve quadrare.
+    expect(
+      validateAdminMatchCorrection(
+        { mode: '5v5', guestCount: 1 },
+        {
+          attendanceIn: ['a', 'b'],
+          playedPlayerIds: ['a', 'b'],
+          goalsByUser: { a: 1, b: 0 },
+          guestGoalsByGuest: { 'guest-1': 0 },
+          teamAssignments: { a: 'teamA', b: 'teamB', 'guest-1': 'teamA' },
+          score: { teamA: 2, teamB: 1 },
+        },
+      ).ok,
+    ).toBe(false);
+    // Tutti interni: somma inferiore non salvabile.
+    expect(
+      validateAdminMatchCorrection(
+        { mode: '5v5', guestCount: 0 },
+        {
+          attendanceIn: ['a', 'b'],
+          playedPlayerIds: ['a', 'b'],
+          goalsByUser: { a: 1, b: 1 },
+          teamAssignments: { a: 'teamA', b: 'teamB' },
+          score: { teamA: 2, teamB: 1 },
+        },
+      ).ok,
+    ).toBe(false);
     // Autogol Bianchi conta per i Neri: 2-1 quadra, 2-0 no.
     expect(
       validateAdminMatchCorrection(

@@ -174,9 +174,12 @@ finché l'utente sceglie preset/iniziale).
   giocante dichiara propri gol e autogol (`goalsByUser` chiave assente =
   mancante, `ownGoalsByUser` insieme), creatore/admin correggono
   autogol (anche esterni temporanei `guestOwnGoalsByGuest`) e admin tutti i gol → `domain/resultGoals.ts` verifica
-  dichiarazioni complete e somme Bianchi/Neri o Brotherhood 8v8,
+  dichiarazioni interne complete e somme Bianchi/Neri o Brotherhood 8v8,
   contando gli autogol per gli avversari (8v8: autogol Brotherhood
-  agli Esterni, somma Brotherhood intatta) →
+  agli Esterni, somma Brotherhood intatta). Senza esterni temporanei in
+  una squadra la somma deve essere esatta; con esterni può essere
+  inferiore (`guestAttributedGoals`, nessun blocco), mentre l'eccesso
+  blocca sempre →
   solo admin apre pagelle 3–12 ore (sblocco somme solo con
   `goalsOverrideReason` visibile) → `voting` segreto: membri giocanti votano/modificano, vedono solo
   progresso/chi ha votato (`votedPlayerIds`) e i propri voti; rules negano

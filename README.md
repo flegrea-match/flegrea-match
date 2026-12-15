@@ -105,7 +105,10 @@ parati restano statistiche dei portieri fissi designati. Ogni giocante dichiara
 propri gol e autogol (`ownGoalsByUser`); creatore/admin correggono gli
 autogol (anche esterni temporanei 5v5, `guestOwnGoalsByGuest`), l'admin anche i gol. Nelle somme gli autogol contano per gli
 avversari (5v5 Bianchi/Neri; in 8v8 un autogol Brotherhood conta per gli
-Esterni e non rompe la somma Brotherhood). Fantavoto con breakdown e
+Esterni e non rompe la somma Brotherhood). La somma deve quadrare
+esattamente solo senza esterni temporanei in quella squadra: con esterni
+può essere inferiore e i gol mancanti restano attribuiti a loro senza
+bloccare le pagelle; un eccesso resta invece un errore. Fantavoto con breakdown e
 colori voto (<6 rosso, 6–6,5 giallo, >6,5 verde) in pagelle concluse,
 Top 5/Flop 5 giornata, Classifiche (ordinamento Fantavoto), popup,
 Profilo e immagine/testo WhatsApp.
