@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { buildPushNotification, getVotingPlayerIds, selectPushRecipients } from './push';
+import {
+  buildPollPushNotification,
+  buildPushNotification,
+  buildRidePushNotification,
+  getVotingPlayerIds,
+  selectAllPushRecipientsExcept,
+  selectPushRecipients,
+  selectPushRecipientsByUid,
+} from './push';
 import type { MatchRecord } from './types';
 
 const match: MatchRecord = {
@@ -52,6 +60,72 @@ describe('notifiche push Brotherhood', () => {
 
   it('usa selectedPlayerIds se playedPlayerIds non è ancora presente', () => {
     expect(getVotingPlayerIds({ ...match, selectedPlayerIds: ['matteo'] })).toEqual(['matteo']);
+  });
+
+  it('modifica partita avvisa solo confermati escluso chi modifica', () => {
+    expect(
+      selectPushRecipients(subscriptions, 'matchUpdated', match, 'domenico').map((s) => s.uid),
+    ).toEqual(['andrea', 'matteo']);
+  });
+
+  it('pagelle chiuse avvisano solo giocanti escluso admin', () => {
+    const playedMatch = { ...match, status: 'completed' as const, playedPlayerIds: ['andrea', 'luca'] };
+    expect(
+      selectPushRecipients(subscriptions, 'votingClosed', playedMatch, 'domenico').map((s) => s.uid),
+    ).toEqual(['andrea', 'luca']);
+    expect(buildPushNotification('votingClosed', playedMatch)).toMatchObject({
+      title: 'Pagelle chiuse',
+      url: '/?view=pagelle',
+    });
+  });
+
+  it('sondaggio nuovo/chiuso a tutti tranne admin creatore', () => {
+    expect(selectAllPushRecipientsExcept(subscriptions, 'domenico').map((s) => s.uid)).toEqual([
+      'andrea',
+      'matteo',
+      'luca',
+    ]);
+    expect(
+      buildPollPushNotification('newPoll', {
+        id: 'poll-1',
+        question: 'Chi viene in auto e quanti posti ha?',
+        kind: 'carpool',
+      }),
+    ).toMatchObject({ title: 'Passaggi in auto', url: '/?view=polls' });
+    expect(
+      buildPollPushNotification(
+        'pollClosed',
+        { id: 'poll-1', question: 'Quando giochiamo?', kind: 'schedule' },
+        'Risultato: venerdì ore 21:00 (5 voti).',
+      ).body,
+    ).toContain('Risultato');
+  });
+
+  it('passaggi avvisano solo autista o passeggero interessato', () => {
+    expect(selectPushRecipientsByUid(subscriptions, ['andrea']).map((s) => s.uid)).toEqual([
+      'andrea',
+    ]);
+    expect(
+      buildRidePushNotification('rideRequested', {
+        pollId: 'poll-1',
+        passengerName: 'Luca',
+        driverName: 'Andrea',
+      }),
+    ).toMatchObject({ title: 'Richiesta di passaggio', url: '/?view=polls' });
+    expect(
+      buildRidePushNotification('rideAccepted', {
+        pollId: 'poll-1',
+        passengerName: 'Luca',
+        driverName: 'Andrea',
+      }).title,
+    ).toContain('Passaggio accettato');
+    expect(
+      buildRidePushNotification('rideRejected', {
+        pollId: 'poll-1',
+        passengerName: 'Luca',
+        driverName: 'Andrea',
+      }).title,
+    ).toBe('Passaggio rifiutato');
   });
 
   it('costruisce testi e deep link server-side dai dati partita', () => {

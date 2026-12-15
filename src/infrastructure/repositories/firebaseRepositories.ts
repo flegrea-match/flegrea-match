@@ -8,6 +8,7 @@ import {
 import {
   addDoc,
   collection,
+  deleteField,
   doc,
   getDocs,
   onSnapshot,
@@ -15,6 +16,7 @@ import {
   getDoc,
   runTransaction,
   serverTimestamp,
+  Timestamp,
   writeBatch,
   where,
   type DocumentData,
@@ -34,6 +36,7 @@ import {
   canDeleteMatch,
   canEditMatch,
   canManageMatchOperations,
+  canManageVoting,
   canMoveRegisteredPlayer,
   isAdminEmail,
   validateMatchEdit,
@@ -56,13 +59,33 @@ import {
   nextAttendance,
   selectedFromAttendance,
 } from '../../domain/selection';
+import {
+  canAdminChangeMatchFormat,
+  validateAdminMatchCorrection,
+  validateAdminProfilePatch,
+} from '../../domain/admin';
+import {
+  validateCarpoolPollInput,
+  validatePollInput,
+  validateYesNoPollInput,
+} from '../../domain/polls';
+import { canRequestRide } from '../../domain/carpool';
+import {
+  computeFinalMatchVotes,
+  submittedVoterIds,
+  votingDeadlineFromHours,
+} from '../../domain/voting';
 import { canEditYoutubeLinks, sanitizeYoutubeLinks } from '../../domain/youtubeLinks';
 import type {
+  CarDriver,
   MatchAttendance,
   MatchMode,
+  MatchPoll,
+  PollOption,
   MatchRecord,
   MatchStatus,
   Player,
+  RideRequest,
   Role,
   UserProfile,
 } from '../../domain/types';
@@ -190,6 +213,7 @@ function mapProfile(uid: string, data: DocumentData): UserProfile {
     avatarUrl: stringValue(data.avatarUrl),
     avatarGradient: stringValue(data.avatarGradient, AVATAR_GRADIENTS[0]),
     isProfileCompleted: data.isProfileCompleted === true,
+    suspended: data.suspended === true,
   };
 }
 
@@ -250,6 +274,10 @@ function mapMatch(snapshot: QueryDocumentSnapshot<DocumentData>): MatchRecord {
     dateLabel: stringValue(data.dateLabel),
     time: stringValue(data.time),
     location: stringValue(data.location),
+    pricePerPerson:
+      typeof data.pricePerPerson === 'number' && Number.isFinite(data.pricePerPerson)
+        ? data.pricePerPerson
+        : undefined,
     createdBy: stringValue(data.createdBy),
     createdByName: stringValue(data.createdByName),
     status,
@@ -283,6 +311,101 @@ function mapMatch(snapshot: QueryDocumentSnapshot<DocumentData>): MatchRecord {
     score: { teamA: numberValue(score.teamA), teamB: numberValue(score.teamB) },
     goalsByUser: numberRecord(data.goalsByUser),
     finalMatchVotes: numberRecord(data.finalMatchVotes),
+    votingDeadlineAtMs: timestampMs(data.votingDeadlineAt),
+    votedPlayerIds: Array.isArray(data.votedPlayerIds)
+      ? stringArray(data.votedPlayerIds)
+      : undefined,
+    notificationVersion: Math.max(0, Math.floor(numberValue(data.notificationVersion))),
+  };
+}
+
+function timestampMs(value: unknown): number | undefined {
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    'toMillis' in value &&
+    typeof (value as { toMillis?: unknown }).toMillis === 'function'
+  ) {
+    return (value as { toMillis: () => number }).toMillis();
+  }
+  return undefined;
+}
+
+function nextNotificationVersion(data: DocumentData): number {
+  return Math.max(0, Math.floor(numberValue(data.notificationVersion))) + 1;
+}
+
+function mapPoll(snapshot: QueryDocumentSnapshot<DocumentData>): MatchPoll {
+  const data = snapshot.data();
+  const options: PollOption[] = Array.isArray(data.options)
+    ? data.options.flatMap((item, index) => {
+        if (typeof item !== 'object' || item === null || Array.isArray(item)) return [];
+        const option = item as Record<string, unknown>;
+        const id = stringValue(option.id, `option-${index + 1}`);
+        const isoDate = stringValue(option.isoDate);
+        const time = stringValue(option.time);
+        const label = stringValue(option.label);
+        if (!/^option-[1-6]$/.test(id) || (!label && (!isoDate || !time))) return [];
+        return [{ id, isoDate, time, location: stringValue(option.location), label: label || undefined }];
+      })
+    : [];
+  const optionIds = new Set(options.map((option) => option.id));
+  const votes =
+    typeof data.votes === 'object' && data.votes !== null && !Array.isArray(data.votes)
+      ? Object.fromEntries(
+          Object.entries(data.votes).filter(
+            (entry): entry is [string, string] =>
+              typeof entry[1] === 'string' && optionIds.has(entry[1]),
+          ),
+        )
+      : {};
+  return {
+    id: snapshot.id,
+    groupId: stringValue(data.groupId, 'brotherhood'),
+    question: stringValue(data.question, 'Quando giochiamo la prossima partita?'),
+    createdBy: stringValue(data.createdBy),
+    createdByName: stringValue(data.createdByName),
+    status: data.status === 'closed' ? 'closed' : 'open',
+    kind: data.kind === 'yesNo' ? 'yesNo' : data.kind === 'carpool' ? 'carpool' : 'schedule',
+    linkedMatchId: stringValue(data.linkedMatchId) || undefined,
+    options,
+    votes,
+    createdAtMs: timestampMs(data.createdAt),
+    updatedAtMs: timestampMs(data.updatedAt),
+    closedAtMs: timestampMs(data.closedAt),
+    notificationVersion: Math.max(0, Math.floor(numberValue(data.notificationVersion))),
+  };
+}
+
+function mapCarDriver(snapshot: QueryDocumentSnapshot<DocumentData>): CarDriver | null {
+  const data = snapshot.data();
+  if (stringValue(data.uid) !== snapshot.id) return null;
+  return {
+    uid: snapshot.id,
+    createdAtMs: timestampMs(data.createdAt),
+    updatedAtMs: timestampMs(data.updatedAt),
+  };
+}
+
+function mapRideRequest(snapshot: QueryDocumentSnapshot<DocumentData>): RideRequest | null {
+  const data = snapshot.data();
+  const driverUid = stringValue(data.driverUid);
+  const status = data.status;
+  if (
+    stringValue(data.passengerUid) !== snapshot.id ||
+    !driverUid ||
+    driverUid === snapshot.id ||
+    (status !== 'pending' && status !== 'accepted' && status !== 'rejected')
+  ) {
+    return null;
+  }
+  return {
+    passengerUid: snapshot.id,
+    driverUid,
+    status,
+    version: Math.max(1, Math.floor(numberValue(data.version)) || 1),
+    createdAtMs: timestampMs(data.createdAt),
+    updatedAtMs: timestampMs(data.updatedAt),
   };
 }
 
@@ -429,6 +552,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
               avatarUrl: profile.avatarUrl,
               avatarGradient: profile.avatarGradient,
               isProfileCompleted: profile.isProfileCompleted,
+              suspended: profileSnapshot.exists() ? profileSnapshot.data().suspended === true : false,
               ...(profileSnapshot.exists() && profileSnapshot.data().createdAt
                 ? {}
                 : { createdAt: serverTimestamp() }),
@@ -491,6 +615,79 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           return 'claimed' as const;
         });
       },
+
+      observeAllProfiles(onChange, onError) {
+        const profilesQuery = query(
+          collection(getFirebaseDb(), 'users'),
+          where('groupId', '==', 'brotherhood'),
+        );
+        return onSnapshot(
+          profilesQuery,
+          (snapshot) =>
+            onChange(
+              snapshot.docs
+                .map((profileDoc) => mapProfile(profileDoc.id, profileDoc.data()))
+                .sort((a, b) => a.name.localeCompare(b.name, 'it')),
+            ),
+          (error) => onError(asError(error)),
+        );
+      },
+
+      async adminUpdateProfile(uid, patch) {
+        const actor = await currentActor();
+        if (!isAdminEmail(actor.email)) throw new Error('Solo l’admin può modificare i membri.');
+        const validated = validateAdminProfilePatch(patch);
+        if (!validated.ok) throw new Error(validated.error);
+        const db = getFirebaseDb();
+        const ref = doc(db, 'users', uid);
+        await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists()) throw new Error('Profilo membro non trovato.');
+          transaction.update(ref, {
+            name: validated.value.name,
+            jerseyNumber: validated.value.jerseyNumber,
+            favoriteRoles: validated.value.favoriteRoles,
+            updatedAt: serverTimestamp(),
+          });
+        });
+      },
+
+      async adminFreeAvatar(uid) {
+        const actor = await currentActor();
+        if (!isAdminEmail(actor.email)) throw new Error('Solo l’admin può liberare un avatar.');
+        const db = getFirebaseDb();
+        const profileRef = doc(db, 'users', uid);
+        const claimsRef = collection(db, 'avatarClaims');
+        await runTransaction(db, async (transaction) => {
+          const profileSnapshot = await transaction.get(profileRef);
+          if (!profileSnapshot.exists()) throw new Error('Profilo membro non trovato.');
+          const claimSnapshots = await Promise.all(
+            AVATAR_PRESETS.map((preset) => transaction.get(doc(claimsRef, preset.id))),
+          );
+          claimSnapshots
+            .filter(
+              (snapshot) => snapshot.exists() && stringValue(snapshot.data().uid) === uid,
+            )
+            .forEach((snapshot) => transaction.delete(snapshot.ref));
+          transaction.update(profileRef, {
+            avatarUrl: '',
+            updatedAt: serverTimestamp(),
+          });
+        });
+      },
+
+      async adminSetSuspended(uid, suspended) {
+        const actor = await currentActor();
+        if (!isAdminEmail(actor.email)) throw new Error('Solo l’admin può sospendere un membro.');
+        if (actor.uid === uid) throw new Error('Non puoi sospendere te stesso.');
+        const db = getFirebaseDb();
+        const ref = doc(db, 'users', uid);
+        await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists()) throw new Error('Profilo membro non trovato.');
+          transaction.update(ref, { suspended, updatedAt: serverTimestamp() });
+        });
+      },
     },
 
     players: {
@@ -527,21 +724,45 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
       },
 
       observeMatchVotes(matchId, onChange, onError) {
-        return onSnapshot(
-          collection(getFirebaseDb(), 'matches', matchId, 'votes'),
-          (snapshot) =>
-            onChange(
-              snapshot.docs.map((voteDoc) => {
-                const data = voteDoc.data();
-                return {
-                  voterUid: stringValue(data.voterUid),
-                  targetUid: stringValue(data.targetUid),
-                  vote: numberValue(data.vote),
-                };
-              }),
-            ),
-          (error) => onError(asError(error)),
-        );
+        let unsubscribe: Unsubscribe = () => {};
+        let cancelled = false;
+        getFirebaseAuth()
+          .then((auth) => {
+            if (cancelled) return;
+            const user = auth.currentUser;
+            if (!user) {
+              onChange([]);
+              return;
+            }
+            const votesCollection = collection(getFirebaseDb(), 'matches', matchId, 'votes');
+            // Voti segreti: un membro legge solo i propri voti dati.
+            // Solo l'admin legge tutti i voti per finalizzare le medie;
+            // gli altri vedono progresso (votedPlayerIds) e, a chiusura,
+            // finalMatchVotes nel documento partita.
+            const votesQuery = isAdminEmail(user.email)
+              ? votesCollection
+              : query(votesCollection, where('voterUid', '==', user.uid));
+            unsubscribe = onSnapshot(
+              votesQuery,
+              (snapshot) =>
+                onChange(
+                  snapshot.docs.map((voteDoc) => {
+                    const data = voteDoc.data();
+                    return {
+                      voterUid: stringValue(data.voterUid),
+                      targetUid: stringValue(data.targetUid),
+                      vote: numberValue(data.vote),
+                    };
+                  }),
+                ),
+              (error) => onError(asError(error)),
+            );
+          })
+          .catch((error) => onError(asError(error)));
+        return () => {
+          cancelled = true;
+          unsubscribe();
+        };
       },
 
       async createMatch(groupId, match) {
@@ -552,6 +773,9 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           dateLabel: match.dateLabel,
           time: match.time,
           location: match.location,
+          ...(match.pricePerPerson && match.pricePerPerson > 0
+            ? { pricePerPerson: match.pricePerPerson }
+            : {}),
           createdBy: match.createdBy,
           createdByName: match.createdByName,
           status: 'scheduled',
@@ -565,6 +789,8 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           score: { teamA: 0, teamB: 0 },
           goalsByUser: {},
           finalMatchVotes: {},
+          votedPlayerIds: [],
+          notificationVersion: 0,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -624,15 +850,24 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
 
       async setMatchSlot(matchId, playerId, slotId) {
         const actor = await currentActor();
-        if (!canMoveRegisteredPlayer(playerId, actor.uid, actor.email)) {
-          throw new Error('Puoi spostare solo il tuo avatar. Solo l’admin può spostare gli altri giocatori.');
-        }
         const db = getFirebaseDb();
         const ref = doc(db, 'matches', matchId);
         await runTransaction(db, async (transaction) => {
           const snapshot = await transaction.get(ref);
           if (!snapshot.exists()) throw new Error('Partita non trovata.');
           const data = snapshot.data();
+          if (
+            !canMoveRegisteredPlayer(
+              { createdBy: stringValue(data.createdBy) },
+              playerId,
+              actor.uid,
+              actor.email,
+            )
+          ) {
+            throw new Error(
+              'Accedi come membro Brotherhood per spostare i giocatori.',
+            );
+          }
           if (data.status !== 'scheduled' || matchIsEnded(data)) {
             throw new Error('La partita è terminata: la formazione è in sola lettura.');
           }
@@ -678,7 +913,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           const snapshot = await transaction.get(ref);
           if (!snapshot.exists()) throw new Error('Partita non trovata.');
           const data = snapshot.data();
-          assertCanManageMatch(data, actor, 'spostare gli esterni');
+          void actor; // Tutti i membri possono spostare gli esterni negli slot liberi.
           if (data.status !== 'scheduled' || matchIsEnded(data)) {
             throw new Error('La partita è terminata: la formazione è in sola lettura.');
           }
@@ -723,11 +958,22 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
                 : 'Solo chi ha creato la partita o l’admin può modificarla.',
             );
           }
+          const changed =
+            data.isoDate !== validated.value.isoDate ||
+            data.time !== validated.value.time ||
+            data.location !== validated.value.location;
           transaction.update(ref, {
             isoDate: validated.value.isoDate,
             dateLabel: validated.value.dateLabel,
             time: validated.value.time,
             location: validated.value.location,
+            pricePerPerson:
+              validated.value.pricePerPerson && validated.value.pricePerPerson > 0
+                ? validated.value.pricePerPerson
+                : deleteField(),
+            ...(changed
+              ? { notificationVersion: nextNotificationVersion(data) }
+              : {}),
             updatedAt: serverTimestamp(),
           });
         });
@@ -776,13 +1022,16 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
 
       async saveResult(matchId, result) {
         const actor = await currentActor();
+        if (!canManageVoting(actor.email)) {
+          throw new Error('Solo l’admin Domenico può inserire il risultato e aprire le pagelle.');
+        }
+        const deadlineMs = votingDeadlineFromHours(Date.now(), result.votingDurationHours);
         const db = getFirebaseDb();
         const ref = doc(db, 'matches', matchId);
         await runTransaction(db, async (transaction) => {
           const snapshot = await transaction.get(ref);
           if (!snapshot.exists()) throw new Error('Partita non trovata.');
           const data = snapshot.data();
-          assertCanManageMatch(data, actor, 'inserire o modificare il risultato');
           const mode: MatchMode = data.mode === '8v8' ? '8v8' : '5v5';
           const guestCount = Math.min(5, Math.max(0, numberValue(data.guestCount)));
           const attendance = mapAttendance(data.attendance);
@@ -796,30 +1045,50 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             throw new Error('Troppi giocanti selezionati per il formato della partita.');
           }
           const goalsByUser = Object.fromEntries(
-            playedPlayerIds.map((id) => [id, Math.max(0, result.goalsByUser[id] ?? 0)]),
+            playedPlayerIds.map((id) => [id, Math.max(0, Math.floor(result.goalsByUser[id] ?? 0))]),
           );
+          const previousVoted = Array.isArray(data.votedPlayerIds)
+            ? stringArray(data.votedPlayerIds)
+            : [];
           transaction.update(ref, {
             status: 'voting',
-            score: result.score,
+            score: {
+              teamA: Math.max(0, Math.floor(result.score.teamA)),
+              teamB: Math.max(0, Math.floor(result.score.teamB)),
+            },
             goalsByUser,
             selectedPlayerIds: selectedFromAttendance(mode, guestCount, attendance),
             playedPlayerIds,
+            // Segretezza: le medie restano vuote finché l'admin chiude.
+            finalMatchVotes: {},
+            votedPlayerIds:
+              data.status === 'scheduled'
+                ? []
+                : previousVoted.filter((id) => playedPlayerIds.includes(id)),
+            votingDeadlineAt: Timestamp.fromMillis(deadlineMs),
+            notificationVersion: nextNotificationVersion(data),
             updatedAt: serverTimestamp(),
           });
         });
       },
 
       async submitVotes(matchId, voterId, votes) {
+        const actor = await currentActor();
+        if (actor.uid !== voterId) throw new Error('Puoi votare solo a tuo nome.');
         const db = getFirebaseDb();
         const matchRef = doc(db, 'matches', matchId);
         const votesRef = collection(db, 'matches', matchId, 'votes');
-        // Firestore web non consente query dentro una transazione: leggiamo i voti
-        // esistenti subito prima e poi aggiorniamo partita+voti in transazione.
-        const votesSnapshot = await getDocs(votesRef);
         await runTransaction(db, async (transaction) => {
           const matchSnapshot = await transaction.get(matchRef);
           if (!matchSnapshot.exists()) throw new Error('Partita non trovata.');
           const matchData = matchSnapshot.data();
+          if (matchData.status !== 'voting') {
+            throw new Error('Le pagelle non sono aperte.');
+          }
+          const deadlineMs = timestampMs(matchData.votingDeadlineAt);
+          if (deadlineMs !== undefined && deadlineMs <= Date.now()) {
+            throw new Error('Scadenza pagelle raggiunta: i voti sono chiusi.');
+          }
           const attendance = mapAttendance(matchData.attendance);
           const playedPlayerIds = getPlayedPlayerIds({
             attendance,
@@ -833,65 +1102,34 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           if (!playedPlayerIds.includes(voterId)) {
             throw new Error('Non hai giocato questa partita, quindi non puoi votare.');
           }
-
-          const allVotes = new Map<string, { voterUid: string; targetUid: string; vote: number }>();
-          votesSnapshot.docs.forEach((voteDoc) => {
-            const data = voteDoc.data();
-            allVotes.set(voteDoc.id, {
-              voterUid: stringValue(data.voterUid),
-              targetUid: stringValue(data.targetUid),
-              vote: numberValue(data.vote),
-            });
-          });
-
-          Object.entries(votes).forEach(([targetUid, vote]) => {
-            if (targetUid === voterId || !playedPlayerIds.includes(targetUid)) return;
-            const safeVote = Math.min(10, Math.max(4, vote));
-            const voteId = `${voterId}_${targetUid}`;
-            allVotes.set(voteId, { voterUid: voterId, targetUid, vote: safeVote });
+          const entries = Object.entries(votes).filter(
+            ([targetUid]) => targetUid !== voterId && playedPlayerIds.includes(targetUid),
+          );
+          if (entries.length === 0) throw new Error('Nessun voto valido da inviare.');
+          const voteSnapshots = await Promise.all(
+            entries.map(([targetUid]) => transaction.get(doc(votesRef, `${voterId}_${targetUid}`))),
+          );
+          entries.forEach(([targetUid, vote], index) => {
+            const safeVote = Math.min(10, Math.max(4, Math.round(vote * 2) / 2));
             transaction.set(
-              doc(votesRef, voteId),
+              doc(votesRef, `${voterId}_${targetUid}`),
               {
                 voterUid: voterId,
                 targetUid,
                 vote: safeVote,
-                ...(votesSnapshot.docs.some((voteDoc) => voteDoc.id === voteId)
-                  ? {}
-                  : { createdAt: serverTimestamp() }),
+                ...(voteSnapshots[index]?.exists() ? {} : { createdAt: serverTimestamp() }),
                 updatedAt: serverTimestamp(),
               },
               { merge: true },
             );
           });
-
-          const totals = new Map<string, { sum: number; count: number }>();
-          allVotes.forEach(({ voterUid, targetUid, vote }) => {
-            if (!playedPlayerIds.includes(voterUid) || !playedPlayerIds.includes(targetUid)) return;
-            const current = totals.get(targetUid) ?? { sum: 0, count: 0 };
-            totals.set(targetUid, { sum: current.sum + vote, count: current.count + 1 });
-          });
-          const finalMatchVotes = Object.fromEntries(
-            [...totals.entries()].map(([targetUid, total]) => [
-              targetUid,
-              Number((total.sum / total.count).toFixed(2)),
-            ]),
-          );
-          const submittedVoters = new Set(
-            [...allVotes.values()]
-              .filter(
-                (vote) =>
-                  playedPlayerIds.includes(vote.voterUid) &&
-                  playedPlayerIds.includes(vote.targetUid),
-              )
-              .map((vote) => vote.voterUid),
-          );
-          const everyoneVoted =
-            playedPlayerIds.length > 0 &&
-            playedPlayerIds.every((id) => submittedVoters.has(id));
-
+          const previousVoted = Array.isArray(matchData.votedPlayerIds)
+            ? stringArray(matchData.votedPlayerIds)
+            : [];
           transaction.update(matchRef, {
-            finalMatchVotes,
-            ...(everyoneVoted ? { status: 'completed' } : {}),
+            votedPlayerIds: [...new Set([...previousVoted, voterId])].filter((id) =>
+              playedPlayerIds.includes(id),
+            ),
             updatedAt: serverTimestamp(),
           });
         });
@@ -899,20 +1137,515 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
 
       async closeVoting(matchId) {
         const actor = await currentActor();
+        if (!canManageVoting(actor.email)) {
+          throw new Error('Solo l’admin Domenico può chiudere le pagelle.');
+        }
+        const db = getFirebaseDb();
+        const ref = doc(db, 'matches', matchId);
+        const votesSnapshot = await getDocs(collection(db, 'matches', matchId, 'votes'));
+        const votes = votesSnapshot.docs.map((voteDoc) => {
+          const data = voteDoc.data();
+          return {
+            voterUid: stringValue(data.voterUid),
+            targetUid: stringValue(data.targetUid),
+            vote: numberValue(data.vote),
+          };
+        });
+        await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists()) throw new Error('Partita non trovata.');
+          const data = snapshot.data();
+          if (data.status !== 'voting') {
+            throw new Error('Le pagelle di questa partita non sono aperte.');
+          }
+          const playedPlayerIds = getPlayedPlayerIds({
+            attendance: mapAttendance(data.attendance),
+            playedPlayerIds: Array.isArray(data.playedPlayerIds)
+              ? stringArray(data.playedPlayerIds)
+              : undefined,
+            selectedPlayerIds: Array.isArray(data.selectedPlayerIds)
+              ? stringArray(data.selectedPlayerIds)
+              : undefined,
+          });
+          transaction.update(ref, {
+            status: 'completed',
+            finalMatchVotes: computeFinalMatchVotes(playedPlayerIds, votes),
+            votedPlayerIds: submittedVoterIds(playedPlayerIds, votes),
+            notificationVersion: nextNotificationVersion(data),
+            updatedAt: serverTimestamp(),
+          });
+        });
+      },
+
+      async adminUpdateMatchFormat(matchId, mode) {
+        const actor = await currentActor();
+        if (!isAdminEmail(actor.email)) throw new Error('Solo l’admin può cambiare formato.');
         const db = getFirebaseDb();
         const ref = doc(db, 'matches', matchId);
         await runTransaction(db, async (transaction) => {
           const snapshot = await transaction.get(ref);
           if (!snapshot.exists()) throw new Error('Partita non trovata.');
           const data = snapshot.data();
-          assertCanManageMatch(data, actor, 'chiudere le pagelle');
-          if (data.status !== 'voting') {
-            throw new Error('Le pagelle di questa partita non sono aperte.');
+          const status = data.status === 'voting' || data.status === 'completed' ? data.status : 'scheduled';
+          if (!canAdminChangeMatchFormat({ status }, matchIsEnded(data))) {
+            throw new Error('Formato modificabile solo prima della partita, finché è programmata.');
           }
+          if (data.mode === mode) return;
+          const attendance = mapAttendance(data.attendance);
           transaction.update(ref, {
-            status: 'completed',
+            mode,
+            guestCount: 0,
+            guestSlotOverrides: {},
+            slotOverrides: {},
+            roleOverrides: {},
+            selectedPlayerIds: selectedFromAttendance(mode, 0, attendance),
+            playedPlayerIds: [],
+            score: { teamA: 0, teamB: 0 },
+            goalsByUser: {},
+            finalMatchVotes: {},
+            votedPlayerIds: [],
+            votingDeadlineAt: deleteField(),
+            notificationVersion: nextNotificationVersion(data),
             updatedAt: serverTimestamp(),
           });
+        });
+      },
+
+      async adminCorrectMatch(matchId, input) {
+        const actor = await currentActor();
+        if (!isAdminEmail(actor.email)) throw new Error('Solo l’admin può correggere la partita.');
+        const db = getFirebaseDb();
+        const ref = doc(db, 'matches', matchId);
+        const votesSnapshot = await getDocs(collection(db, 'matches', matchId, 'votes'));
+        const votes = votesSnapshot.docs.map((voteDoc) => {
+          const data = voteDoc.data();
+          return {
+            voterUid: stringValue(data.voterUid),
+            targetUid: stringValue(data.targetUid),
+            vote: numberValue(data.vote),
+          };
+        });
+        await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists()) throw new Error('Partita non trovata.');
+          const data = snapshot.data();
+          const mode: MatchMode = data.mode === '8v8' ? '8v8' : '5v5';
+          const guestCount = Math.min(5, Math.max(0, numberValue(data.guestCount)));
+          const validated = validateAdminMatchCorrection({ mode, guestCount }, input);
+          if (!validated.ok) throw new Error(validated.error);
+          const attendance = mapAttendance(data.attendance);
+          const attendanceIn = validated.value.attendanceIn;
+          const nextAttendance = {
+            in: attendanceIn,
+            maybe: attendance.maybe.filter((id) => !attendanceIn.includes(id)),
+            out: attendance.out.filter((id) => !attendanceIn.includes(id)),
+          };
+          const playedPlayerIds = validated.value.playedPlayerIds;
+          const nextValues = {
+            attendance: nextAttendance,
+            selectedPlayerIds: validated.value.selectedPlayerIds,
+            playedPlayerIds,
+            goalsByUser: validated.value.goalsByUser,
+            score: validated.value.score,
+            finalMatchVotes:
+              data.status === 'completed'
+                ? computeFinalMatchVotes(playedPlayerIds, votes)
+                : {},
+            votedPlayerIds: submittedVoterIds(playedPlayerIds, votes),
+          };
+          const currentValues = {
+            attendance,
+            selectedPlayerIds: Array.isArray(data.selectedPlayerIds)
+              ? stringArray(data.selectedPlayerIds)
+              : [],
+            playedPlayerIds: Array.isArray(data.playedPlayerIds)
+              ? stringArray(data.playedPlayerIds)
+              : [],
+            goalsByUser:
+              typeof data.goalsByUser === 'object' && data.goalsByUser !== null
+                ? data.goalsByUser
+                : {},
+            score:
+              typeof data.score === 'object' && data.score !== null ? data.score : {},
+            finalMatchVotes:
+              typeof data.finalMatchVotes === 'object' && data.finalMatchVotes !== null
+                ? data.finalMatchVotes
+                : {},
+            votedPlayerIds: Array.isArray(data.votedPlayerIds)
+              ? stringArray(data.votedPlayerIds)
+              : [],
+          };
+          if (JSON.stringify(nextValues) === JSON.stringify(currentValues)) return;
+          transaction.update(ref, {
+            ...nextValues,
+            notificationVersion: nextNotificationVersion(data),
+            updatedAt: serverTimestamp(),
+          });
+        });
+      },
+
+      async adminReopenVoting(matchId, votingDurationHours) {
+        const actor = await currentActor();
+        if (!canManageVoting(actor.email)) {
+          throw new Error('Solo l’admin Domenico può riaprire le pagelle.');
+        }
+        const deadlineMs = votingDeadlineFromHours(Date.now(), votingDurationHours);
+        const db = getFirebaseDb();
+        const ref = doc(db, 'matches', matchId);
+        await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists()) throw new Error('Partita non trovata.');
+          const data = snapshot.data();
+          if (data.status !== 'completed') {
+            throw new Error('Solo pagelle concluse si possono riaprire.');
+          }
+          transaction.update(ref, {
+            status: 'voting',
+            finalMatchVotes: {},
+            votingDeadlineAt: Timestamp.fromMillis(deadlineMs),
+            notificationVersion: nextNotificationVersion(data),
+            updatedAt: serverTimestamp(),
+          });
+        });
+      },
+
+      async adminResetVotes(matchId, votingDurationHours) {
+        const actor = await currentActor();
+        if (!canManageVoting(actor.email)) {
+          throw new Error('Solo l’admin Domenico può azzerare i voti.');
+        }
+        const deadlineMs = votingDeadlineFromHours(Date.now(), votingDurationHours);
+        const db = getFirebaseDb();
+        const ref = doc(db, 'matches', matchId);
+        const snapshot = await getDoc(ref);
+        if (!snapshot.exists()) throw new Error('Partita non trovata.');
+        if (snapshot.data().status === 'scheduled') {
+          throw new Error('Le pagelle non sono ancora state aperte.');
+        }
+        const votesSnapshot = await getDocs(collection(db, 'matches', matchId, 'votes'));
+        const batch = writeBatch(db);
+        votesSnapshot.docs.forEach((voteDoc) => batch.delete(voteDoc.ref));
+        batch.update(ref, {
+          status: 'voting',
+          finalMatchVotes: {},
+          votedPlayerIds: [],
+          votingDeadlineAt: Timestamp.fromMillis(deadlineMs),
+          notificationVersion: nextNotificationVersion(snapshot.data()),
+          updatedAt: serverTimestamp(),
+        });
+        await batch.commit();
+      },
+    },
+
+    polls: {
+      observeGroupPolls(groupId, onChange, onError) {
+        const pollsQuery = query(
+          collection(getFirebaseDb(), 'polls'),
+          where('groupId', '==', groupId),
+        );
+        return onSnapshot(
+          pollsQuery,
+          (snapshot) =>
+            onChange(
+              snapshot.docs
+                .map(mapPoll)
+                .filter((poll) => poll.kind === 'carpool' || poll.options.length >= 2)
+                .sort(
+                  (a, b) =>
+                    (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0) ||
+                    b.id.localeCompare(a.id),
+                ),
+            ),
+          (error) => onError(asError(error)),
+        );
+      },
+
+      async createPoll(groupId, poll) {
+        const actor = await currentActor();
+        if (!isAdminEmail(actor.email)) {
+          throw new Error('Solo l’admin può creare un sondaggio.');
+        }
+        if (actor.uid !== poll.createdBy) {
+          throw new Error('Puoi creare un sondaggio solo a tuo nome.');
+        }
+        const validated =
+          poll.kind === 'carpool'
+            ? validateCarpoolPollInput(poll.question)
+            : poll.kind === 'yesNo'
+              ? validateYesNoPollInput(poll.question)
+              : validatePollInput(poll.question, poll.options);
+        if (!validated.ok) throw new Error(validated.error);
+        const ref = await addDoc(collection(getFirebaseDb(), 'polls'), {
+          groupId,
+          question: validated.value.question,
+          createdBy: poll.createdBy,
+          createdByName: poll.createdByName,
+          status: 'open',
+          kind: poll.kind ?? 'schedule',
+          ...(poll.linkedMatchId ? { linkedMatchId: poll.linkedMatchId } : {}),
+          options: validated.value.options,
+          votes: {},
+          notificationVersion: 0,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return ref.id;
+      },
+
+      async votePoll(pollId, uid, optionId) {
+        const actor = await currentActor();
+        if (actor.uid !== uid) throw new Error('Puoi votare solo a tuo nome.');
+        const db = getFirebaseDb();
+        const ref = doc(db, 'polls', pollId);
+        await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists()) throw new Error('Sondaggio non trovato.');
+          const poll = mapPoll(snapshot as QueryDocumentSnapshot<DocumentData>);
+          if (poll.status !== 'open') throw new Error('Questo sondaggio è chiuso.');
+          if (!poll.options.some((option) => option.id === optionId)) {
+            throw new Error('Opzione del sondaggio non valida.');
+          }
+          transaction.update(ref, {
+            votes: { ...poll.votes, [uid]: optionId },
+            updatedAt: serverTimestamp(),
+          });
+        });
+      },
+
+      async closePoll(pollId) {
+        const actor = await currentActor();
+        if (!isAdminEmail(actor.email)) {
+          throw new Error('Solo l’admin può chiudere un sondaggio.');
+        }
+        const db = getFirebaseDb();
+        const ref = doc(db, 'polls', pollId);
+        return runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists()) throw new Error('Sondaggio non trovato.');
+          if (snapshot.data().status === 'closed') return false;
+          transaction.update(ref, {
+            status: 'closed',
+            closedAt: serverTimestamp(),
+            notificationVersion: nextNotificationVersion(snapshot.data()),
+            updatedAt: serverTimestamp(),
+          });
+          return true;
+        });
+      },
+
+      async deletePoll(pollId) {
+        const actor = await currentActor();
+        if (!isAdminEmail(actor.email)) {
+          throw new Error('Solo l’admin può eliminare un sondaggio.');
+        }
+        const db = getFirebaseDb();
+        const [drivers, requests] = await Promise.all([
+          getDocs(collection(db, 'polls', pollId, 'carDrivers')),
+          getDocs(collection(db, 'polls', pollId, 'rideRequests')),
+        ]);
+        const batch = writeBatch(db);
+        drivers.docs.forEach((driverDoc) => batch.delete(driverDoc.ref));
+        requests.docs.forEach((requestDoc) => batch.delete(requestDoc.ref));
+        batch.delete(doc(db, 'polls', pollId));
+        await batch.commit();
+      },
+
+      observeCarpool(pollId, onChange, onError) {
+        const db = getFirebaseDb();
+        let drivers: CarDriver[] = [];
+        let requests: RideRequest[] = [];
+        let driversLoaded = false;
+        let requestsLoaded = false;
+        const emit = () => {
+          if (driversLoaded && requestsLoaded) onChange({ drivers, requests });
+        };
+        const unsubscribeDrivers = onSnapshot(
+          collection(db, 'polls', pollId, 'carDrivers'),
+          (snapshot) => {
+            drivers = snapshot.docs
+              .map(mapCarDriver)
+              .filter((driver): driver is CarDriver => Boolean(driver))
+              .sort((a, b) => a.uid.localeCompare(b.uid));
+            driversLoaded = true;
+            emit();
+          },
+          (error) => onError(asError(error)),
+        );
+        const unsubscribeRequests = onSnapshot(
+          collection(db, 'polls', pollId, 'rideRequests'),
+          (snapshot) => {
+            requests = snapshot.docs
+              .map(mapRideRequest)
+              .filter((request): request is RideRequest => Boolean(request))
+              .sort((a, b) => a.passengerUid.localeCompare(b.passengerUid));
+            requestsLoaded = true;
+            emit();
+          },
+          (error) => onError(asError(error)),
+        );
+        return () => {
+          unsubscribeDrivers();
+          unsubscribeRequests();
+        };
+      },
+
+      async setCarDriver(pollId, uid, available) {
+        const actor = await currentActor();
+        if (actor.uid !== uid && !isAdminEmail(actor.email)) {
+          throw new Error('Puoi gestire solo la tua disponibilità auto.');
+        }
+        const db = getFirebaseDb();
+        const pollRef = doc(db, 'polls', pollId);
+        const driverRef = doc(db, 'polls', pollId, 'carDrivers', uid);
+        const requestSnapshot = await getDocs(collection(db, 'polls', pollId, 'rideRequests'));
+        const ownRequestRefs = requestSnapshot.docs
+          .filter((requestDoc) => stringValue(requestDoc.data().driverUid) === uid)
+          .map((requestDoc) => requestDoc.ref);
+        await runTransaction(db, async (transaction) => {
+          const pollSnapshot = await transaction.get(pollRef);
+          if (!pollSnapshot.exists()) throw new Error('Sondaggio auto non trovato.');
+          const poll = mapPoll(pollSnapshot as QueryDocumentSnapshot<DocumentData>);
+          if (poll.kind !== 'carpool') throw new Error('Questo non è un sondaggio auto.');
+          if (poll.status !== 'open' && !isAdminEmail(actor.email)) {
+            throw new Error('Questo sondaggio auto è chiuso.');
+          }
+          const driverSnapshot = await transaction.get(driverRef);
+          const requestSnapshots = await Promise.all(
+            ownRequestRefs.map((ref) => transaction.get(ref)),
+          );
+          if (!available) {
+            requestSnapshots.forEach((snapshot) => {
+              if (snapshot.exists()) transaction.delete(snapshot.ref);
+            });
+            if (driverSnapshot.exists()) transaction.delete(driverRef);
+            return;
+          }
+          transaction.set(driverRef, {
+            uid,
+            createdAt: driverSnapshot.exists()
+              ? driverSnapshot.data().createdAt
+              : serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        });
+      },
+
+      async requestRide(pollId, passengerUid, driverUid) {
+        const actor = await currentActor();
+        if (actor.uid !== passengerUid && !isAdminEmail(actor.email)) {
+          throw new Error('Puoi richiedere un passaggio solo a tuo nome.');
+        }
+        const db = getFirebaseDb();
+        const pollRef = doc(db, 'polls', pollId);
+        const driverRef = doc(db, 'polls', pollId, 'carDrivers', driverUid);
+        const requestRef = doc(db, 'polls', pollId, 'rideRequests', passengerUid);
+        const allRequestSnapshot = await getDocs(
+          collection(db, 'polls', pollId, 'rideRequests'),
+        );
+        const allRequestRefs = allRequestSnapshot.docs.map((requestDoc) => requestDoc.ref);
+        if (!allRequestRefs.some((ref) => ref.id === passengerUid)) {
+          allRequestRefs.push(requestRef);
+        }
+        return runTransaction(db, async (transaction) => {
+          const pollSnapshot = await transaction.get(pollRef);
+          if (!pollSnapshot.exists()) throw new Error('Sondaggio auto non trovato.');
+          const poll = mapPoll(pollSnapshot as QueryDocumentSnapshot<DocumentData>);
+          if (poll.kind !== 'carpool') throw new Error('Questo non è un sondaggio auto.');
+          if (poll.status !== 'open') throw new Error('Questo sondaggio auto è chiuso.');
+          const driverSnapshot = await transaction.get(driverRef);
+          const requestSnapshots = await Promise.all(
+            allRequestRefs.map((ref) => transaction.get(ref)),
+          );
+          const driver = driverSnapshot.exists()
+            ? mapCarDriver(driverSnapshot as QueryDocumentSnapshot<DocumentData>)
+            : null;
+          const requests = requestSnapshots
+            .filter((snapshot) => snapshot.exists())
+            .map((snapshot) => mapRideRequest(snapshot as QueryDocumentSnapshot<DocumentData>))
+            .filter((request): request is RideRequest => Boolean(request));
+          const check = canRequestRide({
+            passengerUid,
+            driverUid,
+            drivers: driver ? [driver] : [],
+            requests,
+          });
+          if (!check.ok) throw new Error(check.error);
+          const existing = requests.find((request) => request.passengerUid === passengerUid);
+          const existingSnapshot = requestSnapshots.find(
+            (snapshot) => snapshot.id === passengerUid && snapshot.exists(),
+          );
+          const version = (existing?.version ?? 0) + 1;
+          transaction.set(requestRef, {
+            passengerUid,
+            driverUid,
+            status: 'pending',
+            version,
+            createdAt: existingSnapshot?.data()?.createdAt ?? serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          return { changed: true, version, driverUid, status: 'pending' as const };
+        });
+      },
+
+      async cancelRideRequest(pollId, passengerUid) {
+        const actor = await currentActor();
+        if (actor.uid !== passengerUid && !isAdminEmail(actor.email)) {
+          throw new Error('Puoi annullare solo la tua richiesta di passaggio.');
+        }
+        const db = getFirebaseDb();
+        const pollRef = doc(db, 'polls', pollId);
+        const requestRef = doc(db, 'polls', pollId, 'rideRequests', passengerUid);
+        await runTransaction(db, async (transaction) => {
+          const pollSnapshot = await transaction.get(pollRef);
+          if (!pollSnapshot.exists()) throw new Error('Sondaggio auto non trovato.');
+          const poll = mapPoll(pollSnapshot as QueryDocumentSnapshot<DocumentData>);
+          if (poll.kind !== 'carpool') throw new Error('Questo non è un sondaggio auto.');
+          if (poll.status !== 'open' && !isAdminEmail(actor.email)) {
+            throw new Error('Questo sondaggio auto è chiuso.');
+          }
+          const requestSnapshot = await transaction.get(requestRef);
+          if (requestSnapshot.exists()) transaction.delete(requestRef);
+        });
+      },
+
+      async respondRideRequest(pollId, passengerUid, accepted) {
+        const actor = await currentActor();
+        const db = getFirebaseDb();
+        const pollRef = doc(db, 'polls', pollId);
+        const requestRef = doc(db, 'polls', pollId, 'rideRequests', passengerUid);
+        return runTransaction(db, async (transaction) => {
+          const pollSnapshot = await transaction.get(pollRef);
+          if (!pollSnapshot.exists()) throw new Error('Sondaggio auto non trovato.');
+          const poll = mapPoll(pollSnapshot as QueryDocumentSnapshot<DocumentData>);
+          if (poll.kind !== 'carpool') throw new Error('Questo non è un sondaggio auto.');
+          if (poll.status !== 'open' && !isAdminEmail(actor.email)) {
+            throw new Error('Questo sondaggio auto è chiuso.');
+          }
+          const requestSnapshot = await transaction.get(requestRef);
+          if (!requestSnapshot.exists()) throw new Error('Richiesta di passaggio non trovata.');
+          const request = mapRideRequest(
+            requestSnapshot as QueryDocumentSnapshot<DocumentData>,
+          );
+          if (!request) throw new Error('Richiesta di passaggio non valida.');
+          if (actor.uid !== request.driverUid && !isAdminEmail(actor.email)) {
+            throw new Error('Solo l’autista può accettare o rifiutare questa richiesta.');
+          }
+          const nextStatus = accepted ? 'accepted' : 'rejected';
+          if (request.status === nextStatus) {
+            return {
+              changed: false,
+              version: request.version,
+              driverUid: request.driverUid,
+              status: nextStatus,
+            };
+          }
+          const version = request.version + 1;
+          transaction.update(requestRef, {
+            status: nextStatus,
+            version,
+            updatedAt: serverTimestamp(),
+          });
+          return { changed: true, version, driverUid: request.driverUid, status: nextStatus };
         });
       },
     },

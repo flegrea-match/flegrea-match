@@ -49,7 +49,7 @@ export function canDeleteMatch(currentUserEmail: string | null | undefined): boo
   return isAdminEmail(currentUserEmail);
 }
 
-/** Esterni, risultato e chiusura pagelle: creatore o admin. */
+/** Esterni e slot esterni: creatore o admin. Risultato/pagelle sono solo admin. */
 export function canManageMatchOperations(
   match: Pick<MatchRecord, 'createdBy'>,
   currentUserId: string | null | undefined,
@@ -59,16 +59,17 @@ export function canManageMatchOperations(
 }
 
 /**
- * Spostamento sul campo: un membro normale sposta solo sé stesso;
- * l'admin può spostare qualsiasi giocatore registrato. Gli esterni
- * sono gestiti da creatore/admin con `canManageMatchOperations`.
+ * Spostamento sul campo: tutti i membri del gruppo possono spostare
+ * qualsiasi giocatore registrato/esterno per formare Bianchi/Neri o
+ * la formazione 8v8. Restano vietati slot occupati/duplicati.
  */
 export function canMoveRegisteredPlayer(
-  targetPlayerId: string,
+  _match: Pick<MatchRecord, 'createdBy'>,
+  _targetPlayerId: string,
   currentUserId: string | null | undefined,
-  currentUserEmail: string | null | undefined,
+  _currentUserEmail?: string | null | undefined,
 ): boolean {
-  return isAdminEmail(currentUserEmail) || targetPlayerId === currentUserId;
+  return Boolean(currentUserId);
 }
 
 export function formatMatchDateLabel(isoDate: string): string {
@@ -116,8 +117,31 @@ export function validateMatchEdit(input: EditMatchInput): ValidatedMatchEdit {
     return { ok: false, error: 'Il nome del campo è troppo lungo (massimo 120 caratteri).' };
   }
 
+  if (
+    input.pricePerPerson !== undefined &&
+    (!Number.isFinite(input.pricePerPerson) ||
+      input.pricePerPerson < 0 ||
+      input.pricePerPerson > 1000)
+  ) {
+    return { ok: false, error: 'La quota a persona deve essere tra 0 e 1000 euro.' };
+  }
   return {
     ok: true,
-    value: { isoDate, time, location, dateLabel: formatMatchDateLabel(isoDate) },
+    value: {
+      isoDate,
+      time,
+      location,
+      pricePerPerson: input.pricePerPerson,
+      dateLabel: formatMatchDateLabel(isoDate),
+    },
   };
+}
+
+/**
+ * Risultato e pagelle stile Fantacalcio: solo Domenico admin può
+ * inserire/confermare il risultato, aprire, chiudere, riaprire o
+ * azzerare le pagelle. Il creatore non ha questi poteri.
+ */
+export function canManageVoting(currentUserEmail: string | null | undefined): boolean {
+  return isAdminEmail(currentUserEmail);
 }

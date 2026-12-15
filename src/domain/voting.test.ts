@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest';
+import {
+  computeFinalMatchVotes,
+  formatVotingCountdown,
+  getOpenVotingMatches,
+  isValidVotingDurationHours,
+  isVotingExpired,
+  isVotingOpen,
+  submittedVoterIds,
+  votingDeadlineFromHours,
+} from './voting';
+
+describe('pagelle admin con scadenza 3-12 ore', () => {
+  it('accetta solo ore intere tra 3 e 12', () => {
+    expect(isValidVotingDurationHours(2)).toBe(false);
+    expect(isValidVotingDurationHours(3)).toBe(true);
+    expect(isValidVotingDurationHours(12)).toBe(true);
+    expect(isValidVotingDurationHours(13)).toBe(false);
+    expect(isValidVotingDurationHours(6.5)).toBe(false);
+    expect(votingDeadlineFromHours(1000, 3)).toBe(1000 + 3 * 3600000);
+  });
+
+  it('tratta la scadenza come chiusura voti anche prima della finalizzazione', () => {
+    const match = { status: 'voting' as const, votingDeadlineAtMs: 5000 };
+    expect(isVotingOpen(match, 4999)).toBe(true);
+    expect(isVotingExpired(match, 5000)).toBe(true);
+    expect(isVotingOpen(match, 5000)).toBe(false);
+    expect(formatVotingCountdown(5000, 5000)).toBe('Scadenza raggiunta');
+  });
+
+  it('calcola medie finali solo dai giocanti e senza autovoti', () => {
+    const votes = [
+      { voterUid: 'a', targetUid: 'b', vote: 8 },
+      { voterUid: 'c', targetUid: 'b', vote: 6 },
+      { voterUid: 'b', targetUid: 'b', vote: 10 },
+      { voterUid: 'x', targetUid: 'b', vote: 10 },
+      { voterUid: 'b', targetUid: 'a', vote: 7.5 },
+    ];
+    expect(computeFinalMatchVotes(['a', 'b', 'c'], votes)).toEqual({ b: 7, a: 7.5 });
+    expect(submittedVoterIds(['a', 'b', 'c'], votes).sort()).toEqual(['a', 'b', 'c']);
+  });
+});
+
+
+describe('card Home pagelle aperte', () => {
+  const base = {
+    groupId: 'brotherhood',
+    mode: '5v5' as const,
+    dateLabel: 'Venerdì',
+    time: '21:00',
+    location: 'Innaro',
+    createdBy: 'a',
+    createdByName: 'A',
+    attendance: { in: ['a', 'b'], maybe: [], out: [] },
+    guestCount: 0,
+    score: { teamA: 1, teamB: 0 },
+    goalsByUser: {},
+    finalMatchVotes: {},
+  };
+  it('mostra solo voting non scadute ordinate per scadenza', () => {
+    const matches = [
+      { ...base, id: 'late', isoDate: '2026-12-18', status: 'voting' as const, votingDeadlineAtMs: 9000 },
+      { ...base, id: 'expired', isoDate: '2026-12-17', status: 'voting' as const, votingDeadlineAtMs: 1000 },
+      { ...base, id: 'soon', isoDate: '2026-12-16', status: 'voting' as const, votingDeadlineAtMs: 3000 },
+      { ...base, id: 'done', isoDate: '2026-12-15', status: 'completed' as const, votingDeadlineAtMs: 2000 },
+      { ...base, id: 'legacy', isoDate: '2026-12-19', status: 'voting' as const },
+    ];
+    expect(getOpenVotingMatches(matches, 2000).map((match) => match.id)).toEqual([
+      'soon',
+      'late',
+      'legacy',
+    ]);
+  });
+});

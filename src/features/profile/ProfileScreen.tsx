@@ -1,6 +1,8 @@
 import { Bell, BellOff, BellRing, LogOut, Send, ShieldCheck } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { AvatarPicker } from '../../components/ui/AvatarPicker';
+import { PlayerInsightsCard } from '../../components/ui/PlayerInsightsCard';
+import { AdminSection } from '../admin/AdminSection';
 import { AVATAR_GRADIENTS } from '../../domain/constants';
 
 export function ProfileScreen() {
@@ -24,6 +26,7 @@ export function ProfileScreen() {
     handleDisablePush,
     handleTestPush,
     myStats,
+    myInsights,
   } = useBrotherhood();
 
   return (
@@ -58,7 +61,7 @@ export function ProfileScreen() {
                   </span>
                 )}
 
-                <div className="grid grid-cols-3 gap-2 mt-5 p-3 rounded-2xl bg-black/30 border border-white/10">
+                <div className="grid grid-cols-4 gap-2 mt-5 p-3 rounded-2xl bg-black/30 border border-white/10">
                   <div>
                     <span className="text-base font-extrabold text-white block">
                       {myStats.presenze}
@@ -77,6 +80,16 @@ export function ProfileScreen() {
                     </span>
                     <span className="text-[11px] text-slate-400">Media Voto</span>
                   </div>
+                  <div>
+                    <span className="text-base font-extrabold text-amber-200 block">
+                      {myStats.mvpCount}
+                    </span>
+                    <span className="text-[11px] text-slate-400">MVP</span>
+                  </div>
+                </div>
+
+                <div className="mt-3">
+                  <PlayerInsightsCard insights={myInsights} />
                 </div>
 
                 <div className="flex items-center justify-center gap-2 mt-4">
@@ -128,9 +141,9 @@ export function ProfileScreen() {
                       <h4 className="text-sm font-bold text-white">Notifiche</h4>
                       <p className="text-[12px] leading-relaxed text-slate-300/85 mt-0.5">
                         {pushStatus === 'subscribed' &&
-                          'Attive su questo dispositivo per nuova partita e pagelle aperte.'}
+                          'Attive per partite, modifiche ai confermati, sondaggi, passaggi in auto e pagelle aperte/chiuse.'}
                         {(pushStatus === 'default' || pushStatus === 'granted-unsubscribed') &&
-                          'Ricevi un avviso solo quando viene creata una partita e quando aprono le pagelle.'}
+                          'Avvisi mirati e senza spam: partite, sondaggi, richieste/risposte passaggio e pagelle.'}
                         {pushStatus === 'needs-install' &&
                           'Su iPhone aggiungi Flegrea Match alla schermata Home, aprila dall’icona e poi attiva le notifiche qui.'}
                         {pushStatus === 'denied' &&
@@ -175,6 +188,8 @@ export function ProfileScreen() {
                     </button>
                   )}
                 </div>
+
+                {isAdmin && <AdminSection />}
 
                 <button
                   onClick={() => void handleSignOut()}

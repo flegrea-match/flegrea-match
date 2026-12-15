@@ -53,7 +53,7 @@ senza toccare le altre.
 ```text
 users/{uid}                 name, email, groupId, jerseyNumber,
                             favoriteRoles[], avatarUrl, avatarGradient,
-                            isProfileCompleted
+                            isProfileCompleted, suspended? (solo admin)
 avatarClaims/{presetId}     uid, avatarUrl, createdAt, updatedAt;
                             possesso unico avatar campione
 groups/{groupId}            name, memberIds[]
@@ -66,23 +66,40 @@ matches/{matchId}           groupId, mode (5v5|8v8), isoDate, dateLabel,
                             slotOverrides { uid: slotId },
                             guestSlotOverrides { guest-1..5: slotId },
                             guestCount (0..5), youtubeLinks[] (max 10),
+                            pricePerPerson? (default 6 Innaro/Zeus/Maracanà),
                             score { teamA, teamB }, goalsByUser{},
-                            finalMatchVotes{}, createdAt, updatedAt
+                            finalMatchVotes{} (vuoto durante voting),
+                            votingDeadlineAt?, votedPlayerIds[],
+                            createdAt, updatedAt
+polls/{pollId}              groupId, question, createdBy, createdByName,
+                            status (open|closed), kind? (schedule|yesNo|carpool),
+                            linkedMatchId?, options[0|2..6]
+                            {id option-1..6, isoDate, time, location, label?},
+                            votes {uid: optionId}, notificationVersion,
+                            createdAt, updatedAt, closedAt?
+polls/{pollId}/carDrivers/{uid}
+                            uid, createdAt, updatedAt (nessun numero posti)
+polls/{pollId}/rideRequests/{passengerUid}
+                            passengerUid, driverUid,
+                            status (pending|accepted|rejected), version,
+                            createdAt, updatedAt
 matches/{matchId}/votes/{voterUid}_{targetUid}
                             voterUid, targetUid, vote (4.0..10.0),
                             createdAt, updatedAt
 pushSubscriptions/{sha256(endpoint)}
                             uid, ciphertext RSA-OAEP della subscription,
                             userAgent, createdAt, updatedAt
-notificationEvents/{matchId}_{type}
-                            uid, type (newMatch|votingOpen), matchId,
-                            createdAt; dedupe degli invii push
+notificationEvents/{type}_{entityId}[_{passengerUid}]_v{version}
+                            uid, type, matchId?/pollId?/passengerUid?/
+                            driverUid?, eventVersion, createdAt;
+                            dedupe push per versione sorgente
 ```
 
 Le regole di sicurezza sono in `firestore.rules` nella root e vanno
 pubblicate in Firebase Console. Firebase Storage non è usato: gli avatar
-preset sono file statici e le foto caricate vengono compresse lato client
-(256×256 JPEG) e salvate come data URL in `users/{uid}.avatarUrl`.
+preset sono file statici; la foto personale non è più selezionabile in
+onboarding/Profilo (eventuali data URL legacy già salvate restano visibili
+finché l'utente sceglie preset/iniziale).
 
 ## Note
 
@@ -103,25 +120,31 @@ preset sono file statici e le foto caricate vengono compresse lato client
   ritorno in primo piano. Il tap apre `MatchDetailScreen`: formazione
   sopra (editabile solo prima di Terminata) e sotto `MatchVotingSection`
   con slider 4.0–10.0 step 0.5 e tasti −/+; esterni non registrati, sé stesso e
-  non giocanti sono esclusi dai votabili. Deep link `?view=voting`
-  apre il dettaglio della partita con pagelle aperte.
-- Slot/ruolo per partita: `slotOverrides[uid]` è facoltativo e vale
-  solo per quel match. Nel dettaglio i convocati toccano uno slot libero
-  della lavagna per spostare il proprio avatar; il salvataggio è
-  transazionale, impedisce duplicati sullo stesso slot e aggiorna anche
-  `roleOverrides[uid]` con il ruolo derivato. Le scelte esplicite hanno
-  precedenza, poi la lavagna auto-assegna gli altri convocati ed esterni.
-  Senza slot si usa il primo ruolo favorito per l'auto-assegnazione.
-  `domain/matchRoles.ts` definisce gli slot stabili 5v5/8v8 e calcola
-  assegnazioni. Gli esterni sono `guest-1`..`guest-5` con
-  `guestSlotOverrides`; assegnazione iniziale deterministica, poi
-  creatore/admin li seleziona e li sposta in uno slot libero.
-- Permessi Beta 0.4 (`domain/matchManagement.ts` + rules su email Auth):
-  admin Domenico modifica qualsiasi partita (giorno/orario/campo),
-  elimina partite/voti, sposta qualsiasi giocatore ed esterno, gestisce
-  esterni/risultato/chiusura pagelle. Il creatore gestisce la propria e
-  la modifica finché non è conclusa; eliminazione solo admin. Update
-  Firestore a campi limitati per operazione. Solo Antonio
+  non giocanti sono esclusi dai votabili. In Home `getOpenVotingMatches`
+  mostra card prioritarie per ogni voting non scaduta, ordinate per
+  scadenza: data/campo/risultato, countdown, progresso/chi ha votato,
+  Vota ora o Hai già votato/modifica voti per i giocanti, messaggio per
+  non giocanti e Termina pagelle per l'admin. Deep link push
+  `?view=voting&matchId=...` apre il dettaglio coerente; senza id Home.
+  A pagelle concluse `domain/sharePagelle.ts` +
+  `infrastructure/share/pagelleImage.ts` generano PNG verticale Canvas
+  (avatar same-origin o iniziale) condivisibile con Web Share files o
+  fallback download + wa.me; mai voti segreti.
+- Slot/ruolo per partita: tutti i membri attivi possono toccare qualsiasi
+  registrato/esterno e poi uno slot libero per formare Bianchi/Neri o
+  l'8v8. Salvataggio transazionale, slot occupati non rubabili, duplicati
+  vietati anche nelle rules, `roleOverrides` aggiornato al ruolo derivato.
+  Le scelte esplicite hanno precedenza, poi auto-assegnazione deterministica.
+- Permessi Beta 0.8 (`domain/matchManagement.ts`, `domain/admin.ts`,
+  `domain/voting.ts` + rules su email Auth): solo Domenico admin gestisce
+  sezione Admin, membri/sospensioni/avatar, correzioni partita, formato
+  sicuro solo programmata, sondaggi e risultato/pagelle. Creatore modifica
+  la propria non conclusa e numero esterni. Update Firestore a campi
+  limitati. Sospeso: legge solo il proprio profilo, UI bloccata e rules
+  negano dati/scritture; non può auto-sbloccarsi. Creazione/eliminazione
+  account Auth e cambio password altrui restano Firebase Console senza
+  backend Admin SDK/Blaze; in app l'admin invia email reset password.
+  Solo Antonio
   (`antoniopalumb34@gmail.com`, `domain/youtubeLinks.ts`) scrive
   `youtubeLinks` (max 10, URL canonici, embed youtube-nocookie); admin e
   altri membri possono solo vedere/aprire i video.
@@ -131,12 +154,24 @@ preset sono file statici e le foto caricate vengono compresse lato client
   safe-area plausibili con lo schermo logico. HTML/body/root/AppShell
   usano la variabile e lo sfondo gradiente arriva al bordo inferiore;
   dock e contenuti mantengono `env(safe-area-inset-bottom)`.
-- Flusso partita: `scheduled` → inserimento risultato/marcatori con
-  conferma di `playedPlayerIds` (default convocati, correzioni last
-  minute entro capienza) → `voting` → pagelle solo dei giocanti (o
-  chiusura manuale) → `completed`. Presenze, gol e media voto in
-  classifica derivano solo da `playedPlayerIds` delle partite
-  `completed` (fallback selected/attendance per vecchie partite).
+- Flusso partita: `scheduled` → solo admin inserisce risultato/marcatori,
+  conferma `playedPlayerIds` e sceglie scadenza pagelle 3–12 ore →
+  `voting` segreto: membri giocanti votano/modificano, vedono solo
+  progresso/chi ha votato (`votedPlayerIds`) e i propri voti; rules negano
+  lettura voti altrui e `finalMatchVotes` resta vuoto. Scadenza passata =
+  voti chiusi in UI/rules anche prima della finalizzazione. Solo admin
+  termina in qualsiasi momento, riapre o azzera: alla chiusura calcola
+  `finalMatchVotes`, rivela medie/MVP/classifiche → `completed`.
+- Beta 0.8 insight: `domain/playerInsights.ts` deriva MVP (media più alta,
+  spareggio gol, condiviso a parità), forma ultime 5, miglior voto, streak
+  e testa a testa 5v5 solo con slot espliciti di entrambi.
+  `domain/polls.ts` valida sondaggi schedule, yesNo e carpool (preset
+  doccia/auto collegati con `linkedMatchId`); `domain/carpool.ts` gestisce
+  autisti senza numero posti, richiesta/cambio autista, annullamento e
+  accetta/rifiuta modificabili con stati visibili. `domain/calendar.ts` genera ICS
+  Europe/Rome 1h e link Google Calendar. Campo default `Innaro` (solito,
+  5v5, WhatsApp Gennaro); Zeus/Maracanà suggerimenti discreti 5v5,
+  selezione imposta/suggerisce 5v5, testo libero e cambio manuale liberi.
 - Home Beta 0.7: `getNearestMatch` (`domain/matchState.ts`) sceglie
   sempre la partita più vicina — priorità a quella in corso, poi la
   prossima futura per data+ora, escluse terminate/voting/completed e
@@ -180,16 +215,18 @@ preset sono file statici e le foto caricate vengono compresse lato client
 
 Il service worker custom `src/sw.ts` (strategia `injectManifest`)
 mantiene la precache Workbox e gestisce `push`/`notificationclick` con
-deep link `/?view=matches` e `/?view=voting`. Il client
+deep link Home/sondaggi (`?view=polls`), partita (`?view=matches&matchId=`)
+e pagelle (`?view=voting|pagelle&matchId=`). Il client
 (`src/infrastructure/push`) chiede il permesso solo da tap nel Profilo,
 crea la subscription VAPID e la salva cifrata con la chiave pubblica RSA.
 L'endpoint Vercel `api/send-push.ts` verifica l'ID token Firebase,
-valida evento/destinatari da Firestore, registra
-`notificationEvents/{matchId}_{type}` per evitare duplicati, decifra le
-subscription con la chiave privata server e invia con `web-push`.
-Eventi ammessi: solo `newMatch` e `votingOpen`. Per le pagelle i
-destinatari sono calcolati da `getVotingPlayerIds` in
-`src/domain/push.ts`, che usa `getPlayedPlayerIds` in
-`src/domain/selection.ts`: solo chi ha effettivamente giocato riceve
-la push; confermati esclusi/lista d'attesa sono fuori. Il salvataggio
-risultato popola `playedPlayerIds` prima della chiamata all'endpoint.
+valida evento/stato/attore/destinatari da Firestore, registra
+`notificationEvents/{type}_{entity}_v{version}` per evitare duplicati e
+consentire cambi scelta successivi, decifra le subscription con la chiave
+privata server e invia con `web-push`. Eventi: `newMatch` a tutti tranne
+creatore; `matchUpdated` ai confermati escluso editor; `newPoll`/
+`pollClosed` ai membri escluso admin; `rideRequested` all'autista;
+`rideAccepted`/`rideRejected` al passeggero; `votingOpen`/`votingClosed`
+solo ai giocanti escluso admin. `notificationVersion` su match/poll e
+`version` su rideRequests incrementano solo a cambi notificabili; regole
+Firestore verificano ID dedupe, stato, attore e versione sorgente.

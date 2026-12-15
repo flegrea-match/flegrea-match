@@ -2,26 +2,31 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import * as webPush from 'web-push';
 import type { PushSubscription } from 'web-push';
 import {
+  buildPollPushNotification,
   buildPushNotification,
-  getVotingPlayerIds,
+  buildRidePushNotification,
+  selectAllPushRecipientsExcept,
   selectPushRecipients,
-  type PushNotificationType,
+  selectPushRecipientsByUid,
+  type PushEventInput,
+  type PushNotificationContent,
 } from '../src/domain/push.js';
-import type { MatchRecord } from '../src/domain/types.js';
+import type { MatchPoll, MatchRecord } from '../src/domain/types.js';
 import { decryptPushSubscriptionCiphertext } from '../src/infrastructure/push/subscriptionDecryption.js';
 
 /**
- * Endpoint Vercel per le sole notifiche scelte da Domenico:
- * nuova partita e pagelle aperte.
+ * Endpoint Vercel push mirate Brotherhood.
  *
- * Sicurezza: il client fornisce solo tipo evento + matchId. Identità,
- * validazione, destinatari e testo sono derivati server-side da Firebase
- * Auth/Firestore. Le subscription in Firestore sono cifrate in modo
- * ibrido AES-GCM + RSA-OAEP (formato v2, legacy RSA ancora letto).
+ * Il client fornisce solo tipo evento + id entità. Identità, stato,
+ * versione dedupe, destinatari e testo sono derivati server-side da
+ * Firebase Auth/Firestore. Ogni cambio notificabile incrementa una
+ * versione nel documento sorgente; notificationEvents impedisce doppi
+ * invii per la stessa versione, ma consente il cambio scelta successivo.
  */
 
 const PROJECT_ID = process.env.VITE_FIREBASE_PROJECT_ID || 'flegrea-match-b66cb';
 const FIRESTORE_BASE = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
+const ADMIN_EMAIL = 'domenico.colandrea007@gmail.com';
 const googleJwks = createRemoteJWKSet(
   new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'),
 );
@@ -49,6 +54,13 @@ interface StoredSubscription {
   ciphertext: string;
 }
 
+interface PreparedEvent {
+  recipients: StoredSubscription[];
+  notification: PushNotificationContent;
+  eventDocumentId: string;
+  eventFields: Record<string, FirestoreValue>;
+}
+
 class HttpError extends Error {
   readonly status: number;
 
@@ -63,18 +75,57 @@ function headerValue(req: ApiRequest, name: string): string {
   return Array.isArray(value) ? (value[0] ?? '') : (value ?? '');
 }
 
-function parseBody(body: unknown): { type?: unknown; matchId?: unknown } {
+function parseBody(body: unknown): Record<string, unknown> {
   if (typeof body === 'string') {
     try {
-      return JSON.parse(body) as { type?: unknown; matchId?: unknown };
+      const parsed = JSON.parse(body) as unknown;
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
     } catch {
       throw new HttpError(400, 'Richiesta non valida.');
     }
   }
-  return body && typeof body === 'object' ? (body as { type?: unknown; matchId?: unknown }) : {};
+  return body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
 }
 
-async function verifyCaller(req: ApiRequest): Promise<{ uid: string; idToken: string }> {
+const ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+
+function parseEvent(body: unknown): PushEventInput {
+  const data = parseBody(body);
+  const type = data.type;
+  if (
+    type === 'newMatch' ||
+    type === 'matchUpdated' ||
+    type === 'votingOpen' ||
+    type === 'votingClosed'
+  ) {
+    if (typeof data.matchId !== 'string' || !ID_PATTERN.test(data.matchId)) {
+      throw new HttpError(400, 'Evento notifiche non valido.');
+    }
+    return { type, matchId: data.matchId };
+  }
+  if (type === 'newPoll' || type === 'pollClosed') {
+    if (typeof data.pollId !== 'string' || !ID_PATTERN.test(data.pollId)) {
+      throw new HttpError(400, 'Evento notifiche non valido.');
+    }
+    return { type, pollId: data.pollId };
+  }
+  if (type === 'rideRequested' || type === 'rideAccepted' || type === 'rideRejected') {
+    if (
+      typeof data.pollId !== 'string' ||
+      !ID_PATTERN.test(data.pollId) ||
+      typeof data.passengerUid !== 'string' ||
+      !ID_PATTERN.test(data.passengerUid)
+    ) {
+      throw new HttpError(400, 'Evento notifiche non valido.');
+    }
+    return { type, pollId: data.pollId, passengerUid: data.passengerUid };
+  }
+  throw new HttpError(400, 'Evento notifiche non valido.');
+}
+
+async function verifyCaller(
+  req: ApiRequest,
+): Promise<{ uid: string; email: string; idToken: string }> {
   const authorization = headerValue(req, 'authorization');
   const match = authorization.match(/^Bearer\s+(.+)$/i);
   if (!match) throw new HttpError(401, 'Accesso richiesto.');
@@ -85,10 +136,18 @@ async function verifyCaller(req: ApiRequest): Promise<{ uid: string; idToken: st
       audience: PROJECT_ID,
     });
     if (!payload.sub) throw new Error('missing subject');
-    return { uid: payload.sub, idToken };
+    return {
+      uid: payload.sub,
+      email: typeof payload.email === 'string' ? payload.email : '',
+      idToken,
+    };
   } catch {
     throw new HttpError(401, 'Sessione non valida o scaduta.');
   }
+}
+
+function isAdmin(email: string): boolean {
+  return email.trim().toLowerCase() === ADMIN_EMAIL;
 }
 
 async function firestoreFetch(
@@ -104,6 +163,38 @@ async function firestoreFetch(
       ...(init.headers ?? {}),
     },
   });
+}
+
+async function readDocument(
+  idToken: string,
+  path: string,
+  notFoundMessage: string,
+): Promise<FirestoreDocument> {
+  const response = await firestoreFetch(idToken, path);
+  if (response.status === 404) throw new HttpError(404, notFoundMessage);
+  if (!response.ok) throw new HttpError(502, 'Lettura dati notifiche non riuscita.');
+  return (await response.json()) as FirestoreDocument;
+}
+
+async function listDocuments(
+  idToken: string,
+  path: string,
+): Promise<FirestoreDocument[]> {
+  const documents: FirestoreDocument[] = [];
+  let pageToken = '';
+  do {
+    const query = new URLSearchParams({ pageSize: '1000' });
+    if (pageToken) query.set('pageToken', pageToken);
+    const response = await firestoreFetch(idToken, `${path}?${query.toString()}`);
+    if (!response.ok) throw new HttpError(502, 'Lettura dati notifiche non riuscita.');
+    const payload = (await response.json()) as {
+      documents?: FirestoreDocument[];
+      nextPageToken?: string;
+    };
+    documents.push(...(payload.documents ?? []));
+    pageToken = payload.nextPageToken ?? '';
+  } while (pageToken);
+  return documents;
 }
 
 function stringField(fields: Record<string, FirestoreValue> | undefined, name: string): string {
@@ -130,39 +221,32 @@ function stringArrayField(
     : [];
 }
 
-function mapFields(document: FirestoreDocument): Record<string, FirestoreValue> {
-  const attendance = document.fields?.attendance?.mapValue as
+function mapFields(
+  fields: Record<string, FirestoreValue> | undefined,
+  name: string,
+): Record<string, FirestoreValue> {
+  const map = fields?.[name]?.mapValue as
     | { fields?: Record<string, FirestoreValue> }
     | undefined;
-  return attendance?.fields ?? {};
-}
-
-function scoreFields(document: FirestoreDocument): Record<string, FirestoreValue> {
-  const score = document.fields?.score?.mapValue as
-    | { fields?: Record<string, FirestoreValue> }
-    | undefined;
-  return score?.fields ?? {};
+  return map?.fields ?? {};
 }
 
 function mapMatch(matchId: string, document: FirestoreDocument): MatchRecord {
   const fields = document.fields;
-  const attendance = mapFields(document);
-  const score = scoreFields(document);
-  const mode = stringField(fields, 'mode') === '8v8' ? '8v8' : '5v5';
+  const attendance = mapFields(fields, 'attendance');
+  const score = mapFields(fields, 'score');
   const rawStatus = stringField(fields, 'status');
-  const status =
-    rawStatus === 'voting' || rawStatus === 'completed' ? rawStatus : 'scheduled';
   return {
     id: matchId,
     groupId: stringField(fields, 'groupId'),
-    mode,
+    mode: stringField(fields, 'mode') === '8v8' ? '8v8' : '5v5',
     isoDate: stringField(fields, 'isoDate'),
     dateLabel: stringField(fields, 'dateLabel'),
     time: stringField(fields, 'time'),
     location: stringField(fields, 'location'),
     createdBy: stringField(fields, 'createdBy'),
     createdByName: stringField(fields, 'createdByName'),
-    status,
+    status: rawStatus === 'voting' || rawStatus === 'completed' ? rawStatus : 'scheduled',
     attendance: {
       in: stringArrayField(attendance, 'in'),
       maybe: stringArrayField(attendance, 'maybe'),
@@ -177,63 +261,289 @@ function mapMatch(matchId: string, document: FirestoreDocument): MatchRecord {
     },
     goalsByUser: {},
     finalMatchVotes: {},
+    notificationVersion: Math.max(0, Math.floor(numberField(fields, 'notificationVersion'))),
   };
 }
 
-async function readMatch(idToken: string, matchId: string): Promise<MatchRecord> {
-  const response = await firestoreFetch(idToken, `/matches/${encodeURIComponent(matchId)}`);
-  if (response.status === 404) throw new HttpError(404, 'Partita non trovata.');
-  if (!response.ok) throw new HttpError(502, 'Lettura partita non riuscita.');
-  return mapMatch(matchId, (await response.json()) as FirestoreDocument);
+interface PollData {
+  poll: MatchPoll;
+  votes: Record<string, string>;
+  options: Array<{ id: string; isoDate: string; time: string; location: string; label?: string }>;
+}
+
+function mapPoll(pollId: string, document: FirestoreDocument): PollData {
+  const fields = document.fields;
+  const optionValues =
+    (fields?.options?.arrayValue as { values?: FirestoreValue[] } | undefined)?.values ?? [];
+  const options = optionValues.flatMap((value) => {
+    const optionFields = (value.mapValue as { fields?: Record<string, FirestoreValue> } | undefined)
+      ?.fields;
+    if (!optionFields) return [];
+    return [
+      {
+        id: stringField(optionFields, 'id'),
+        isoDate: stringField(optionFields, 'isoDate'),
+        time: stringField(optionFields, 'time'),
+        location: stringField(optionFields, 'location'),
+        label: stringField(optionFields, 'label') || undefined,
+      },
+    ];
+  });
+  const voteFields = mapFields(fields, 'votes');
+  const votes = Object.fromEntries(
+    Object.entries(voteFields).flatMap(([uid, value]) =>
+      typeof value.stringValue === 'string' ? [[uid, value.stringValue]] : [],
+    ),
+  );
+  const rawKind = stringField(fields, 'kind');
+  const poll: MatchPoll = {
+    id: pollId,
+    groupId: stringField(fields, 'groupId'),
+    question: stringField(fields, 'question'),
+    createdBy: stringField(fields, 'createdBy'),
+    createdByName: stringField(fields, 'createdByName'),
+    status: stringField(fields, 'status') === 'closed' ? 'closed' : 'open',
+    kind: rawKind === 'yesNo' ? 'yesNo' : rawKind === 'carpool' ? 'carpool' : 'schedule',
+    linkedMatchId: stringField(fields, 'linkedMatchId') || undefined,
+    options,
+    votes,
+    notificationVersion: Math.max(0, Math.floor(numberField(fields, 'notificationVersion'))),
+  };
+  return { poll, votes, options };
 }
 
 async function readSubscriptions(idToken: string): Promise<StoredSubscription[]> {
-  const subscriptions: StoredSubscription[] = [];
-  let pageToken = '';
-  do {
-    const query = new URLSearchParams({ pageSize: '1000' });
-    if (pageToken) query.set('pageToken', pageToken);
-    const response = await firestoreFetch(idToken, `/pushSubscriptions?${query.toString()}`);
-    if (!response.ok) throw new HttpError(502, 'Lettura dispositivi notifiche non riuscita.');
-    const payload = (await response.json()) as {
-      documents?: FirestoreDocument[];
-      nextPageToken?: string;
-    };
-    for (const document of payload.documents ?? []) {
-      const uid = stringField(document.fields, 'uid');
-      const ciphertext = stringField(document.fields, 'ciphertext');
-      if (uid && ciphertext) subscriptions.push({ uid, ciphertext });
-    }
-    pageToken = payload.nextPageToken ?? '';
-  } while (pageToken);
-  return subscriptions;
+  const documents = await listDocuments(idToken, '/pushSubscriptions');
+  return documents.flatMap((document) => {
+    const uid = stringField(document.fields, 'uid');
+    const ciphertext = stringField(document.fields, 'ciphertext');
+    return uid && ciphertext ? [{ uid, ciphertext }] : [];
+  });
+}
+
+async function readUserName(idToken: string, uid: string): Promise<string> {
+  try {
+    const document = await readDocument(
+      idToken,
+      `/users/${encodeURIComponent(uid)}`,
+      'Membro non trovato.',
+    );
+    return stringField(document.fields, 'name') || 'Un compagno Brotherhood';
+  } catch {
+    return 'Un compagno Brotherhood';
+  }
+}
+
+function eventFields(
+  uid: string,
+  type: PushEventInput['type'],
+  version: number,
+  ids: { matchId?: string; pollId?: string; passengerUid?: string; driverUid?: string },
+): Record<string, FirestoreValue> {
+  return {
+    uid: { stringValue: uid },
+    type: { stringValue: type },
+    ...(ids.matchId ? { matchId: { stringValue: ids.matchId } } : {}),
+    ...(ids.pollId ? { pollId: { stringValue: ids.pollId } } : {}),
+    ...(ids.passengerUid ? { passengerUid: { stringValue: ids.passengerUid } } : {}),
+    ...(ids.driverUid ? { driverUid: { stringValue: ids.driverUid } } : {}),
+    eventVersion: { integerValue: String(version) },
+    createdAt: { timestampValue: new Date().toISOString() },
+  };
 }
 
 async function claimNotificationEvent(
   idToken: string,
-  uid: string,
-  type: PushNotificationType,
-  matchId: string,
+  documentId: string,
+  fields: Record<string, FirestoreValue>,
 ): Promise<boolean> {
-  const documentId = `${matchId}_${type}`;
   const response = await firestoreFetch(
     idToken,
     `/notificationEvents?documentId=${encodeURIComponent(documentId)}`,
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        fields: {
-          uid: { stringValue: uid },
-          type: { stringValue: type },
-          matchId: { stringValue: matchId },
-          createdAt: { timestampValue: new Date().toISOString() },
-        },
-      }),
-    },
+    { method: 'POST', body: JSON.stringify({ fields }) },
   );
   if (response.status === 409) return false;
   if (!response.ok) throw new HttpError(502, 'Registrazione evento notifiche non riuscita.');
   return true;
+}
+
+async function prepareMatchEvent(
+  event: Extract<PushEventInput, { matchId: string }>,
+  caller: { uid: string; email: string; idToken: string },
+  subscriptions: StoredSubscription[],
+): Promise<PreparedEvent> {
+  const document = await readDocument(
+    caller.idToken,
+    `/matches/${encodeURIComponent(event.matchId)}`,
+    'Partita non trovata.',
+  );
+  const match = mapMatch(event.matchId, document);
+  const version = match.notificationVersion ?? 0;
+  if (match.groupId !== 'brotherhood') {
+    throw new HttpError(403, 'Partita non appartenente a Brotherhood.');
+  }
+  if (event.type === 'newMatch') {
+    if (match.status !== 'scheduled' || match.createdBy !== caller.uid || version !== 0) {
+      throw new HttpError(403, 'Evento nuova partita non autorizzato.');
+    }
+  } else if (event.type === 'matchUpdated') {
+    if (
+      version < 1 ||
+      (match.createdBy !== caller.uid && !isAdmin(caller.email))
+    ) {
+      throw new HttpError(403, 'Evento modifica partita non autorizzato.');
+    }
+  } else if (event.type === 'votingOpen') {
+    if (!isAdmin(caller.email) || match.status !== 'voting' || version < 1) {
+      throw new HttpError(403, 'Evento pagelle aperte non autorizzato.');
+    }
+  } else if (!isAdmin(caller.email) || match.status !== 'completed' || version < 1) {
+    throw new HttpError(403, 'Evento pagelle chiuse non autorizzato.');
+  }
+  const notification = buildPushNotification(event.type, match);
+  return {
+    recipients: selectPushRecipients(subscriptions, event.type, match, caller.uid),
+    notification: {
+      ...notification,
+      url: `${notification.url}&matchId=${encodeURIComponent(match.id)}`,
+    },
+    eventDocumentId: `${event.type}_${match.id}_v${version}`,
+    eventFields: eventFields(caller.uid, event.type, version, { matchId: match.id }),
+  };
+}
+
+function pollResultSummary(data: PollData): string {
+  const { poll, votes, options } = data;
+  if (poll.kind === 'carpool') {
+    return `Organizzazione auto chiusa: ${poll.question}`;
+  }
+  const counts = options.map((option) => ({
+    option,
+    votes: Object.values(votes).filter((optionId) => optionId === option.id).length,
+  }));
+  const winner = [...counts].sort((a, b) => b.votes - a.votes)[0];
+  if (!winner || winner.votes === 0) return `Sondaggio chiuso senza voti: ${poll.question}`;
+  const label =
+    winner.option.label ||
+    `${winner.option.isoDate} ore ${winner.option.time}${winner.option.location ? ` · ${winner.option.location}` : ''}`;
+  return `Risultato: ${label} (${winner.votes} ${winner.votes === 1 ? 'voto' : 'voti'}). ${poll.question}`;
+}
+
+async function preparePollEvent(
+  event: Extract<PushEventInput, { type: 'newPoll' | 'pollClosed' }>,
+  caller: { uid: string; email: string; idToken: string },
+  subscriptions: StoredSubscription[],
+): Promise<PreparedEvent> {
+  const document = await readDocument(
+    caller.idToken,
+    `/polls/${encodeURIComponent(event.pollId)}`,
+    'Sondaggio non trovato.',
+  );
+  const data = mapPoll(event.pollId, document);
+  const { poll } = data;
+  const version = poll.notificationVersion ?? 0;
+  if (poll.groupId !== 'brotherhood' || !isAdmin(caller.email)) {
+    throw new HttpError(403, 'Evento sondaggio non autorizzato.');
+  }
+  if (event.type === 'newPoll') {
+    if (poll.status !== 'open' || poll.createdBy !== caller.uid || version !== 0) {
+      throw new HttpError(403, 'Evento nuovo sondaggio non autorizzato.');
+    }
+  } else if (poll.status !== 'closed' || version < 1) {
+    throw new HttpError(403, 'Evento sondaggio chiuso non autorizzato.');
+  }
+  return {
+    recipients: selectAllPushRecipientsExcept(subscriptions, caller.uid),
+    notification: buildPollPushNotification(
+      event.type,
+      poll,
+      event.type === 'pollClosed' ? pollResultSummary(data) : '',
+    ),
+    eventDocumentId: `${event.type}_${poll.id}_v${version}`,
+    eventFields: eventFields(caller.uid, event.type, version, { pollId: poll.id }),
+  };
+}
+
+async function prepareRideEvent(
+  event: Extract<PushEventInput, { passengerUid: string }>,
+  caller: { uid: string; email: string; idToken: string },
+  subscriptions: StoredSubscription[],
+): Promise<PreparedEvent> {
+  const [pollDocument, requestDocument] = await Promise.all([
+    readDocument(
+      caller.idToken,
+      `/polls/${encodeURIComponent(event.pollId)}`,
+      'Sondaggio auto non trovato.',
+    ),
+    readDocument(
+      caller.idToken,
+      `/polls/${encodeURIComponent(event.pollId)}/rideRequests/${encodeURIComponent(event.passengerUid)}`,
+      'Richiesta di passaggio non trovata.',
+    ),
+  ]);
+  const { poll } = mapPoll(event.pollId, pollDocument);
+  const fields = requestDocument.fields;
+  const passengerUid = stringField(fields, 'passengerUid');
+  const driverUid = stringField(fields, 'driverUid');
+  const status = stringField(fields, 'status');
+  const version = Math.max(0, Math.floor(numberField(fields, 'version')));
+  const expectedStatus =
+    event.type === 'rideRequested'
+      ? 'pending'
+      : event.type === 'rideAccepted'
+        ? 'accepted'
+        : 'rejected';
+  if (
+    poll.groupId !== 'brotherhood' ||
+    poll.kind !== 'carpool' ||
+    poll.status !== 'open' ||
+    passengerUid !== event.passengerUid ||
+    !driverUid ||
+    driverUid === passengerUid ||
+    status !== expectedStatus ||
+    version < 1
+  ) {
+    throw new HttpError(403, 'Evento passaggio non autorizzato.');
+  }
+  if (event.type === 'rideRequested') {
+    if (caller.uid !== passengerUid && !isAdmin(caller.email)) {
+      throw new HttpError(403, 'Solo il passeggero può inviare questa notifica.');
+    }
+  } else if (caller.uid !== driverUid && !isAdmin(caller.email)) {
+    throw new HttpError(403, 'Solo l’autista può inviare questa notifica.');
+  }
+
+  const [passengerName, driverName, linkedMatch] = await Promise.all([
+    readUserName(caller.idToken, passengerUid),
+    readUserName(caller.idToken, driverUid),
+    poll.linkedMatchId
+      ? readDocument(
+          caller.idToken,
+          `/matches/${encodeURIComponent(poll.linkedMatchId)}`,
+          'Partita non trovata.',
+        )
+          .then((document) => mapMatch(poll.linkedMatchId as string, document))
+          .catch(() => null)
+      : Promise.resolve(null),
+  ]);
+  const recipientUid = event.type === 'rideRequested' ? driverUid : passengerUid;
+  return {
+    recipients: selectPushRecipientsByUid(subscriptions, [recipientUid]),
+    notification: buildRidePushNotification(event.type, {
+      pollId: poll.id,
+      passengerName,
+      driverName,
+      matchLabel: linkedMatch
+        ? `${linkedMatch.dateLabel.toLowerCase()} alle ${linkedMatch.time} a ${linkedMatch.location}`
+        : undefined,
+    }),
+    eventDocumentId: `${event.type}_${poll.id}_${passengerUid}_v${version}`,
+    eventFields: eventFields(caller.uid, event.type, version, {
+      pollId: poll.id,
+      passengerUid,
+      driverUid,
+    }),
+  };
 }
 
 function requiredEnv(name: string): string {
@@ -260,56 +570,35 @@ function decryptSubscription(ciphertext: string): PushSubscription {
   return parsed as PushSubscription;
 }
 
-function validateEvent(type: PushNotificationType, match: MatchRecord, uid: string): void {
-  if (match.groupId !== 'brotherhood') {
-    throw new HttpError(403, 'Partita non appartenente a Brotherhood.');
-  }
-  if (type === 'newMatch') {
-    if (match.status !== 'scheduled' || match.createdBy !== uid) {
-      throw new HttpError(403, 'Evento nuova partita non autorizzato.');
-    }
-    return;
-  }
-  if (
-    match.status !== 'voting' ||
-    (match.createdBy !== uid && !getVotingPlayerIds(match).includes(uid))
-  ) {
-    throw new HttpError(403, 'Evento pagelle non autorizzato.');
-  }
-}
-
 export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
   res.setHeader('Cache-Control', 'no-store');
   try {
     if (req.method !== 'POST') throw new HttpError(405, 'Metodo non consentito.');
-    const { type, matchId } = parseBody(req.body);
-    if (
-      (type !== 'newMatch' && type !== 'votingOpen') ||
-      typeof matchId !== 'string' ||
-      !/^[A-Za-z0-9_-]{1,128}$/.test(matchId)
-    ) {
-      throw new HttpError(400, 'Evento notifiche non valido.');
-    }
+    const event = parseEvent(req.body);
+    const caller = await verifyCaller(req);
+    const subscriptions = await readSubscriptions(caller.idToken);
+    const prepared =
+      'matchId' in event
+        ? await prepareMatchEvent(event, caller, subscriptions)
+        : 'passengerUid' in event
+          ? await prepareRideEvent(event, caller, subscriptions)
+          : await preparePollEvent(event, caller, subscriptions);
 
-    const { uid, idToken } = await verifyCaller(req);
-    const match = await readMatch(idToken, matchId);
-    validateEvent(type, match, uid);
-
-    const subscriptions = await readSubscriptions(idToken);
-    const claimed = await claimNotificationEvent(idToken, uid, type, matchId);
+    const claimed = await claimNotificationEvent(
+      caller.idToken,
+      prepared.eventDocumentId,
+      prepared.eventFields,
+    );
     if (!claimed) {
       res.status(200).json({ sent: 0, failed: 0, expired: 0, alreadySent: true });
       return;
     }
 
-    const recipients = selectPushRecipients(subscriptions, type, match, uid);
-    const notification = buildPushNotification(type, match);
     const payload = JSON.stringify({
-      ...notification,
+      ...prepared.notification,
       icon: '/icon-192.png',
       badge: '/icon-192.png',
     });
-
     webPush.setVapidDetails(
       requiredEnv('VAPID_SUBJECT'),
       requiredEnv('VITE_VAPID_PUBLIC_KEY'),
@@ -320,7 +609,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
     let failed = 0;
     let expired = 0;
     await Promise.all(
-      recipients.map(async (recipient) => {
+      prepared.recipients.map(async (recipient) => {
         try {
           await webPush.sendNotification(decryptSubscription(recipient.ciphertext), payload, {
             TTL: 60 * 60 * 24,
@@ -337,7 +626,6 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
         }
       }),
     );
-
     res.status(200).json({ sent, failed, expired, alreadySent: false });
   } catch (error) {
     if (error instanceof HttpError) {

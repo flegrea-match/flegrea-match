@@ -1,12 +1,16 @@
-import { Check, ClipboardList, Minus, Plus, Star } from 'lucide-react';
+import { useState } from 'react';
+import { Check, ClipboardList, Minus, Pencil, Plus, Star, Trophy } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
 import { VOTE_MAX, VOTE_MIN, VOTE_STEP } from '../../domain/constants';
-import { canManageMatchOperations } from '../../domain/matchManagement';
+import { canManageVoting } from '../../domain/matchManagement';
+import { formatVotingCountdown, formatVotingDeadline, isVotingExpired, isVotingOpen } from '../../domain/voting';
 import { getDerivedMatchState } from '../../domain/matchState';
 import { getEffectiveMatchRole } from '../../domain/matchRoles';
+import { getMatchMvps } from '../../domain/playerInsights';
 import { getPlayedPlayerIds } from '../../domain/selection';
 import type { MatchRecord, Player } from '../../domain/types';
+import { SharePagelleButton } from './SharePagelleButton';
 
 function sliderBackground(value: number): string {
   const percent = ((value - VOTE_MIN) / (VOTE_MAX - VOTE_MIN)) * 100;
@@ -108,13 +112,20 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
     handleCloseVoting,
   } = useBrotherhood();
 
+  const [editingVotes, setEditingVotes] = useState(false);
   const derived = getDerivedMatchState(match, now);
-  const canManage = canManageMatchOperations(match, authUser?.uid, authUser?.email);
+  const isAdmin = canManageVoting(authUser?.email);
+  const votingOpen = isVotingOpen(match, now);
+  const votingExpired = isVotingExpired(match, now);
   const playerById = new Map(friends.map((player) => [player.id, player]));
   const playedPlayers = getPlayedPlayerIds(match)
     .map((id) => playerById.get(id))
     .filter((player): player is Player => Boolean(player));
   const myVotes = selectedMatchVotes.filter((vote) => vote.voterUid === authUser?.uid);
+  const votedPlayers = playedPlayers.filter((player) =>
+    (match.votedPlayerIds ?? []).includes(player.id),
+  );
+  const mvpIds = new Set(getMatchMvps(match).map((mvp) => mvp.playerId));
 
   return (
     <section className="space-y-3" aria-label="Voti e pagelle">
@@ -124,7 +135,7 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
             <Star className="h-4 w-4 text-amber-300" /> Voti e pagelle
           </h3>
           <p className="mt-0.5 text-[12px] text-slate-400">
-            Scorri la barra da 4.0 a 10.0. Gli esterni non registrati non si possono votare.
+            Voti segreti fino a chiusura: si vedono solo progresso e chi ha votato. Scorri da 4.0 a 10.0.
           </p>
         </div>
         {match.status === 'voting' && (
@@ -133,6 +144,26 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
           </span>
         )}
       </div>
+
+      {match.status === 'voting' && (
+        <div className="liquid-glass-subtle space-y-2 rounded-[24px] p-4">
+          <p className="text-xs font-bold text-amber-200">
+            {votingExpired
+              ? 'Scadenza raggiunta: voti chiusi, in attesa che l’admin finalizzi e riveli medie/MVP.'
+              : match.votingDeadlineAtMs
+                ? `${formatVotingCountdown(match.votingDeadlineAtMs, now)} • scadenza ${formatVotingDeadline(match.votingDeadlineAtMs)}`
+                : 'Pagelle aperte: chiusura manuale dell’admin.'}
+          </p>
+          <p className="text-[12px] text-slate-300">
+            Hanno votato: {votedPlayers.length > 0 ? votedPlayers.map((player) => player.name).join(', ') : 'ancora nessuno'}.
+          </p>
+          {isAdmin && (
+            <button type="button" disabled={matchSaving} onClick={() => void handleCloseVoting(match.id)} className="w-full rounded-2xl border border-amber-300/40 bg-amber-400/20 py-2.5 text-xs font-extrabold text-amber-100 disabled:opacity-50">
+              Termina pagelle ora e rivela medie/MVP (admin)
+            </button>
+          )}
+        </div>
+      )}
 
       {match.status === 'scheduled' && !derived.isEnded && (
         <div className="liquid-glass-subtle rounded-[24px] p-4 text-xs text-slate-300">
@@ -144,11 +175,11 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
         <div className="liquid-glass rounded-[24px] border-amber-300/30 p-4">
           <h4 className="text-sm font-bold text-white">Partita terminata</h4>
           <p className="mt-1 text-xs text-slate-300">
-            {canManage
-              ? 'Inserisci risultato, giocanti e marcatori: subito dopo si apriranno le pagelle con la barra scorrevole.'
-              : 'Il risultato sarà inserito da chi ha creato la partita o dall’admin; poi si apriranno le pagelle.'}
+            {isAdmin
+              ? 'Inserisci risultato, giocanti e marcatori e scegli scadenza pagelle 3-12 ore.'
+              : 'Solo Domenico admin inserirà risultato e aprirà le pagelle.'}
           </p>
-          {canManage && (
+          {isAdmin && (
           <button
             type="button"
             onClick={() => openResultEntry(match.id)}
@@ -160,19 +191,21 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
         </div>
       )}
 
-      {match.status === 'voting' && !selectedMatchCanVote && (
+      {match.status === 'voting' && !selectedMatchCanVote && !selectedMatchHasVoted && (
         <div className="liquid-glass rounded-[24px] p-5 text-center">
-          <h4 className="text-sm font-bold text-white">Pagelle non disponibili per te</h4>
+          <h4 className="text-sm font-bold text-white">{votingExpired ? 'Pagelle scadute' : 'Pagelle non disponibili per te'}</h4>
           <p className="mt-1 text-xs text-slate-300">
-            Non hai giocato questa partita, quindi non puoi votare.
+            {votingExpired
+              ? 'La scadenza è passata: i voti sono chiusi finché l’admin finalizza.'
+              : 'Non hai giocato questa partita, quindi non puoi votare.'}
           </p>
         </div>
       )}
 
-      {match.status === 'voting' && selectedMatchCanVote && selectedMatchHasVoted && (
+      {match.status === 'voting' && selectedMatchHasVoted && !editingVotes && (
         <div className="space-y-2">
           <div className="flex items-center justify-center gap-1.5 rounded-2xl border border-emerald-400/30 bg-emerald-500/15 px-3 py-2.5 text-xs font-semibold text-emerald-200">
-            <Check className="h-4 w-4" /> Voti inviati! Medie aggiornate.
+            <Check className="h-4 w-4" /> Voti inviati in segreto. Medie visibili a chiusura.
           </div>
           {myVotes.length > 0 && (
             <div className="liquid-glass-subtle space-y-1.5 rounded-[24px] p-4">
@@ -189,14 +222,19 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
               ))}
             </div>
           )}
-{canManage && (
+{votingOpen && (
+            <button type="button" onClick={() => { setSelectedMatchDraftVotes(Object.fromEntries(selectedMatchVotingTargets.map((player) => [player.id, myVotes.find((vote) => vote.targetUid === player.id)?.vote ?? 7]))); setEditingVotes(true); }} className="flex w-full items-center justify-center gap-2 rounded-2xl border border-white/15 bg-white/10 py-2.5 text-xs font-bold text-white">
+              <Pencil className="h-4 w-4" /> Modifica i miei voti prima della scadenza
+            </button>
+          )}
+          {isAdmin && (
           <button
             type="button"
             disabled={matchSaving}
             onClick={() => void handleCloseVoting(match.id)}
             className="w-full rounded-2xl border border-white/15 bg-white/10 py-2.5 text-xs font-semibold text-white disabled:opacity-50"
           >
-            Chiudi pagelle e completa la partita
+            Termina pagelle ora (admin)
           </button>
           )}
         </div>
@@ -204,31 +242,30 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
 
       {match.status === 'voting' &&
         selectedMatchCanVote &&
-        !selectedMatchHasVoted &&
         selectedMatchVotingTargets.length === 0 && (
           <div className="liquid-glass rounded-[24px] p-5 text-center">
             <h4 className="text-sm font-bold text-white">Nessun compagno da votare</h4>
             <p className="mt-1 text-xs text-slate-300">
-              Risulti l’unico membro registrato che ha giocato: puoi completare la partita.
+              Risulti l’unico membro registrato che ha giocato: la chiusura spetta all’admin.
             </p>
-{canManage ? (
+{isAdmin ? (
             <button
               type="button"
               disabled={matchSaving}
               onClick={() => void handleCloseVoting(match.id)}
               className="liquid-btn-emerald mt-4 rounded-2xl px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50"
             >
-              Completa partita
+              Termina pagelle ora (admin)
             </button>
             ) : (
-              <p className="mt-3 text-[12px] text-slate-400">La chiusura è gestita da creatore o admin.</p>
+              <p className="mt-3 text-[12px] text-slate-400">La chiusura è gestita solo dall’admin Domenico.</p>
             )}
           </div>
         )}
 
       {match.status === 'voting' &&
         selectedMatchCanVote &&
-        !selectedMatchHasVoted &&
+        (!selectedMatchHasVoted || editingVotes) &&
         selectedMatchVotingTargets.map((player) => (
           <VoteSliderRow
             key={player.id}
@@ -246,16 +283,16 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
 
       {match.status === 'voting' &&
         selectedMatchCanVote &&
-        !selectedMatchHasVoted &&
+        (!selectedMatchHasVoted || editingVotes) &&
         selectedMatchVotingTargets.length > 0 && (
           <button
             type="button"
             disabled={matchSaving}
-            onClick={() => void handleConfirmAllRatings(match.id)}
+            onClick={() => void handleConfirmAllRatings(match.id).then(() => setEditingVotes(false))}
             className="liquid-btn-emerald flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-sm font-bold text-white active:scale-[0.98] disabled:opacity-50"
           >
             <Check className="h-4 w-4" />
-            {matchSaving ? 'Invio pagelle…' : 'Invia pagelle e calcola medie'}
+            {matchSaving ? 'Invio pagelle…' : editingVotes ? 'Salva modifiche ai voti' : 'Invia pagelle in segreto'}
           </button>
         )}
 
@@ -264,6 +301,7 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
           <p className="px-1 text-[12px] text-slate-400">
             Pagelle chiuse: media dei voti ricevuti dai compagni che hanno giocato.
           </p>
+          <SharePagelleButton match={match} players={friends} />
           {[...playedPlayers]
             .sort(
               (a, b) =>
@@ -285,7 +323,14 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
                     className="h-10 w-10 shrink-0 text-sm shadow-md"
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-bold text-white">{player.name}</p>
+                    <p className="flex flex-wrap items-center gap-1.5 text-sm font-bold text-white">
+                      <span className="truncate">{player.name}</span>
+                      {mvpIds.has(player.id) && (
+                        <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-300/50 bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-amber-200">
+                          <Trophy className="h-3 w-3" /> MVP
+                        </span>
+                      )}
+                    </p>
                     <p className="text-[12px] text-slate-400">
                       {getEffectiveMatchRole(match, player)} • {goals} {goals === 1 ? 'gol' : 'gol'}
                     </p>

@@ -144,10 +144,8 @@ export interface MatchPitchProps {
   /** Membri registrati da mettere in campo (convocati o giocanti). */
   players: Player[];
   currentUserId?: string | null;
-  /** Admin: può selezionare e spostare qualsiasi giocatore registrato. */
-  isAdmin?: boolean;
-  /** Creatore/admin: può selezionare e spostare gli esterni. */
-  canManageGuests?: boolean;
+  /** Tutti i membri possono spostare qualsiasi registrato o esterno. */
+  canManageFormation?: boolean;
   /** false dopo Terminata: formazione in sola lettura. */
   editable: boolean;
   slotSaving: boolean;
@@ -169,8 +167,7 @@ export function MatchPitch({
   match,
   players,
   currentUserId,
-  isAdmin = false,
-  canManageGuests = false,
+  canManageFormation = true,
   editable,
   slotSaving,
   onMovePlayer,
@@ -222,9 +219,9 @@ export function MatchPitch({
   const canSelect = (assignment: PitchSlotAssignment): boolean => {
     if (!editable) return false;
     if (assignment.kind === 'player') {
-      return isAdmin || assignment.player.id === currentUserId;
+      return canManageFormation;
     }
-    if (assignment.kind === 'guest') return canManageGuests;
+    if (assignment.kind === 'guest') return canManageFormation;
     return false;
   };
 
@@ -365,13 +362,11 @@ export function MatchPitch({
             <X className="h-3 w-3" /> Annulla
           </button>
         </div>
-      ) : editable && (ownAssignment || isAdmin || canManageGuests) ? (
+      ) : editable && (ownAssignment || canManageFormation) ? (
         <p className="px-1 text-center text-[11px] font-semibold text-emerald-200/90">
-          {isAdmin
-            ? 'Tocca un giocatore o un esterno, poi uno slot libero per spostarlo.'
-            : canManageGuests
-              ? 'Tocca uno slot libero per spostarti, oppure tocca un esterno per spostarlo.'
-              : 'Tocca uno slot libero per spostarti.'}
+          {canManageFormation
+            ? 'Tutti possono formare le squadre: tocca un giocatore o un esterno, poi uno slot libero.'
+            : 'Tocca uno slot libero per spostarti.'}
         </p>
       ) : null}
       {!editable && (

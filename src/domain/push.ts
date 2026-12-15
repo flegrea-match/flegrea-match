@@ -1,8 +1,32 @@
 import { getPlayedPlayerIds } from './selection.js';
-import type { MatchRecord } from './types.js';
+import type { MatchPoll, MatchRecord } from './types.js';
 
-/** Eventi push scelti per Brotherhood: nessun promemoria o spam. */
-export type PushNotificationType = 'newMatch' | 'votingOpen';
+/**
+ * Push mirate Brotherhood: solo eventi utili, destinatari derivati
+ * server-side e dedupe per versione dell'evento. Niente promemoria.
+ */
+export type PushNotificationType =
+  | 'newMatch'
+  | 'matchUpdated'
+  | 'votingOpen'
+  | 'votingClosed'
+  | 'newPoll'
+  | 'pollClosed'
+  | 'rideRequested'
+  | 'rideAccepted'
+  | 'rideRejected';
+
+export type PushEventInput =
+  | {
+      type: 'newMatch' | 'matchUpdated' | 'votingOpen' | 'votingClosed';
+      matchId: string;
+    }
+  | { type: 'newPoll' | 'pollClosed'; pollId: string }
+  | {
+      type: 'rideRequested' | 'rideAccepted' | 'rideRejected';
+      pollId: string;
+      passengerUid: string;
+    };
 
 export type PushStatus =
   | 'unsupported'
@@ -23,10 +47,6 @@ export interface PushNotificationContent {
   tag: string;
 }
 
-/**
- * Pagelle e push riguardano solo chi ha giocato. La logica di
- * fallback per le vecchie partite vive in domain/selection.
- */
 export function getVotingPlayerIds(
   match: Pick<MatchRecord, 'attendance' | 'playedPlayerIds' | 'selectedPlayerIds'>,
 ): string[] {
@@ -35,12 +55,18 @@ export function getVotingPlayerIds(
 
 export function selectPushRecipients<T extends PushSubscriptionOwner>(
   subscriptions: T[],
-  type: PushNotificationType,
+  type: 'newMatch' | 'matchUpdated' | 'votingOpen' | 'votingClosed',
   match: Pick<MatchRecord, 'createdBy' | 'attendance' | 'playedPlayerIds' | 'selectedPlayerIds'>,
   callerUid: string,
 ): T[] {
   if (type === 'newMatch') {
     return subscriptions.filter((subscription) => subscription.uid !== match.createdBy);
+  }
+  if (type === 'matchUpdated') {
+    const confirmed = new Set(match.attendance.in);
+    return subscriptions.filter(
+      (subscription) => subscription.uid !== callerUid && confirmed.has(subscription.uid),
+    );
   }
   const votingPlayers = new Set(getVotingPlayerIds(match));
   return subscriptions.filter(
@@ -48,8 +74,32 @@ export function selectPushRecipients<T extends PushSubscriptionOwner>(
   );
 }
 
+export function selectPushRecipientsByUid<T extends PushSubscriptionOwner>(
+  subscriptions: T[],
+  recipientUids: Iterable<string>,
+  excludeUid?: string,
+): T[] {
+  const recipients = new Set(recipientUids);
+  return subscriptions.filter(
+    (subscription) => subscription.uid !== excludeUid && recipients.has(subscription.uid),
+  );
+}
+
+export function selectAllPushRecipientsExcept<T extends PushSubscriptionOwner>(
+  subscriptions: T[],
+  excludeUid: string,
+): T[] {
+  return subscriptions.filter((subscription) => subscription.uid !== excludeUid);
+}
+
+function scoreText(match: MatchRecord): string {
+  return match.mode === '8v8'
+    ? `Brotherhood ${match.score.teamA}-${match.score.teamB} Esterni`
+    : `Bianchi ${match.score.teamA}-${match.score.teamB} Neri`;
+}
+
 export function buildPushNotification(
-  type: PushNotificationType,
+  type: 'newMatch' | 'matchUpdated' | 'votingOpen' | 'votingClosed',
   match: MatchRecord,
 ): PushNotificationContent {
   if (type === 'newMatch') {
@@ -60,15 +110,86 @@ export function buildPushNotification(
       tag: `flegrea-match-new-${match.id}`,
     };
   }
-
-  const score =
-    match.mode === '8v8'
-      ? `Brotherhood ${match.score.teamA}-${match.score.teamB} Esterni`
-      : `Bianchi ${match.score.teamA}-${match.score.teamB} Neri`;
+  if (type === 'matchUpdated') {
+    return {
+      title: 'Partita aggiornata',
+      body: `Nuovi dettagli: ${match.dateLabel}, ore ${match.time} · ${match.location}. Controlla la partita.`,
+      url: '/?view=matches',
+      tag: `flegrea-match-updated-${match.id}`,
+    };
+  }
+  if (type === 'votingClosed') {
+    return {
+      title: 'Pagelle chiuse',
+      body: `${scoreText(match)}. Medie e MVP della partita di ${match.dateLabel.toLowerCase()} sono stati rivelati.`,
+      url: '/?view=pagelle',
+      tag: `flegrea-match-voting-closed-${match.id}`,
+    };
+  }
   return {
     title: 'Pagelle aperte',
-    body: `${score}. È il momento di votare i compagni della partita di ${match.dateLabel.toLowerCase()}.`,
+    body: `${scoreText(match)}. È il momento di votare i compagni della partita di ${match.dateLabel.toLowerCase()}.`,
     url: '/?view=voting',
     tag: `flegrea-match-voting-${match.id}`,
+  };
+}
+
+export function buildPollPushNotification(
+  type: 'newPoll' | 'pollClosed',
+  poll: Pick<MatchPoll, 'id' | 'question' | 'kind'>,
+  resultSummary = '',
+): PushNotificationContent {
+  if (type === 'newPoll') {
+    return {
+      title: poll.kind === 'carpool' ? 'Passaggi in auto' : 'Nuovo sondaggio Brotherhood',
+      body: poll.question,
+      url: '/?view=polls',
+      tag: `flegrea-match-poll-${poll.id}`,
+    };
+  }
+  return {
+    title: 'Sondaggio chiuso',
+    body: resultSummary || `Risultato disponibile: ${poll.question}`,
+    url: '/?view=polls',
+    tag: `flegrea-match-poll-closed-${poll.id}`,
+  };
+}
+
+export function buildRidePushNotification(
+  type: 'rideRequested' | 'rideAccepted' | 'rideRejected',
+  {
+    pollId,
+    passengerName,
+    driverName,
+    matchLabel,
+  }: {
+    pollId: string;
+    passengerName: string;
+    driverName: string;
+    matchLabel?: string;
+  },
+): PushNotificationContent {
+  const context = matchLabel ? ` per ${matchLabel}` : '';
+  if (type === 'rideRequested') {
+    return {
+      title: 'Richiesta di passaggio',
+      body: `${passengerName} ti ha chiesto un passaggio in auto${context}. Accetta o rifiuta in app.`,
+      url: '/?view=polls',
+      tag: `flegrea-match-ride-request-${pollId}`,
+    };
+  }
+  if (type === 'rideAccepted') {
+    return {
+      title: 'Passaggio accettato 🚗',
+      body: `${driverName} ti ha accettato in auto${context}.`,
+      url: '/?view=polls',
+      tag: `flegrea-match-ride-accepted-${pollId}`,
+    };
+  }
+  return {
+    title: 'Passaggio rifiutato',
+    body: `${driverName} non può darti un passaggio${context}. Puoi chiedere a un altro autista.`,
+    url: '/?view=polls',
+    tag: `flegrea-match-ride-rejected-${pollId}`,
   };
 }

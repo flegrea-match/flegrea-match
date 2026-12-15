@@ -14,7 +14,8 @@ import {
   type AvatarClaim,
   type AvatarPreset,
 } from '../domain/avatars';
-import { AVATAR_GRADIENTS } from '../domain/constants';
+import { AVATAR_GRADIENTS, DEFAULT_MATCH_LOCATION, FIVE_A_SIDE_LOCATIONS } from '../domain/constants';
+import { defaultPricePerPerson, isKnownFiveASideLocation } from '../domain/locations';
 import { formatMatchDateLabel, isAdminEmail } from '../domain/matchManagement';
 import { canEditYoutubeLinks } from '../domain/youtubeLinks';
 import {
@@ -22,7 +23,7 @@ import {
   getDerivedMatchState,
   getVotingTargets,
   sortMatchesDescending, getNearestMatch } from '../domain/matchState';
-import type { PushNotificationType, PushStatus } from '../domain/push';
+import type { PushEventInput, PushStatus } from '../domain/push';
 import {
   getMemberCapacity,
   getPlayedPlayerIds,
@@ -30,13 +31,19 @@ import {
   getSelectionStatus,
   getWaitlistPlayerIds,
 } from '../domain/selection';
+import type { AdminMatchCorrectionInput, AdminProfilePatch } from '../domain/admin';
+import { computePlayerInsights, type PlayerInsights } from '../domain/playerInsights';
+import { getOpenVotingMatches, isVotingOpen } from '../domain/voting';
 import { computePlayerStats, rankPlayers, withPlayerHistories } from '../domain/stats';
 import type {
   AppTab,
   AuthUser,
+  CarpoolState,
   MatchMode,
   EditMatchInput,
+  MatchPoll,
   MatchRecord,
+  PollKind,
   MatchResultInput,
   MatchVote,
   Player,
@@ -104,10 +111,20 @@ export function useBrotherhoodState() {
   const ensuredAvatarClaimKey = useRef<string | null>(null);
   const [matches, setMatches] = useState<MatchRecord[]>([]);
   const [matchesLoaded, setMatchesLoaded] = useState(false);
+  const [polls, setPolls] = useState<MatchPoll[]>([]);
+  const [carpoolByPollId, setCarpoolByPollId] = useState<Record<string, CarpoolState>>({});
+  const [pollSaving, setPollSaving] = useState(false);
+  const [allProfiles, setAllProfiles] = useState<UserProfile[]>([]);
+  const [adminSaving, setAdminSaving] = useState(false);
   const [pushStatus, setPushStatus] = useState<PushStatus>('unsupported');
   const [pushLoading, setPushLoading] = useState(false);
   const initialDeepLink = useRef<string | null>(
     typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('view'),
+  );
+  const initialDeepLinkMatchId = useRef<string | null>(
+    typeof window === 'undefined'
+      ? null
+      : new URLSearchParams(window.location.search).get('matchId'),
   );
   const deepLinkHandled = useRef(false);
   const [votesByMatchId, setVotesByMatchId] = useState<Record<string, MatchVote[]>>({});
@@ -115,7 +132,8 @@ export function useBrotherhoodState() {
   const [newMatchMode, setNewMatchMode] = useState<MatchMode>('5v5');
   const [newMatchDate, setNewMatchDate] = useState(todayIso());
   const [newMatchTime, setNewMatchTime] = useState('21:00');
-  const [newMatchLocation, setNewMatchLocation] = useState('');
+  const [newMatchLocation, setNewMatchLocation] = useState(DEFAULT_MATCH_LOCATION);
+  const [newMatchPricePerPerson, setNewMatchPricePerPerson] = useState('6');
   const [matchSaving, setMatchSaving] = useState(false);
   const [slotSavingMatchId, setSlotSavingMatchId] = useState<string | null>(null);
 
@@ -168,6 +186,9 @@ export function useBrotherhoodState() {
             ensuredAvatarClaimKey.current = null;
             setMatches([]);
             setMatchesLoaded(false);
+            setPolls([]);
+            setCarpoolByPollId({});
+            setAllProfiles([]);
             setPushStatus('unsupported');
             setVotesByMatchId({});
             setDraftVoteOverrides(null);
@@ -198,8 +219,11 @@ export function useBrotherhoodState() {
     );
   }, [authUid]);
 
+  const isAdminUser = isAdminEmail(authUser?.email);
+  const isSuspended = Boolean(profile?.suspended && !isAdminUser);
+
   useEffect(() => {
-    if (!authUid) return undefined;
+    if (!authUid || isSuspended) return undefined;
     // Giocatori anche in onboarding: servono i nomi dei proprietari
     // degli avatar campione già occupati.
     const unsubscribePlayers = repositories.players.observeGroupPlayers(
@@ -215,10 +239,10 @@ export function useBrotherhoodState() {
       unsubscribePlayers();
       unsubscribeAvatarClaims();
     };
-  }, [authUid]);
+  }, [authUid, isSuspended]);
 
   useEffect(() => {
-    if (!authUid || !profile?.isProfileCompleted) return undefined;
+    if (!authUid || !profile?.isProfileCompleted || isSuspended) return undefined;
     return repositories.matches.observeGroupMatches(
       ACTIVE_GROUP_ID,
       (nextMatches) => {
@@ -227,7 +251,43 @@ export function useBrotherhoodState() {
       },
       (error) => setDataError(`Partite: ${error.message}`),
     );
-  }, [authUid, profile?.isProfileCompleted]);
+  }, [authUid, isSuspended, profile?.isProfileCompleted]);
+
+  useEffect(() => {
+    if (!authUid || !profile?.isProfileCompleted || isSuspended) return undefined;
+    return repositories.polls.observeGroupPolls(
+      ACTIVE_GROUP_ID,
+      (nextPolls) => setPolls(nextPolls),
+      (error) => setDataError(`Sondaggi: ${error.message}`),
+    );
+  }, [authUid, isSuspended, profile?.isProfileCompleted]);
+
+  const carpoolPollIds = polls
+    .filter((poll) => poll.kind === 'carpool')
+    .map((poll) => poll.id)
+    .join(',');
+  useEffect(() => {
+    if (!authUid || !profile?.isProfileCompleted || isSuspended || !carpoolPollIds) {
+      return undefined;
+    }
+    const unsubscribes = carpoolPollIds.split(',').map((pollId) =>
+      repositories.polls.observeCarpool(
+        pollId,
+        (state) =>
+          setCarpoolByPollId((current) => ({ ...current, [pollId]: state })),
+        (error) => setDataError(`Auto: ${error.message}`),
+      ),
+    );
+    return () => unsubscribes.forEach((unsubscribe) => unsubscribe());
+  }, [authUid, carpoolPollIds, isSuspended, profile?.isProfileCompleted]);
+
+  useEffect(() => {
+    if (!authUid || !isAdminUser) return undefined;
+    return repositories.profiles.observeAllProfiles(
+      (profiles) => setAllProfiles(profiles),
+      (error) => setDataError(`Admin membri: ${error.message}`),
+    );
+  }, [authUid, isAdminUser]);
 
   const refreshPushStatus = useCallback(async () => {
     try {
@@ -309,7 +369,9 @@ export function useBrotherhoodState() {
   const screenMode: ScreenMode =
     !authReady || !authUser
       ? 'auth'
-      : !profileReady || !profile?.isProfileCompleted || isEditingProfile
+      : isSuspended
+        ? 'suspended'
+        : !profileReady || !profile?.isProfileCompleted || isEditingProfile
         ? 'onboarding'
         : requestedScreenMode === 'auth' || requestedScreenMode === 'onboarding'
           ? 'app'
@@ -321,7 +383,7 @@ export function useBrotherhoodState() {
     [authUser?.uid, friends],
   );
 
-  const isAdmin = isAdminEmail(authUser?.email);
+  const isAdmin = isAdminUser;
   const isVideoEditor = canEditYoutubeLinks(authUser?.email);
   const sortedMatches = useMemo(() => sortMatchesDescending(matches), [matches]);
   const scheduledMatches = useMemo(
@@ -334,8 +396,19 @@ export function useBrotherhoodState() {
     () => getNearestMatch(matches, now),
     [matches, now],
   );
+  const openVotingMatches = useMemo(
+    () => getOpenVotingMatches(matches, now),
+    [matches, now],
+  );
   const votingMatch = useMemo(
-    () => sortedMatches.find((match) => match.status === 'voting') ?? null,
+    () =>
+      openVotingMatches[0] ??
+      sortedMatches.find((match) => match.status === 'voting') ??
+      null,
+    [openVotingMatches, sortedMatches],
+  );
+  const latestCompletedMatch = useMemo(
+    () => sortedMatches.find((match) => match.status === 'completed') ?? null,
     [sortedMatches],
   );
   const selectedMatch = useMemo(
@@ -355,18 +428,41 @@ export function useBrotherhoodState() {
     deepLinkHandled.current = true;
     const view = initialDeepLink.current;
     queueMicrotask(() => {
-    if (view === 'matches') {
+    if (view === 'polls' || view === 'home') {
       setScreenMode('app');
-      setActiveTab('matches');
-    } else if (view === 'voting') {
-      if (votingMatch) {
-        setSelectedMatchId(votingMatch.id);
+      setActiveTab('home');
+    } else if (view === 'matches') {
+      const target = matches.find((match) => match.id === initialDeepLinkMatchId.current);
+      if (target) {
+        setSelectedMatchId(target.id);
         setActiveTab('matches');
         setScreenMode('matchDetail');
       } else {
         setScreenMode('app');
         setActiveTab('matches');
-        triggerToast('Nessuna pagella aperta al momento.');
+      }
+    } else if (view === 'pagelle') {
+      const target =
+        matches.find((match) => match.id === initialDeepLinkMatchId.current) ??
+        latestCompletedMatch;
+      if (target) {
+        setSelectedMatchId(target.id);
+        setActiveTab('matches');
+        setScreenMode('matchDetail');
+      } else {
+        setScreenMode('app');
+        setActiveTab('matches');
+      }
+    } else if (view === 'voting') {
+      const target = matches.find((match) => match.id === initialDeepLinkMatchId.current);
+      if (target) {
+        setSelectedMatchId(target.id);
+        setActiveTab('matches');
+        setScreenMode('matchDetail');
+      } else {
+        // Senza id specifico la push porta alla card Pagelle aperte in Home.
+        setScreenMode('app');
+        setActiveTab('home');
       }
     } else if (view === 'profile') {
       setScreenMode('app');
@@ -374,7 +470,7 @@ export function useBrotherhoodState() {
     }
       window.history.replaceState(null, '', window.location.pathname);
     });
-  }, [authUser, matchesLoaded, profile?.isProfileCompleted, triggerToast, votingMatch]);
+  }, [authUser, latestCompletedMatch, matches, matchesLoaded, profile?.isProfileCompleted, triggerToast, votingMatch]);
 
   const resultCandidate = useMemo(
     () =>
@@ -426,7 +522,7 @@ export function useBrotherhoodState() {
     [selectedMatch],
   );
   const selectedMatchCanVote = Boolean(
-    selectedMatch && selectedMatch.status === 'voting' && canVoteInMatch(selectedMatch, authUser?.uid),
+    selectedMatch && isVotingOpen(selectedMatch, now) && canVoteInMatch(selectedMatch, authUser?.uid),
   );
   const selectedMatchVotingTargets = useMemo(
     () =>
@@ -466,8 +562,12 @@ export function useBrotherhoodState() {
   );
 
   const submittedVoterIds = useMemo(
-    () => new Set(votingVotes.map((vote) => vote.voterUid)),
-    [votingVotes],
+    () =>
+      new Set([
+        ...(votingMatch?.votedPlayerIds ?? []),
+        ...votingVotes.map((vote) => vote.voterUid),
+      ]),
+    [votingMatch?.votedPlayerIds, votingVotes],
   );
   const hasVotedLastMatch = Boolean(
     authUser && canVote && submittedVoterIds.has(authUser.uid),
@@ -477,8 +577,12 @@ export function useBrotherhoodState() {
     total: votingPlayerIds.length,
   };
   const selectedMatchSubmittedVoterIds = useMemo(
-    () => new Set(selectedMatchVotes.map((vote) => vote.voterUid)),
-    [selectedMatchVotes],
+    () =>
+      new Set([
+        ...(selectedMatch?.votedPlayerIds ?? []),
+        ...selectedMatchVotes.map((vote) => vote.voterUid),
+      ]),
+    [selectedMatch?.votedPlayerIds, selectedMatchVotes],
   );
   const selectedMatchHasVoted = Boolean(
     authUser && selectedMatchSubmittedVoterIds.has(authUser.uid),
@@ -763,12 +867,9 @@ export function useBrotherhoodState() {
     }
   };
 
-  const notifyPushBestEffort = async (
-    type: PushNotificationType,
-    matchId: string,
-  ): Promise<boolean> => {
+  const notifyPushBestEffort = async (event: PushEventInput): Promise<boolean> => {
     try {
-      await repositories.push.notify(type, matchId);
+      await repositories.push.notify(event);
       return true;
     } catch {
       return false;
@@ -860,9 +961,19 @@ export function useBrotherhoodState() {
     matchId: string,
     input: EditMatchInput,
   ): Promise<boolean> => {
+    const previous = matches.find((match) => match.id === matchId);
+    const detailsChanged = Boolean(
+      previous &&
+        (previous.isoDate !== input.isoDate ||
+          previous.time !== input.time ||
+          previous.location !== input.location.trim()),
+    );
     setMatchSaving(true);
     try {
       await repositories.matches.updateMatchDetails(matchId, input);
+      if (detailsChanged) {
+        await notifyPushBestEffort({ type: 'matchUpdated', matchId });
+      }
       triggerToast('Partita aggiornata: giorno, orario e campo salvati.');
       return true;
     } catch (error) {
@@ -941,8 +1052,12 @@ export function useBrotherhoodState() {
       triggerToast('Non hai giocato questa partita, quindi non puoi votare.');
       return;
     }
+    if (!isVotingOpen(match, Date.now())) {
+      triggerToast('Scadenza pagelle raggiunta: i voti sono chiusi.');
+      return;
+    }
     if (targets.length === 0) {
-      await handleCloseVoting(match.id);
+      triggerToast('Nessun compagno da votare: la chiusura spetta all’admin.');
       return;
     }
     const votesToSubmit =
@@ -953,7 +1068,7 @@ export function useBrotherhoodState() {
       setSelectedMatchId(match.id);
       setActiveTab('matches');
       setScreenMode('matchDetail');
-      triggerToast('Pagelle inviate! Medie aggiornate.');
+      triggerToast('Pagelle inviate in segreto. Medie visibili a chiusura.');
     } catch {
       triggerToast('Pagelle non inviate. Controlla la connessione e riprova.');
     } finally {
@@ -966,9 +1081,14 @@ export function useBrotherhoodState() {
       ? matches.find((item) => item.id === matchId) ?? null
       : votingMatch;
     if (!match) return;
+    if (!isAdmin) {
+      triggerToast('Solo l’admin Domenico può chiudere le pagelle.');
+      return;
+    }
     setMatchSaving(true);
     try {
       await repositories.matches.closeVoting(match.id);
+      await notifyPushBestEffort({ type: 'votingClosed', matchId: match.id });
       setSelectedMatchId(match.id);
       setActiveTab('matches');
       setScreenMode('matchDetail');
@@ -1004,11 +1124,13 @@ export function useBrotherhoodState() {
         dateLabel: formatMatchDateLabel(newMatchDate),
         time: newMatchTime,
         location: newMatchLocation.trim(),
+        pricePerPerson: Number(newMatchPricePerPerson.replace(',', '.')) || undefined,
         createdBy: authUser.uid,
         createdByName: profile.name,
       });
-      const notified = await notifyPushBestEffort('newMatch', matchId);
-      setNewMatchLocation('');
+      const notified = await notifyPushBestEffort({ type: 'newMatch', matchId });
+      setNewMatchLocation(DEFAULT_MATCH_LOCATION);
+      setNewMatchPricePerPerson('6');
       setScreenMode('app');
       setActiveTab('home');
       triggerToast(
@@ -1024,6 +1146,10 @@ export function useBrotherhoodState() {
   };
 
   const openResultEntry = (matchId?: string) => {
+    if (!isAdmin) {
+      triggerToast('Solo l’admin Domenico può inserire il risultato e aprire le pagelle.');
+      return;
+    }
     const targetId = matchId ?? resultCandidate?.id ?? null;
     setSelectedResultMatchId(targetId);
     if (targetId) setSelectedMatchId(targetId);
@@ -1044,7 +1170,7 @@ export function useBrotherhoodState() {
     setMatchSaving(true);
     try {
       await repositories.matches.saveResult(resultMatch.id, result);
-      const notified = await notifyPushBestEffort('votingOpen', resultMatch.id);
+      const notified = await notifyPushBestEffort({ type: 'votingOpen', matchId: resultMatch.id });
       setSelectedResultMatchId(null);
       setSelectedMatchId(resultMatch.id);
       setActiveTab('matches');
@@ -1065,16 +1191,259 @@ export function useBrotherhoodState() {
     }
   };
 
+  const handleCreatePoll = async (
+    question: string,
+    options: Array<{ isoDate: string; time: string; location: string; label?: string }>,
+    kind: PollKind = 'schedule',
+    linkedMatchId?: string,
+  ): Promise<boolean> => {
+    if (!authUser || !profile) return false;
+    if (!isAdmin) {
+      triggerToast('Solo l’admin può creare un sondaggio.');
+      return false;
+    }
+    setPollSaving(true);
+    try {
+      const pollId = await repositories.polls.createPoll(ACTIVE_GROUP_ID, {
+        question,
+        createdBy: authUser.uid,
+        createdByName: profile.name,
+        kind,
+        linkedMatchId,
+        options,
+      });
+      await notifyPushBestEffort({ type: 'newPoll', pollId });
+      triggerToast('Sondaggio pubblicato in Home!');
+      return true;
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Sondaggio non creato. Controlla la connessione e riprova.',
+      );
+      return false;
+    } finally {
+      setPollSaving(false);
+    }
+  };
+
+  const handleVotePoll = async (pollId: string, optionId: string) => {
+    if (!authUser) return;
+    setPollSaving(true);
+    try {
+      await repositories.polls.votePoll(pollId, authUser.uid, optionId);
+      triggerToast('Voto sondaggio salvato.');
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Voto non salvato. Riprova.',
+      );
+    } finally {
+      setPollSaving(false);
+    }
+  };
+
+  const handleClosePoll = async (pollId: string) => {
+    setPollSaving(true);
+    try {
+      const closedNow = await repositories.polls.closePoll(pollId);
+      if (closedNow) await notifyPushBestEffort({ type: 'pollClosed', pollId });
+      triggerToast('Sondaggio chiuso.');
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Chiusura sondaggio non riuscita. Riprova.',
+      );
+    } finally {
+      setPollSaving(false);
+    }
+  };
+
+  const handleDeletePoll = async (pollId: string) => {
+    setPollSaving(true);
+    try {
+      await repositories.polls.deletePoll(pollId);
+      triggerToast('Sondaggio eliminato.');
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Eliminazione sondaggio non riuscita. Riprova.',
+      );
+    } finally {
+      setPollSaving(false);
+    }
+  };
+
+  const runCarpoolAction = async (action: () => Promise<void>, success: string) => {
+    setPollSaving(true);
+    try {
+      await action();
+      triggerToast(success);
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Operazione auto non riuscita. Riprova.',
+      );
+    } finally {
+      setPollSaving(false);
+    }
+  };
+
+  const handleSetCarDriver = async (pollId: string, uid: string, available: boolean) => {
+    await runCarpoolAction(
+      () => repositories.polls.setCarDriver(pollId, uid, available),
+      available ? 'Hai segnalato che prendi la macchina.' : 'Disponibilità auto rimossa.',
+    );
+  };
+
+  const handleRequestRide = async (pollId: string, driverUid: string) => {
+    if (!authUser) return;
+    await runCarpoolAction(async () => {
+      const change = await repositories.polls.requestRide(pollId, authUser.uid, driverUid);
+      if (change.changed) {
+        await notifyPushBestEffort({
+          type: 'rideRequested',
+          pollId,
+          passengerUid: authUser.uid,
+        });
+      }
+    }, 'Richiesta di passaggio inviata.');
+  };
+
+  const handleCancelRideRequest = async (pollId: string, passengerUid: string) => {
+    await runCarpoolAction(
+      () => repositories.polls.cancelRideRequest(pollId, passengerUid),
+      'Richiesta di passaggio annullata.',
+    );
+  };
+
+  const handleRespondRideRequest = async (
+    pollId: string,
+    passengerUid: string,
+    accepted: boolean,
+  ) => {
+    await runCarpoolAction(async () => {
+      const change = await repositories.polls.respondRideRequest(
+        pollId,
+        passengerUid,
+        accepted,
+      );
+      if (change.changed) {
+        await notifyPushBestEffort({
+          type: accepted ? 'rideAccepted' : 'rideRejected',
+          pollId,
+          passengerUid,
+        });
+      }
+    }, accepted ? 'Passaggio accettato.' : 'Richiesta rifiutata.');
+  };
+
+  const openCreateMatchFromPoll = (option: {
+    isoDate: string;
+    time: string;
+    location: string;
+  }) => {
+    setNewMatchDate(option.isoDate);
+    setNewMatchTime(option.time);
+    const location = option.location.trim() || DEFAULT_MATCH_LOCATION;
+    setNewMatchLocation(location);
+    if (
+      (FIVE_A_SIDE_LOCATIONS as readonly string[]).includes(location) ||
+      isKnownFiveASideLocation(location)
+    ) {
+      setNewMatchMode('5v5');
+    }
+    const price = defaultPricePerPerson(location);
+    setNewMatchPricePerPerson(price ? String(price) : '');
+    setScreenMode('createMatch');
+    triggerToast('Opzione vincente precompilata: scegli il formato e pubblica la partita.');
+  };
+
+
+  const runAdminAction = async (action: () => Promise<void>, success: string): Promise<boolean> => {
+    if (!isAdmin) {
+      triggerToast('Sezione riservata all’admin Domenico.');
+      return false;
+    }
+    setAdminSaving(true);
+    try {
+      await action();
+      triggerToast(success);
+      return true;
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message ? error.message : 'Azione admin non riuscita. Riprova.',
+      );
+      return false;
+    } finally {
+      setAdminSaving(false);
+    }
+  };
+
+  const handleAdminUpdateProfile = (uid: string, patch: AdminProfilePatch) =>
+    runAdminAction(
+      () => repositories.profiles.adminUpdateProfile(uid, patch),
+      'Profilo membro aggiornato.',
+    );
+  const handleAdminFreeAvatar = (uid: string) =>
+    runAdminAction(() => repositories.profiles.adminFreeAvatar(uid), 'Avatar campione liberato.');
+  const handleAdminSetSuspended = (uid: string, suspended: boolean) =>
+    runAdminAction(
+      () => repositories.profiles.adminSetSuspended(uid, suspended),
+      suspended ? 'Membro sospeso: accesso all’app bloccato.' : 'Membro riattivato.',
+    );
+  const handleAdminSendPasswordReset = (emailAddress: string) =>
+    runAdminAction(
+      () => repositories.auth.sendPasswordReset(emailAddress),
+      'Email di reset password inviata al membro.',
+    );
+  const handleAdminUpdateMatchFormat = (matchId: string, mode: MatchMode) =>
+    runAdminAction(async () => {
+      await repositories.matches.adminUpdateMatchFormat(matchId, mode);
+      await notifyPushBestEffort({ type: 'matchUpdated', matchId });
+    }, `Formato partita cambiato in ${mode}.`);
+  const handleAdminCorrectMatch = (matchId: string, input: AdminMatchCorrectionInput) =>
+    runAdminAction(async () => {
+      const wasCompleted =
+        matches.find((match) => match.id === matchId)?.status === 'completed';
+      await repositories.matches.adminCorrectMatch(matchId, input);
+      if (wasCompleted) {
+        await notifyPushBestEffort({ type: 'votingClosed', matchId });
+      }
+    }, 'Partita corretta dall’admin.');
+  const handleAdminReopenVoting = (matchId: string, hours: number) =>
+    runAdminAction(async () => {
+      await repositories.matches.adminReopenVoting(matchId, hours);
+      await notifyPushBestEffort({ type: 'votingOpen', matchId });
+    }, 'Pagelle riaperte in segreto.');
+  const handleAdminResetVotes = (matchId: string, hours: number) =>
+    runAdminAction(async () => {
+      await repositories.matches.adminResetVotes(matchId, hours);
+      await notifyPushBestEffort({ type: 'votingOpen', matchId });
+    }, 'Voti azzerati e pagelle riaperte.');
+
   const rankedFriends = useMemo(
-    () => rankPlayers(friends, sortBy, filterStartDate, filterEndDate),
-    [friends, sortBy, filterStartDate, filterEndDate],
+    () => rankPlayers(friends, sortBy, filterStartDate, filterEndDate, matches),
+    [friends, sortBy, filterStartDate, filterEndDate, matches],
   );
+  const playerInsightsById = useMemo(
+    () =>
+      Object.fromEntries(
+        friends.map((player) => [player.id, computePlayerInsights(player.id, matches, friends)]),
+      ) as Record<string, PlayerInsights>,
+    [friends, matches],
+  );
+  const myInsights = authUser ? playerInsightsById[authUser.uid] : undefined;
   const myStats = useMemo(
     () =>
       currentPlayer
-        ? computePlayerStats(currentPlayer)
-        : { presenze: 0, gol: 0, mediaVoto: 0, matches: [] },
-    [currentPlayer],
+        ? computePlayerStats(currentPlayer, '', '', matches)
+        : { presenze: 0, gol: 0, mediaVoto: 0, mvpCount: 0, matches: [] },
+    [currentPlayer, matches],
   );
   const selectedPlayer = useMemo(
     () => rankedFriends.find((player) => player.id === selectedPlayerId) ?? null,
@@ -1092,6 +1461,9 @@ export function useBrotherhoodState() {
     profile,
     currentPlayer,
     isAdmin,
+    isSuspended,
+    allProfiles,
+    adminSaving,
     isVideoEditor,
     dataError,
     isEditingProfile,
@@ -1118,10 +1490,14 @@ export function useBrotherhoodState() {
     profileSaving,
     friends,
     matches,
+    polls,
+    carpoolByPollId,
+    pollSaving,
     sortedMatches,
     now,
     upcomingMatch,
     votingMatch,
+    openVotingMatches,
     resultCandidate,
     resultMatch,
     selectedMatch,
@@ -1140,6 +1516,8 @@ export function useBrotherhoodState() {
     setNewMatchTime,
     newMatchLocation,
     setNewMatchLocation,
+    newMatchPricePerPerson,
+    setNewMatchPricePerPerson,
     matchSaving,
     slotSavingMatchId,
     pushStatus,
@@ -1186,11 +1564,28 @@ export function useBrotherhoodState() {
     handleDisablePush,
     handleTestPush,
     handleCreateMatchSubmit,
+    handleCreatePoll,
+    handleVotePoll,
+    handleClosePoll,
+    handleDeletePoll,
+    handleSetCarDriver,
+    handleRequestRide,
+    handleCancelRideRequest,
+    handleRespondRideRequest,
+    openCreateMatchFromPoll,
     openMatchDetail,
     closeMatchDetail,
     openResultEntry,
     closeResultEntry,
     handleSaveResult,
+    handleAdminUpdateProfile,
+    handleAdminFreeAvatar,
+    handleAdminSetSuspended,
+    handleAdminSendPasswordReset,
+    handleAdminUpdateMatchFormat,
+    handleAdminCorrectMatch,
+    handleAdminReopenVoting,
+    handleAdminResetVotes,
     coreConfirmed,
     memberCapacity,
     selectedPlayerIds,
@@ -1199,6 +1594,8 @@ export function useBrotherhoodState() {
     totalReadyMatch,
     maxPlayersMatch,
     rankedFriends,
+    playerInsightsById,
+    myInsights,
     myStats,
     selectedPlayer,
   };

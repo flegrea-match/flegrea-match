@@ -4,6 +4,8 @@ import {
   Plus,
 } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
+import { LocationChips } from '../../components/ui/LocationChips';
+import { isKnownFiveASideLocation } from '../../domain/locations';
 
 export function CreateMatchScreen() {
   const {
@@ -17,6 +19,8 @@ export function CreateMatchScreen() {
     setNewMatchTime,
     newMatchLocation,
     setNewMatchLocation,
+    newMatchPricePerPerson,
+    setNewMatchPricePerPerson,
     handleCreateMatchSubmit,
     matchSaving,
   } = useBrotherhood();
@@ -122,11 +126,16 @@ export function CreateMatchScreen() {
                   type="text"
                   required
                   value={newMatchLocation}
-                  onChange={(e) => setNewMatchLocation(e.target.value)}
+                  onChange={(e) => { const location = e.target.value; setNewMatchLocation(location); if (isKnownFiveASideLocation(location)) { setNewMatchMode('5v5'); setNewMatchPricePerPerson('6'); } }}
                   placeholder="Es. Nome del campo"
                   className="liquid-input w-full pl-10 pr-4 py-3 rounded-2xl text-xs text-white placeholder-slate-500"
                 />
               </div>
+              <LocationChips value={newMatchLocation} onSelect={(location) => { setNewMatchLocation(location); setNewMatchMode('5v5'); setNewMatchPricePerPerson('6'); }} />
+              <label className="mt-3 block text-[12px] font-medium text-slate-300">
+                Quota a persona (€, modificabile; vuota = non mostrata)
+                <input type="number" min={0} max={1000} step="0.5" inputMode="decimal" value={newMatchPricePerPerson} onChange={(e) => setNewMatchPricePerPerson(e.target.value)} placeholder="Es. 6" className="liquid-input mt-1 w-full rounded-2xl px-4 py-3 text-xs text-white placeholder-slate-500" />
+              </label>
             </div>
 
             <button

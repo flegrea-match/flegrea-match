@@ -4,6 +4,7 @@ import {
   canDeleteMatch,
   canEditMatch,
   canManageMatchOperations,
+  canManageVoting,
   canMoveRegisteredPlayer,
   formatMatchDateLabel,
   isAdminEmail,
@@ -34,12 +35,20 @@ describe('admin e permessi gestione partita', () => {
     expect(canEditMatch(match, 'marco', 'marco@example.com')).toBe(false);
   });
 
+  it('risultato e pagelle: solo admin, nemmeno il creatore', () => {
+    expect(canManageVoting(ADMIN_EMAIL)).toBe(true);
+    expect(canManageVoting('andrea@example.com')).toBe(false);
+    expect(canManageVoting(null)).toBe(false);
+  });
+
   it('eliminazione solo admin e spostamento giocatori coerente', () => {
     expect(canDeleteMatch(ADMIN_EMAIL)).toBe(true);
     expect(canDeleteMatch('andrea@example.com')).toBe(false);
-    expect(canMoveRegisteredPlayer('andrea', 'andrea', 'andrea@example.com')).toBe(true);
-    expect(canMoveRegisteredPlayer('marco', 'andrea', 'andrea@example.com')).toBe(false);
-    expect(canMoveRegisteredPlayer('marco', 'domenico', ADMIN_EMAIL)).toBe(true);
+    expect(canMoveRegisteredPlayer(match, 'andrea', 'andrea', 'andrea@example.com')).toBe(true);
+    expect(canMoveRegisteredPlayer(match, 'marco', 'andrea', 'andrea@example.com')).toBe(true);
+    expect(canMoveRegisteredPlayer(match, 'andrea', 'marco', 'marco@example.com')).toBe(true);
+    expect(canMoveRegisteredPlayer(match, 'andrea', null, null)).toBe(false);
+    expect(canMoveRegisteredPlayer(match, 'marco', 'domenico', ADMIN_EMAIL)).toBe(true);
   });
 });
 

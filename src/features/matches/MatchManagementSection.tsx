@@ -24,7 +24,7 @@ interface MatchManagementSectionProps {
 
 /**
  * Gestione partita per creatore/admin: modifica giorno/orario/campo,
- * esterni, risultato, chiusura pagelle ed eliminazione admin.
+ * esterni e formazione; risultato/pagelle solo admin; eliminazione admin.
  */
 export function MatchManagementSection({ match, isEnded }: MatchManagementSectionProps) {
   const {
@@ -42,6 +42,7 @@ export function MatchManagementSection({ match, isEnded }: MatchManagementSectio
   const [isoDate, setIsoDate] = useState(match.isoDate);
   const [time, setTime] = useState(match.time);
   const [location, setLocation] = useState(match.location);
+  const [pricePerPerson, setPricePerPerson] = useState(match.pricePerPerson ? String(match.pricePerPerson) : '');
 
   const canManage = canManageMatchOperations(match, authUser?.uid, authUser?.email);
   const canEdit = canEditMatch(match, authUser?.uid, authUser?.email);
@@ -50,7 +51,7 @@ export function MatchManagementSection({ match, isEnded }: MatchManagementSectio
 
   const submitEdit = async (event: FormEvent) => {
     event.preventDefault();
-    const saved = await handleUpdateMatch(match.id, { isoDate, time, location });
+    const saved = await handleUpdateMatch(match.id, { isoDate, time, location, pricePerPerson: Number(pricePerPerson.replace(',', '.')) || undefined });
     if (saved) setEditing(false);
   };
 
@@ -58,6 +59,7 @@ export function MatchManagementSection({ match, isEnded }: MatchManagementSectio
     setIsoDate(match.isoDate);
     setTime(match.time);
     setLocation(match.location);
+    setPricePerPerson(match.pricePerPerson ? String(match.pricePerPerson) : '');
     setEditing(false);
   };
 
@@ -118,6 +120,10 @@ export function MatchManagementSection({ match, isEnded }: MatchManagementSectio
               className="liquid-input mt-1 w-full px-3 py-2.5 text-xs text-white placeholder-slate-500"
             />
           </label>
+          <label className="block text-[12px] font-semibold text-slate-300">
+            Quota a persona (€, vuota = non mostrata)
+            <input type="number" min={0} max={1000} step="0.5" inputMode="decimal" value={pricePerPerson} onChange={(event) => setPricePerPerson(event.target.value)} placeholder="Es. 6" className="liquid-input mt-1 w-full px-3 py-2.5 text-xs text-white placeholder-slate-500" />
+          </label>
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -171,7 +177,7 @@ export function MatchManagementSection({ match, isEnded }: MatchManagementSectio
         </div>
       )}
 
-      {canManage && (
+      {isAdmin && (
         <div className="grid grid-cols-1 gap-2">
           <button
             type="button"
@@ -190,7 +196,7 @@ export function MatchManagementSection({ match, isEnded }: MatchManagementSectio
               onClick={() => void handleCloseVoting(match.id)}
               className="flex w-full items-center justify-center gap-2 rounded-2xl border border-white/15 bg-white/10 py-3 text-xs font-bold text-white disabled:opacity-50"
             >
-              <CalendarDays className="h-4 w-4 text-emerald-300" /> Chiudi pagelle e concludi partita
+              <CalendarDays className="h-4 w-4 text-emerald-300" /> Termina pagelle ora e concludi partita
             </button>
           )}
         </div>

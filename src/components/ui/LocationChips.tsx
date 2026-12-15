@@ -1,0 +1,42 @@
+import { DEFAULT_MATCH_LOCATION, SECONDARY_MATCH_LOCATIONS } from '../../domain/constants';
+
+/** Innaro evidente/default; Zeus e Maracanà solo suggerimenti discreti. */
+export function LocationChips({
+  value,
+  onSelect,
+}: {
+  value: string;
+  onSelect: (location: string) => void;
+}) {
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-1.5" aria-label="Campi frequenti">
+      <button
+        type="button"
+        aria-pressed={value === DEFAULT_MATCH_LOCATION}
+        onClick={() => onSelect(DEFAULT_MATCH_LOCATION)}
+        className={`rounded-full border px-3 py-1.5 text-xs font-extrabold transition active:scale-95 ${
+          value === DEFAULT_MATCH_LOCATION
+            ? 'border-emerald-300/70 bg-emerald-400/30 text-emerald-50'
+            : 'border-emerald-300/35 bg-emerald-400/10 text-emerald-200'
+        }`}
+      >
+        {DEFAULT_MATCH_LOCATION} · solito · 5v5 · 6€/persona
+      </button>
+      {SECONDARY_MATCH_LOCATIONS.map((location) => (
+        <button
+          key={location}
+          type="button"
+          aria-pressed={value === location}
+          onClick={() => onSelect(location)}
+          className={`rounded-full border px-2 py-1 text-[11px] font-semibold transition active:scale-95 ${
+            value === location
+              ? 'border-white/35 bg-white/15 text-white'
+              : 'border-white/10 bg-white/[0.03] text-slate-400'
+          }`}
+        >
+          {location} · 5v5 · 6€/persona
+        </button>
+      ))}
+    </div>
+  );
+}

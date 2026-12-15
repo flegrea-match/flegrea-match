@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { ArrowLeft, Check, ClipboardList } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
-import { canManageMatchOperations } from '../../domain/matchManagement';
+import { canManageVoting } from '../../domain/matchManagement';
 import { getEffectiveMatchRole } from '../../domain/matchRoles';
 import { getMemberCapacity, getSelectedPlayerIds } from '../../domain/selection';
 
@@ -17,6 +17,7 @@ export function ResultScreen() {
         : getSelectedPlayerIds(resultMatch)
       : [],
   );
+  const [votingDurationHours, setVotingDurationHours] = useState(6);
   const [goals, setGoals] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       friends.map((player) => [player.id, String(resultMatch?.goalsByUser[player.id] ?? 0)]),
@@ -52,14 +53,14 @@ export function ResultScreen() {
     );
   }
 
-  if (!canManageMatchOperations(resultMatch, authUser?.uid, authUser?.email)) {
+  if (!canManageVoting(authUser?.email)) {
     return (
       <div className="relative z-10 flex-1 flex flex-col items-center justify-center px-6 text-center">
         <div className="liquid-glass rounded-[30px] p-6">
           <ClipboardList className="w-8 h-8 text-amber-300 mx-auto mb-3" />
-          <h2 className="text-base font-bold text-white">Risultato gestito da creatore o admin</h2>
+          <h2 className="text-base font-bold text-white">Risultato gestito solo dall’admin</h2>
           <p className="text-xs text-slate-300 mt-1">
-            Solo chi ha creato la partita o l’admin può inserire o modificare risultato e marcatori.
+            Solo Domenico admin può inserire o confermare risultato, marcatori e aprire le pagelle.
           </p>
           <button
             type="button"
@@ -100,6 +101,7 @@ export function ResultScreen() {
       },
       goalsByUser,
       playedPlayerIds: playedIds,
+      votingDurationHours,
     });
   };
 
@@ -214,6 +216,21 @@ export function ResultScreen() {
               })}
             </div>
           )}
+        </section>
+        <section className="liquid-glass rounded-[30px] p-5">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">Scadenza pagelle</h3>
+              <p className="mt-1 text-[12px] text-slate-400">Voti segreti e modificabili fino a chiusura o scadenza. Puoi terminare manualmente in qualsiasi momento.</p>
+            </div>
+            <span className="shrink-0 rounded-2xl border border-amber-300/40 bg-amber-400/20 px-3 py-1.5 text-base font-extrabold text-amber-300">{votingDurationHours}h</span>
+          </div>
+          <input type="range" min={3} max={12} step={1} value={votingDurationHours} onChange={(event) => setVotingDurationHours(Number(event.target.value))} className="vote-slider mt-4 w-full" aria-label={`Scadenza pagelle: ${votingDurationHours} ore`} />
+          <div className="mt-3 grid grid-cols-4 gap-2">
+            {[3, 6, 9, 12].map((hours) => (
+              <button key={hours} type="button" onClick={() => setVotingDurationHours(hours)} className={`rounded-2xl border py-2 text-xs font-extrabold ${votingDurationHours === hours ? 'border-amber-300/60 bg-amber-400/25 text-amber-100' : 'border-white/10 bg-white/[0.04] text-slate-300'}`}>{hours} ore</button>
+            ))}
+          </div>
         </section>
       </main>
 
