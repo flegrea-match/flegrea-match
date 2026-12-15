@@ -6,6 +6,7 @@ import {
   CalendarDays,
   LayoutDashboard,
   ClipboardList,
+  Download,
   ExternalLink,
   Search,
   ShieldCheck,
@@ -671,6 +672,28 @@ export function AdminSection() {
   ];
   const activeTabIndex = tabs.findIndex((item) => item.id === tab);
 
+  // Copia di sicurezza scaricabile: se qualcosa va storto nel database,
+  // da questo file si possono ricostruire membri, partite e sondaggi.
+  const downloadBackup = () => {
+    const payload = {
+      app: 'FlegreaMatch',
+      exportedAt: new Date().toISOString(),
+      profiles: allProfiles,
+      players: friends,
+      matches: sortedMatches,
+      polls,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `flegreamatch-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div
       className="relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden text-left"
@@ -732,6 +755,19 @@ export function AdminSection() {
           <p className="-mt-2 text-[11px] text-slate-400">
             Sospesi: {suspended.length} • profili incompleti: {incomplete.length} •
             pagelle scadute finalizzate automaticamente: {votingExpired.length}
+          </p>
+
+          <button
+            type="button"
+            onClick={downloadBackup}
+            className="flex w-full items-center justify-center gap-2 rounded-2xl border border-emerald-300/30 bg-emerald-400/15 py-3 text-xs font-bold text-emerald-100 active:scale-[0.98]"
+          >
+            <Download className="h-4 w-4" /> Scarica backup dati (JSON)
+          </button>
+          <p className="-mt-2 text-[11px] leading-relaxed text-slate-400">
+            Copia di sicurezza di membri, partite, presenze, gol, pagelle e sondaggi.
+            Scaricala prima delle modifiche importanti e conservala: se qualcosa va
+            storto nel database, da questo file si può tornare indietro.
           </p>
 
           <div className="space-y-2">
