@@ -1,7 +1,7 @@
 import { BrickWall, Hand, ShieldCheck } from 'lucide-react';
 import type { GoalkeeperStats } from '../../domain/types';
 
-/** Badge Muro del solo portiere fisso: clean sheet o voto da 7.5 in su. */
+/** Badge Muro dei portieri fissi designati: clean sheet o voto da 7.5 in su. */
 export function MuroBadge({ count }: { count?: number }) {
   return (
     <span className="inline-flex items-center gap-1 rounded-full border border-cyan-300/50 bg-cyan-400/15 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-cyan-100">
@@ -11,9 +11,9 @@ export function MuroBadge({ count }: { count?: number }) {
 }
 
 /**
- * Sezione statistiche del solo portiere fisso. Tutti i membri possono
- * vederla in profilo, popup e classifiche; gli altri giocatori non la
- * hanno. Parate clamorose/rigori li dichiara solo lui, l'admin può correggerli.
+ * Sezione statistiche di un portiere fisso designato. Tutti i membri
+ * possono vederla in profilo, popup e classifiche; i non designati non
+ * la hanno. Parate clamorose/rigori li dichiara il portiere, admin/creatore correggono.
  */
 export function GoalkeeperStatsCard({
   stats,

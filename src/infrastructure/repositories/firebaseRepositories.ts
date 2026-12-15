@@ -82,6 +82,7 @@ import {
 import { canRequestRide } from '../../domain/carpool';
 import { validateGoalkeeperDeclaration } from '../../domain/goalkeeper';
 import {
+  completeVoterIdsFromVotes,
   computeFinalMatchVotes,
   submittedVoterIds,
   votingDeadlineFromHours,
@@ -225,8 +226,8 @@ function goalkeeperMapsFromInput(
   ): Record<string, number> => {
     const source = input ?? existing;
     const entries = Object.entries(source).filter(([id]) => playedPlayerIds.includes(id));
-    if (entries.length > 1) {
-      throw new Error(`Le ${label} valgono solo per il portiere fisso.`);
+    if (entries.length > 2) {
+      throw new Error(`Le ${label} valgono solo per i portieri fissi in porta (massimo due per partita).`);
     }
     return Object.fromEntries(
       entries.map(([id, value]) => {
@@ -409,6 +410,10 @@ function mapMatch(snapshot: QueryDocumentSnapshot<DocumentData>): MatchRecord {
     votedPlayerIds: Array.isArray(data.votedPlayerIds)
       ? stringArray(data.votedPlayerIds)
       : undefined,
+    completeVoterIds: Array.isArray(data.completeVoterIds)
+      ? stringArray(data.completeVoterIds)
+      : undefined,
+    votingAutoClosed: data.votingAutoClosed === true,
     notificationVersion: Math.max(0, Math.floor(numberValue(data.notificationVersion))),
   };
 }
@@ -785,31 +790,23 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           transaction.update(ref, { suspended, updatedAt: serverTimestamp() });
         });
       },
-      async adminSetFixedGoalkeeper(uid) {
+      async adminSetFixedGoalkeeper(uid, enabled) {
         const actor = await currentActor();
         if (!isAdminEmail(actor.email)) {
-          throw new Error('Solo l’admin Domenico può scegliere il portiere fisso.');
+          throw new Error('Solo l’admin Domenico può scegliere i portieri fissi.');
         }
         const db = getFirebaseDb();
-        const snapshot = await getDocs(
-          query(collection(db, 'users'), where('groupId', '==', 'brotherhood')),
-        );
-        if (uid && !snapshot.docs.some((profileDoc) => profileDoc.id === uid)) {
-          throw new Error('Profilo membro non trovato.');
-        }
-        const batch = writeBatch(db);
-        let changed = false;
-        snapshot.docs.forEach((profileDoc) => {
-          const next = profileDoc.id === uid;
-          if ((profileDoc.data().isFixedGoalkeeper === true) !== next) {
-            batch.update(profileDoc.ref, {
-              isFixedGoalkeeper: next,
+        const ref = doc(db, 'users', uid);
+        await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists()) throw new Error('Profilo membro non trovato.');
+          if ((snapshot.data().isFixedGoalkeeper === true) !== enabled) {
+            transaction.update(ref, {
+              isFixedGoalkeeper: enabled,
               updatedAt: serverTimestamp(),
             });
-            changed = true;
           }
         });
-        if (changed) await batch.commit();
       },
     },
 
@@ -839,9 +836,63 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           collection(getFirebaseDb(), 'matches'),
           where('groupId', '==', groupId),
         );
+        let sequence = 0;
+        const autoClosedFinalVotes = new Map<string, Record<string, number>>();
         return onSnapshot(
           matchesQuery,
-          (snapshot) => onChange(sortMatches(snapshot.docs.map(mapMatch))),
+          (snapshot) => {
+            const currentSequence = ++sequence;
+            const matches = sortMatches(snapshot.docs.map(mapMatch));
+            onChange(matches);
+            // Chiusura automatica: le medie non sono salvate dall'ultimo
+            // votante, ma derivate dai documenti voto ormai rivelati.
+            const autoClosed = matches.filter(
+              (match) =>
+                match.status === 'completed' &&
+                match.votingAutoClosed &&
+                Object.keys(match.finalMatchVotes).length === 0,
+            );
+            if (autoClosed.length === 0) return;
+            void Promise.all(
+              autoClosed.map(async (match) => {
+                const cacheKey = `${match.id}:${match.notificationVersion ?? 0}`;
+                const cached = autoClosedFinalVotes.get(cacheKey);
+                if (cached) return [match.id, cached] as const;
+                const votesSnapshot = await getDocs(
+                  collection(getFirebaseDb(), 'matches', match.id, 'votes'),
+                );
+                const votes = votesSnapshot.docs.map((voteDoc) => {
+                  const data = voteDoc.data();
+                  return {
+                    voterUid: stringValue(data.voterUid),
+                    targetUid: stringValue(data.targetUid),
+                    vote: numberValue(data.vote),
+                  };
+                });
+                const finalMatchVotes = computeFinalMatchVotes(
+                  getPlayedPlayerIds(match),
+                  votes,
+                );
+                autoClosedFinalVotes.set(cacheKey, finalMatchVotes);
+                return [match.id, finalMatchVotes] as const;
+              }),
+            )
+              .then((entries) => {
+                if (currentSequence !== sequence) return;
+                const byMatchId = new Map(entries);
+                onChange(
+                  matches.map((match) =>
+                    byMatchId.has(match.id)
+                      ? { ...match, finalMatchVotes: byMatchId.get(match.id) ?? {} }
+                      : match,
+                  ),
+                );
+              })
+              .catch(() => {
+                // Le partite restano visibili; le medie derivate si
+                // riprovano al prossimo snapshot.
+              });
+          },
           (error) => onError(asError(error)),
         );
       },
@@ -921,6 +972,8 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           goalsOverrideReason: '',
           finalMatchVotes: {},
           votedPlayerIds: [],
+          completeVoterIds: [],
+          votingAutoClosed: false,
           notificationVersion: 0,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -1285,19 +1338,21 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
               ...Object.keys(goalkeeperMaps.penaltySavesByUser),
             ]),
           ];
-          if (goalkeeperIds.length > 1) {
-            throw new Error('Parate clamorose e rigori valgono solo per il portiere fisso.');
-          }
-          if (goalkeeperIds.length === 1) {
-            const goalkeeperSnapshot = await transaction.get(
-              doc(db, 'users', goalkeeperIds[0]),
+          const goalkeeperSnapshots = await Promise.all(
+            goalkeeperIds.map((goalkeeperId) =>
+              transaction.get(doc(db, 'users', goalkeeperId)),
+            ),
+          );
+          if (
+            goalkeeperSnapshots.some(
+              (goalkeeperSnapshot) =>
+                !goalkeeperSnapshot.exists() ||
+                goalkeeperSnapshot.data().isFixedGoalkeeper !== true,
+            )
+          ) {
+            throw new Error(
+              'Parate clamorose e rigori valgono solo per i portieri fissi designati.',
             );
-            if (
-              !goalkeeperSnapshot.exists() ||
-              goalkeeperSnapshot.data().isFixedGoalkeeper !== true
-            ) {
-              throw new Error('Parate clamorose e rigori valgono solo per il portiere fisso.');
-            }
           }
           transaction.update(ref, {
             score: { teamA: result.score.teamA, teamB: result.score.teamB },
@@ -1313,6 +1368,8 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             playedPlayerIds,
             finalMatchVotes: {},
             votedPlayerIds: [],
+            completeVoterIds: [],
+            votingAutoClosed: false,
             updatedAt: serverTimestamp(),
           });
         });
@@ -1365,7 +1422,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             profileSnapshot.exists() &&
             profileSnapshot.data().isFixedGoalkeeper === true;
           if (goalkeeper && !isFixedGoalkeeper) {
-            throw new Error('Solo il portiere fisso può dichiarare parate clamorose e rigori parati.');
+            throw new Error('Solo un portiere fisso designato può dichiarare parate clamorose e rigori parati.');
           }
           const goalkeeperCheck = goalkeeper
             ? validateGoalkeeperDeclaration(goalkeeper.saves, goalkeeper.penaltySaves)
@@ -1485,19 +1542,21 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
               ...Object.keys(goalkeeperMaps.penaltySavesByUser),
             ]),
           ];
-          if (goalkeeperIds.length > 1) {
-            throw new Error('Parate clamorose e rigori valgono solo per il portiere fisso.');
-          }
-          if (goalkeeperIds.length === 1) {
-            const goalkeeperSnapshot = await transaction.get(
-              doc(db, 'users', goalkeeperIds[0]),
+          const goalkeeperSnapshots = await Promise.all(
+            goalkeeperIds.map((goalkeeperId) =>
+              transaction.get(doc(db, 'users', goalkeeperId)),
+            ),
+          );
+          if (
+            goalkeeperSnapshots.some(
+              (goalkeeperSnapshot) =>
+                !goalkeeperSnapshot.exists() ||
+                goalkeeperSnapshot.data().isFixedGoalkeeper !== true,
+            )
+          ) {
+            throw new Error(
+              'Parate clamorose e rigori valgono solo per i portieri fissi designati.',
             );
-            if (
-              !goalkeeperSnapshot.exists() ||
-              goalkeeperSnapshot.data().isFixedGoalkeeper !== true
-            ) {
-              throw new Error('Parate clamorose e rigori valgono solo per il portiere fisso.');
-            }
           }
           transaction.update(ref, {
             goalsByUser,
@@ -1617,6 +1676,8 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             goalsOverrideReason: check.readyToOpenVoting ? '' : overrideReason.slice(0, 240),
             finalMatchVotes: {},
             votedPlayerIds: [],
+            completeVoterIds: [],
+            votingAutoClosed: false,
             votingDeadlineAt: Timestamp.fromMillis(deadlineMs),
             notificationVersion: nextNotificationVersion(data),
             updatedAt: serverTimestamp(),
@@ -1742,6 +1803,11 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             ? stringArray(snapshot.data().votedPlayerIds)
             : []
           ).filter((id) => id !== voterUid),
+          completeVoterIds: (Array.isArray(snapshot.data().completeVoterIds)
+            ? stringArray(snapshot.data().completeVoterIds)
+            : []
+          ).filter((id) => id !== voterUid),
+          votingAutoClosed: false,
           notificationVersion: nextNotificationVersion(snapshot.data()),
           updatedAt: serverTimestamp(),
         });
@@ -1754,6 +1820,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         const db = getFirebaseDb();
         const matchRef = doc(db, 'matches', matchId);
         const votesRef = collection(db, 'matches', matchId, 'votes');
+        let autoClosed = false;
         await runTransaction(db, async (transaction) => {
           const matchSnapshot = await transaction.get(matchRef);
           if (!matchSnapshot.exists()) throw new Error('Partita non trovata.');
@@ -1782,10 +1849,16 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             ([targetUid]) => targetUid !== voterId && playedPlayerIds.includes(targetUid),
           );
           if (entries.length === 0) throw new Error('Nessun voto valido da inviare.');
-          const voteSnapshots = await Promise.all(
-            entries.map(([targetUid]) => transaction.get(doc(votesRef, `${voterId}_${targetUid}`))),
+          const targetIds = playedPlayerIds.filter((id) => id !== voterId);
+          const existingVoteSnapshots = await Promise.all(
+            targetIds.map((targetUid) =>
+              transaction.get(doc(votesRef, `${voterId}_${targetUid}`)),
+            ),
           );
-          entries.forEach(([targetUid, vote], index) => {
+          const existingTargets = new Set(
+            targetIds.filter((_, index) => existingVoteSnapshots[index]?.exists()),
+          );
+          entries.forEach(([targetUid, vote]) => {
             const safeVote = Math.min(10, Math.max(4, Math.round(vote * 2) / 2));
             transaction.set(
               doc(votesRef, `${voterId}_${targetUid}`),
@@ -1793,22 +1866,62 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
                 voterUid: voterId,
                 targetUid,
                 vote: safeVote,
-                ...(voteSnapshots[index]?.exists() ? {} : { createdAt: serverTimestamp() }),
+                ...(existingTargets.has(targetUid)
+                  ? {}
+                  : { createdAt: serverTimestamp() }),
                 updatedAt: serverTimestamp(),
               },
               { merge: true },
             );
           });
+          const coveredTargets = new Set([
+            ...existingTargets,
+            ...entries.map(([targetUid]) => targetUid),
+          ]);
+          const callerComplete =
+            targetIds.length > 0 && targetIds.every((id) => coveredTargets.has(id));
           const previousVoted = Array.isArray(matchData.votedPlayerIds)
             ? stringArray(matchData.votedPlayerIds)
             : [];
-          transaction.update(matchRef, {
-            votedPlayerIds: [...new Set([...previousVoted, voterId])].filter((id) =>
-              playedPlayerIds.includes(id),
-            ),
-            updatedAt: serverTimestamp(),
-          });
+          const nextVoted = [...new Set([...previousVoted, voterId])].filter((id) =>
+            playedPlayerIds.includes(id),
+          );
+          const previousComplete = (
+            Array.isArray(matchData.completeVoterIds)
+              ? stringArray(matchData.completeVoterIds)
+              : []
+          ).filter((id) => playedPlayerIds.includes(id));
+          const nextComplete = callerComplete
+            ? [...new Set([...previousComplete, voterId])]
+            : previousComplete;
+          autoClosed =
+            playedPlayerIds.length >= 2 &&
+            nextComplete.length === playedPlayerIds.length &&
+            playedPlayerIds.every((id) => nextComplete.includes(id));
+          if (autoClosed) {
+            // Una sola transizione voting->completed: se un altro invio
+            // concorrente chiude prima, questa transazione riparte e
+            // trova status=completed, quindi niente doppia chiusura.
+            // finalMatchVotes resta vuoto: medie derivate dai voti.
+            transaction.update(matchRef, {
+              status: 'completed',
+              finalMatchVotes: {},
+              votedPlayerIds: playedPlayerIds,
+              completeVoterIds: playedPlayerIds,
+              votingAutoClosed: true,
+              notificationVersion: nextNotificationVersion(matchData),
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            transaction.update(matchRef, {
+              votedPlayerIds: nextVoted,
+              completeVoterIds: nextComplete,
+              votingAutoClosed: false,
+              updatedAt: serverTimestamp(),
+            });
+          }
         });
+        return { autoClosed };
       },
 
       async closeVoting(matchId) {
@@ -1818,15 +1931,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         }
         const db = getFirebaseDb();
         const ref = doc(db, 'matches', matchId);
-        const votesSnapshot = await getDocs(collection(db, 'matches', matchId, 'votes'));
-        const votes = votesSnapshot.docs.map((voteDoc) => {
-          const data = voteDoc.data();
-          return {
-            voterUid: stringValue(data.voterUid),
-            targetUid: stringValue(data.targetUid),
-            vote: numberValue(data.vote),
-          };
-        });
+        const votesRef = collection(db, 'matches', matchId, 'votes');
         await runTransaction(db, async (transaction) => {
           const snapshot = await transaction.get(ref);
           if (!snapshot.exists()) throw new Error('Partita non trovata.');
@@ -1843,10 +1948,28 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
               ? stringArray(data.selectedPlayerIds)
               : undefined,
           });
+          const voteSnapshots = await Promise.all(
+            playedPlayerIds.flatMap((voterUid) =>
+              playedPlayerIds
+                .filter((targetUid) => targetUid !== voterUid)
+                .map((targetUid) => transaction.get(doc(votesRef, `${voterUid}_${targetUid}`))),
+            ),
+          );
+          const votes = voteSnapshots.flatMap((voteSnapshot) => {
+            if (!voteSnapshot.exists()) return [];
+            const voteData = voteSnapshot.data();
+            return [{
+              voterUid: stringValue(voteData.voterUid),
+              targetUid: stringValue(voteData.targetUid),
+              vote: numberValue(voteData.vote),
+            }];
+          });
           transaction.update(ref, {
             status: 'completed',
             finalMatchVotes: computeFinalMatchVotes(playedPlayerIds, votes),
             votedPlayerIds: submittedVoterIds(playedPlayerIds, votes),
+            completeVoterIds: completeVoterIdsFromVotes(playedPlayerIds, votes),
+            votingAutoClosed: false,
             notificationVersion: nextNotificationVersion(data),
             updatedAt: serverTimestamp(),
           });
@@ -1888,6 +2011,8 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             goalsOverrideReason: '',
             finalMatchVotes: {},
             votedPlayerIds: [],
+            completeVoterIds: [],
+            votingAutoClosed: false,
             votingDeadlineAt: deleteField(),
             notificationVersion: nextNotificationVersion(data),
             updatedAt: serverTimestamp(),
@@ -1923,19 +2048,21 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
               ...Object.keys(validated.value.penaltySavesByUser),
             ]),
           ];
-          if (goalkeeperIds.length > 1) {
-            throw new Error('Parate clamorose e rigori valgono solo per il portiere fisso.');
-          }
-          if (goalkeeperIds.length === 1) {
-            const goalkeeperSnapshot = await transaction.get(
-              doc(db, 'users', goalkeeperIds[0]),
+          const goalkeeperSnapshots = await Promise.all(
+            goalkeeperIds.map((goalkeeperId) =>
+              transaction.get(doc(db, 'users', goalkeeperId)),
+            ),
+          );
+          if (
+            goalkeeperSnapshots.some(
+              (goalkeeperSnapshot) =>
+                !goalkeeperSnapshot.exists() ||
+                goalkeeperSnapshot.data().isFixedGoalkeeper !== true,
+            )
+          ) {
+            throw new Error(
+              'Parate clamorose e rigori valgono solo per i portieri fissi designati.',
             );
-            if (
-              !goalkeeperSnapshot.exists() ||
-              goalkeeperSnapshot.data().isFixedGoalkeeper !== true
-            ) {
-              throw new Error('Parate clamorose e rigori valgono solo per il portiere fisso.');
-            }
           }
           const attendance = mapAttendance(data.attendance);
           const attendanceIn = validated.value.attendanceIn;
@@ -1964,6 +2091,8 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
                 ? computeFinalMatchVotes(playedPlayerIds, votes)
                 : {},
             votedPlayerIds: submittedVoterIds(playedPlayerIds, votes),
+            completeVoterIds: completeVoterIdsFromVotes(playedPlayerIds, votes),
+            votingAutoClosed: false,
           };
           const currentValues = {
             attendance,
@@ -2011,6 +2140,10 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             votedPlayerIds: Array.isArray(data.votedPlayerIds)
               ? stringArray(data.votedPlayerIds)
               : [],
+            completeVoterIds: Array.isArray(data.completeVoterIds)
+              ? stringArray(data.completeVoterIds)
+              : [],
+            votingAutoClosed: data.votingAutoClosed === true,
           };
           if (JSON.stringify(nextValues) === JSON.stringify(currentValues)) return;
           transaction.update(ref, {
@@ -2045,9 +2178,38 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
               `Pagelle non riapribili: ${reopenCheck.blockers.join(' ')} Correggi prima gol/risultato.`,
             );
           }
+          const playedPlayerIds = getPlayedPlayerIds({
+            attendance: mapAttendance(data.attendance),
+            playedPlayerIds: Array.isArray(data.playedPlayerIds)
+              ? stringArray(data.playedPlayerIds)
+              : undefined,
+            selectedPlayerIds: Array.isArray(data.selectedPlayerIds)
+              ? stringArray(data.selectedPlayerIds)
+              : undefined,
+          });
+          const votesRef = collection(db, 'matches', matchId, 'votes');
+          const voteSnapshots = await Promise.all(
+            playedPlayerIds.flatMap((voterUid) =>
+              playedPlayerIds
+                .filter((targetUid) => targetUid !== voterUid)
+                .map((targetUid) => transaction.get(doc(votesRef, `${voterUid}_${targetUid}`))),
+            ),
+          );
+          const votes = voteSnapshots.flatMap((voteSnapshot) => {
+            if (!voteSnapshot.exists()) return [];
+            const voteData = voteSnapshot.data();
+            return [{
+              voterUid: stringValue(voteData.voterUid),
+              targetUid: stringValue(voteData.targetUid),
+              vote: numberValue(voteData.vote),
+            }];
+          });
           transaction.update(ref, {
             status: 'voting',
             finalMatchVotes: {},
+            votedPlayerIds: submittedVoterIds(playedPlayerIds, votes),
+            completeVoterIds: completeVoterIdsFromVotes(playedPlayerIds, votes),
+            votingAutoClosed: false,
             votingDeadlineAt: Timestamp.fromMillis(deadlineMs),
             notificationVersion: nextNotificationVersion(data),
             updatedAt: serverTimestamp(),
@@ -2084,6 +2246,8 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           status: 'voting',
           finalMatchVotes: {},
           votedPlayerIds: [],
+          completeVoterIds: [],
+          votingAutoClosed: false,
           votingDeadlineAt: Timestamp.fromMillis(deadlineMs),
           notificationVersion: nextNotificationVersion(snapshot.data()),
           updatedAt: serverTimestamp(),

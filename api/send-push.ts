@@ -254,6 +254,8 @@ function mapMatch(matchId: string, document: FirestoreDocument): MatchRecord {
     },
     playedPlayerIds: stringArrayField(fields, 'playedPlayerIds'),
     selectedPlayerIds: stringArrayField(fields, 'selectedPlayerIds'),
+    completeVoterIds: stringArrayField(fields, 'completeVoterIds'),
+    votingAutoClosed: fields?.votingAutoClosed?.booleanValue === true,
     guestCount: numberField(fields, 'guestCount'),
     score: {
       teamA: numberField(score, 'teamA'),
@@ -397,7 +399,14 @@ async function prepareMatchEvent(
     if (!isAdmin(caller.email) || match.status !== 'voting' || version < 1) {
       throw new HttpError(403, 'Evento pagelle aperte non autorizzato.');
     }
-  } else if (!isAdmin(caller.email) || match.status !== 'completed' || version < 1) {
+  } else if (
+    match.status !== 'completed' ||
+    version < 1 ||
+    !(
+      isAdmin(caller.email) ||
+      (match.votingAutoClosed && (match.completeVoterIds ?? []).includes(caller.uid))
+    )
+  ) {
     throw new HttpError(403, 'Evento pagelle chiuse non autorizzato.');
   }
   const notification = buildPushNotification(event.type, match);

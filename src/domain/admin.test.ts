@@ -75,10 +75,17 @@ describe('validazioni Admin', () => {
           playedPlayerIds: ['a', 'b'],
           goalsByUser: { a: 0, b: 0 },
           savesByUser: { a: 4, b: 2 },
+          penaltySavesByUser: { a: 1, b: 0 },
           score: { teamA: 0, teamB: 0 },
         },
-      ).ok,
-    ).toBe(false);
+      ),
+    ).toMatchObject({
+      ok: true,
+      value: {
+        savesByUser: { a: 4, b: 2 },
+        penaltySavesByUser: { a: 1, b: 0 },
+      },
+    });
     // Autogol Bianchi conta per i Neri: 2-1 quadra, 2-0 no.
     expect(
       validateAdminMatchCorrection(
