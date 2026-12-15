@@ -74,13 +74,12 @@ filtro date. Beta 0.8 ha aggiunto MVP della partita (media più alta,
 spareggio gol, poi MVP condivisi), forma ultime 5 con V/P/S e voto,
 miglior voto, serie presenze consecutive, confronto diretto tra due
 giocatori con testa a testa 5v5 solo da slot espliciti affidabili,
-sondaggi admin: giorno/orario 2–6 opzioni data/ora/luogo con voto
+sondaggi creabili da ogni membro attivo: giorno/orario 2–6 opzioni data/ora/luogo con voto
 modificabile e creazione partita dall'opzione vincente, preset doccia
 spogliatoio Sì/No e passaggi in auto. Tutti i sondaggi si riferiscono
 alla prossima partita più vicina, uno solo per tipo (id deterministico
 `next-{matchId}-{kind}`; schedule senza partita `next-schedule-unlinked`),
-con duplicati legacy nascosti ed eliminabili dall'admin e ricreazione
-dopo chiusura/eliminazione. In Home le tre icone sono un accordion esclusivo: sotto si vede solo il sondaggio/form selezionato, secondo tocco chiude, altra icona sostituisce. Per le auto non si indica il numero di
+con duplicati legacy nascosti ed eliminabili dall'admin, chiusura/eliminazione da creatore o admin e ricreazione dopo chiusura/eliminazione da qualsiasi membro attivo. In Home le tre icone sono un accordion esclusivo: sotto si vede solo il sondaggio/form selezionato, secondo tocco chiude, altra icona sostituisce. Per le auto non si indica il numero di
 posti: chi prende la macchina si segnala, gli altri gli richiedono un
 passaggio, l'autista accetta/rifiuta e entrambi possono modificare la
 scelta. In più «Richiedi passaggio a tutti» notifica i convocati della
@@ -186,7 +185,7 @@ storage.rules      Storage non usato: accesso negato
 Le notifiche sono Web Push standard con VAPID, senza Firebase Blaze:
 vengono inviate dall'endpoint Vercel `api/send-push.ts` per eventi mirati:
 nuova partita a tutti tranne creatore; modifica giorno/orario/campo ai
-confermati; nuovo sondaggio/chiusura ai membri tranne admin; richiesta
+confermati; nuovo sondaggio/chiusura ai membri tranne il creatore (admin incluso se non creatore); richiesta
 passaggio all'autista; richiesta a tutti ai convocati della prossima
 partita; offerta/rifiuto al passeggero; conferma all'autista scelto;
 pagelle aperte

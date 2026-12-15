@@ -45,6 +45,7 @@ function PollCard({ poll }: { poll: MatchPoll }) {
   const totalVotes = results.reduce((sum, result) => sum + result.votes, 0);
   const myVote = authUser ? poll.votes[authUser.uid] : undefined;
   const nameById = new Map(friends.map((player) => [player.id, player.name]));
+  const canManagePoll = isAdmin || authUser?.uid === poll.createdBy;
 
   return (
     <article id={`poll-${poll.id}`} className="liquid-glass scroll-mt-4 rounded-[28px] p-4">
@@ -136,7 +137,7 @@ function PollCard({ poll }: { poll: MatchPoll }) {
       </>
       )}
 
-      {isAdmin && (
+      {canManagePoll && (
         <div className="mt-3 flex flex-wrap gap-2">
           {poll.kind === 'schedule' && winner && totalVotes > 0 && (
             <button
@@ -322,7 +323,7 @@ export function PollSection() {
         </div>
       )}
 
-      {selectedPollKind === 'schedule' && isAdmin && (!canonical.byKind.schedule || recreatingKind === 'schedule') && (
+      {selectedPollKind === 'schedule' && (!canonical.byKind.schedule || recreatingKind === 'schedule') && (
         <div id="poll-accordion-panel" className="liquid-glass rounded-[28px] p-4">
           <label className="block text-[12px] font-semibold text-slate-300" htmlFor="poll-question">
             Domanda
@@ -412,7 +413,7 @@ export function PollSection() {
         </div>
       )}
 
-      {selectedPollKind && !(selectedPollKind === 'schedule' && isAdmin && (!canonical.byKind.schedule || recreatingKind === 'schedule')) && (
+      {selectedPollKind && !(selectedPollKind === 'schedule' && (!canonical.byKind.schedule || recreatingKind === 'schedule')) && (
         <div id="poll-accordion-panel" className="space-y-3">
           {(() => {
             const existing = canonical.byKind[selectedPollKind];
@@ -421,7 +422,7 @@ export function PollSection() {
               return (
                 <>
                   <PollCard poll={existing} />
-                  {isAdmin && existing.status !== 'open' && (
+                  {existing.status !== 'open' && (
                     <button
                       type="button"
                       disabled={pollSaving}
@@ -434,22 +435,7 @@ export function PollSection() {
                 </>
               );
             }
-            if (selectedPollKind === 'schedule') {
-              return isAdmin ? null : (
-                <div className="liquid-glass-subtle rounded-[24px] p-4 text-xs text-slate-300">
-                  Nessun sondaggio giorno/orario per la prossima partita.
-                </div>
-              );
-            }
-            if (!isAdmin) {
-              return (
-                <div className="liquid-glass-subtle rounded-[24px] p-4 text-xs text-slate-300">
-                  {selectedPollKind === 'yesNo'
-                    ? 'Nessun sondaggio doccia per la prossima partita.'
-                    : 'Nessun sondaggio auto/passaggi per la prossima partita.'}
-                </div>
-              );
-            }
+            if (selectedPollKind === 'schedule') return null;
             const needsMatch = !upcomingMatch;
             return (
               <div className="liquid-glass rounded-[28px] p-4">

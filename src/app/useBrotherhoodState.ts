@@ -1465,10 +1465,6 @@ export function useBrotherhoodState() {
     linkedMatchId?: string,
   ): Promise<boolean> => {
     if (!authUser || !profile) return false;
-    if (!isAdmin) {
-      triggerToast('Solo l’admin può creare un sondaggio.');
-      return false;
-    }
     // Tutti i sondaggi si riferiscono alla prossima partita più vicina.
     // Solo lo schedule può nascere senza partita (serve a sceglierla).
     const effectiveLinkedMatchId = upcomingMatch?.id ?? linkedMatchId;

@@ -149,7 +149,7 @@ finché l'utente sceglie preset/iniziale).
   header: Panoramica/Membri/Partite/Sondaggi/Pagelle), membri/
   sospensioni/avatar, forfait con promozione lista attesa, esterno
   sostituto, correzioni presenze/squadre/slot/tabellini, formato sicuro
-  solo programmata, sondaggi e pagelle. Creatore modifica la propria non
+  solo programmata e pagelle; sondaggi creabili/ricreabili da ogni membro attivo, chiusura/eliminazione creatore o admin. Creatore modifica la propria non
   conclusa, numero esterni e risultato; admin segna/modifica risultato e
   corregge gol di tutti; creatore/admin correggono gli autogol.
   Ogni giocante scrive solo le proprie chiavi `goalsByUser` e
@@ -277,7 +277,7 @@ valida evento/stato/attore/destinatari da Firestore, registra
 consentire cambi scelta successivi, decifra le subscription con la chiave
 privata server e invia con `web-push`. Eventi: `newMatch` a tutti tranne
 creatore; `matchUpdated` ai confermati escluso editor; `newPoll`/
-`pollClosed` ai membri escluso admin; `rideRequested` all'autista;
+`pollClosed` ai membri escluso il creatore (admin incluso se non creatore); `rideRequested` all'autista;
 `rideBroadcastRequested` ai convocati della prossima partita escluso
 passeggero; `rideAccepted`/`rideRejected` al passeggero (diretta o
 offerta/rifiuto broadcast); `rideConfirmed` all'autista scelto;

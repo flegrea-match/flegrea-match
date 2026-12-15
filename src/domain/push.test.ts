@@ -79,7 +79,7 @@ describe('notifiche push Brotherhood', () => {
     });
   });
 
-  it('sondaggio nuovo/chiuso a tutti tranne admin creatore', () => {
+  it('sondaggio nuovo/chiuso a tutti tranne il creatore, admin incluso se non creatore', () => {
     expect(selectAllPushRecipientsExcept(subscriptions, 'domenico').map((s) => s.uid)).toEqual([
       'andrea',
       'matteo',
