@@ -155,6 +155,8 @@ export function computeFinalMatchVotes(
   }
   // Decisione Domenico: voto mancante alla chiusura = 6 implicito.
   // Se nessuno vota, ogni giocante ha media base 6.
+  // La media viene arrotondata al mezzo voto più vicino (6, 6.5, 7…):
+  // 6.61 diventa 6.5, 6.76 diventa 7.
   return Object.fromEntries(
     played.map((targetUid) => {
       const voters = played.filter((voterUid) => voterUid !== targetUid);
@@ -164,7 +166,7 @@ export function computeFinalMatchVotes(
           acc + (explicit.get(`${voterUid}_${targetUid}`) ?? DEFAULT_VOTE),
         0,
       );
-      return [targetUid, Number((sum / voters.length).toFixed(2))];
+      return [targetUid, Math.round((sum / voters.length) * 2) / 2];
     }),
   );
 }

@@ -43,7 +43,7 @@ describe('pagelle con scadenza 3-12 ore e finalizzazione automatica', () => {
       { voterUid: 'x', targetUid: 'b', vote: 10 },
       { voterUid: 'b', targetUid: 'a', vote: 7.5 },
     ];
-    expect(computeFinalMatchVotes(['a', 'b', 'c'], votes)).toEqual({ a: 6.75, b: 7, c: 6 });
+    expect(computeFinalMatchVotes(['a', 'b', 'c'], votes)).toEqual({ a: 7, b: 7, c: 6 });
     expect(submittedVoterIds(['a', 'b', 'c'], votes).sort()).toEqual(['a', 'b', 'c']);
     expect(getVotingCoverage(['a', 'b', 'c'], votes)).toMatchObject({
       explicitVoterIds: ['a', 'c', 'b'],
@@ -52,6 +52,20 @@ describe('pagelle con scadenza 3-12 ore e finalizzazione automatica', () => {
       implicitVotes: 3,
       totalVotes: 6,
     });
+  });
+
+  it('arrotonda la media al mezzo voto più vicino', () => {
+    const players = ['a', 'b', 'c', 'd', 'e'];
+    const votesFor = (values: number[]) =>
+      values.map((vote, index) => ({
+        voterUid: players[index + 1],
+        targetUid: 'a',
+        vote,
+      }));
+    // media 6.625 -> 6.5 ; media 6.875 -> 7 ; media 6.25 -> 6.5
+    expect(computeFinalMatchVotes(players, votesFor([6.5, 6.5, 7, 6.5])).a).toBe(6.5);
+    expect(computeFinalMatchVotes(players, votesFor([7, 7, 6.5, 7])).a).toBe(7);
+    expect(computeFinalMatchVotes(players, votesFor([6, 6.5, 6, 6.5])).a).toBe(6.5);
   });
 
   it('se nessuno vota tutti hanno media base 6; singolo giocante 6', () => {

@@ -15,6 +15,7 @@ const SECTIONS: RulesSection[] = [
       'I voti sono segreti finché le pagelle sono aperte: si vede solo chi ha votato e la copertura esplicita.',
       'I voti si possono modificare fino a chiusura o scadenza.',
       'A chiusura, ogni voto mancante vale 6 implicito per ciascun altro giocante: se nessuno vota, tutti hanno media base 6.',
+      'Il voto base è la media dei voti ricevuti dagli altri giocanti, arrotondata al mezzo voto più vicino: 6,61 diventa 6,5 e 6,76 diventa 7.',
       'Le pagelle si finalizzano automaticamente quando tutti hanno votato oppure alla scadenza, senza intervento dell’admin; medie, MVP, fantavoti e statistiche contano subito.',
     ],
   },
