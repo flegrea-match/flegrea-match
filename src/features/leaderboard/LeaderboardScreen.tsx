@@ -366,7 +366,6 @@ export function LeaderboardScreen() {
 
   const selectedPlayer =
     rankedFriends.find((player) => player.id === selectedPlayerId) ?? null;
-  const fixedGoalkeepers = rankedFriends.filter((player) => player.isFixedGoalkeeper);
 
   return (
             <div className="space-y-4">
@@ -475,23 +474,6 @@ export function LeaderboardScreen() {
                     <Scale className="h-3.5 w-3.5" /> {compareMode ? 'Annulla' : 'Confronta'}
                   </button>
                 </div>
-
-                {fixedGoalkeepers.map((fixedGoalkeeper) =>
-                  fixedGoalkeeper.stats.goalkeeper ? (
-                    <button
-                      key={fixedGoalkeeper.id}
-                      type="button"
-                      onClick={() => setSelectedPlayerId(fixedGoalkeeper.id)}
-                      className="mb-3 block w-full text-left active:scale-[0.99]"
-                      aria-label={`Apri statistiche portiere fisso di ${fixedGoalkeeper.name}`}
-                    >
-                      <GoalkeeperStatsCard
-                        stats={fixedGoalkeeper.stats.goalkeeper}
-                        playerName={fixedGoalkeeper.name}
-                      />
-                    </button>
-                  ) : null,
-                )}
 
                 {/* Lista Giocatori: tap apre la scheda popup o seleziona per confronto */}
                 <div className="space-y-2.5">

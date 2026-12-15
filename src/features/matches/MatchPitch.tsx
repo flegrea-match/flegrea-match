@@ -279,7 +279,7 @@ export function MatchPitch({
   return (
     <div className="space-y-3">
       {match.mode === '5v5' ? (
-        <div className="relative flex h-[470px] w-full flex-col justify-between overflow-hidden rounded-[24px] border border-emerald-400/35 bg-gradient-to-b from-emerald-900/60 via-emerald-800/45 to-emerald-950/85 px-3 py-3">
+        <div className="relative flex h-[540px] w-full flex-col justify-between overflow-hidden rounded-[24px] border border-emerald-400/35 bg-gradient-to-b from-emerald-900/60 via-emerald-800/45 to-emerald-950/85 px-3 py-4">
           <div className="pointer-events-none absolute inset-2.5 rounded-[18px] border border-white/20" />
           <div className="pointer-events-none absolute inset-x-2.5 top-1/2 border-t border-white/25" />
           <div className="pointer-events-none absolute left-1/2 top-1/2 h-20 w-20 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/25" />
@@ -299,7 +299,7 @@ export function MatchPitch({
             <div className="flex justify-center">{renderPitchSlot(whiteSlots[4], 'white')}</div>
           </div>
 
-          <div className="relative z-10 flex h-[47%] flex-col justify-between pb-0.5">
+          <div className="relative z-10 flex h-[47%] flex-col justify-between pb-1">
             <span className="absolute bottom-0 right-1 rounded-full border border-emerald-400/60 bg-slate-950 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-300 shadow">
               Neri
             </span>
@@ -313,7 +313,7 @@ export function MatchPitch({
           </div>
         </div>
       ) : (
-        <div className="relative flex h-[430px] w-full flex-col justify-between overflow-hidden rounded-[24px] border border-cyan-400/35 bg-gradient-to-b from-cyan-950/65 via-emerald-900/45 to-emerald-950/85 px-3 py-3">
+        <div className="relative flex h-[480px] w-full flex-col justify-between overflow-hidden rounded-[24px] border border-cyan-400/35 bg-gradient-to-b from-cyan-950/65 via-emerald-900/45 to-emerald-950/85 px-3 py-4">
           <div className="pointer-events-none absolute inset-2.5 rounded-[18px] border border-white/20" />
           <div className="pointer-events-none absolute inset-x-2.5 top-[34%] border-t border-white/25" />
           <div className="pointer-events-none absolute left-1/2 top-[34%] h-20 w-20 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/25" />
@@ -328,7 +328,7 @@ export function MatchPitch({
             </p>
           </div>
 
-          <div className="relative z-10 flex h-[66%] flex-col justify-between pb-1">
+          <div className="relative z-10 flex h-[66%] flex-col justify-between pb-2">
             <span className="self-end rounded-full bg-emerald-400 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-950 shadow">
               Brotherhood (3-2-2)
             </span>

@@ -24,6 +24,7 @@ import type { Player } from '../../domain/types';
 import { MatchVotingSection } from '../voting/MatchVotingSection';
 import { MatchManagementSection } from './MatchManagementSection';
 import { MatchPitch } from './MatchPitch';
+import { ShareFormationButton } from './ShareFormationButton';
 import { MatchVideoSection } from './MatchVideoSection';
 import { ResultGoalsSection } from './ResultGoalsSection';
 import { voteColorClass } from '../../domain/voteColor';
@@ -217,6 +218,10 @@ export function MatchDetailScreen() {
               handleGuestSlotChange(match.id, guestId, guestIndex, slotId, slotLabel)
             }
           />
+
+          <div className="mt-3">
+            <ShareFormationButton match={match} players={pitchPlayers} />
+          </div>
         </section>
 
         {match.status === 'scheduled' && waitlist.length > 0 && (
