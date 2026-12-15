@@ -135,11 +135,17 @@ finché l'utente sceglie preset/iniziale).
   l'8v8. Salvataggio transazionale, slot occupati non rubabili, duplicati
   vietati anche nelle rules, `roleOverrides` aggiornato al ruolo derivato.
   Le scelte esplicite hanno precedenza, poi auto-assegnazione deterministica.
-- Permessi Beta 0.8 (`domain/matchManagement.ts`, `domain/admin.ts`,
+- Permessi Beta 0.9 (`domain/matchManagement.ts`, `domain/admin.ts`, `domain/resultGoals.ts`,
   `domain/voting.ts` + rules su email Auth): solo Domenico admin gestisce
-  sezione Admin, membri/sospensioni/avatar, correzioni partita, formato
-  sicuro solo programmata, sondaggi e risultato/pagelle. Creatore modifica
-  la propria non conclusa e numero esterni. Update Firestore a campi
+  Pannello admin (pulsante in Profilo dopo modifica profilo, tab sotto
+  header: Panoramica/Membri/Partite/Sondaggi/Pagelle), membri/
+  sospensioni/avatar, forfait con promozione lista attesa, esterno
+  sostituto, correzioni presenze/squadre/slot/tabellini, formato sicuro
+  solo programmata, sondaggi e pagelle. Creatore modifica la propria non
+  conclusa, numero esterni e risultato; admin segna/modifica risultato e
+  corregge gol di tutti; creatore/admin correggono gli autogol.
+  Ogni giocante scrive solo le proprie chiavi `goalsByUser` e
+  `ownGoalsByUser` prima delle pagelle (autogol <= gol avversari). Update Firestore a campi
   limitati. Sospeso: legge solo il proprio profilo, UI bloccata e rules
   negano dati/scritture; non può auto-sbloccarsi. Creazione/eliminazione
   account Auth e cambio password altrui restano Firebase Console senza
@@ -154,15 +160,41 @@ finché l'utente sceglie preset/iniziale).
   safe-area plausibili con lo schermo logico. HTML/body/root/AppShell
   usano la variabile e lo sfondo gradiente arriva al bordo inferiore;
   dock e contenuti mantengono `env(safe-area-inset-bottom)`.
-- Flusso partita: `scheduled` → solo admin inserisce risultato/marcatori,
-  conferma `playedPlayerIds` e sceglie scadenza pagelle 3–12 ore →
-  `voting` segreto: membri giocanti votano/modificano, vedono solo
+- Flusso partita Beta 0.9: `scheduled` terminata → creatore/admin
+  segnano `score`, `resultEntered`, `playedPlayerIds`, `teamAssignments`
+  congelate dalla formazione e `guestGoalsByGuest` esterni 5v5 → ogni
+  giocante dichiara propri gol e autogol (`goalsByUser` chiave assente =
+  mancante, `ownGoalsByUser` insieme), creatore/admin correggono
+  autogol (anche esterni temporanei `guestOwnGoalsByGuest`) e admin tutti i gol → `domain/resultGoals.ts` verifica
+  dichiarazioni complete e somme Bianchi/Neri o Brotherhood 8v8,
+  contando gli autogol per gli avversari (8v8: autogol Brotherhood
+  agli Esterni, somma Brotherhood intatta) →
+  solo admin apre pagelle 3–12 ore (sblocco somme solo con
+  `goalsOverrideReason` visibile) → `voting` segreto: membri giocanti votano/modificano, vedono solo
   progresso/chi ha votato (`votedPlayerIds`) e i propri voti; rules negano
   lettura voti altrui e `finalMatchVotes` resta vuoto. Scadenza passata =
   voti chiusi in UI/rules anche prima della finalizzazione. Solo admin
-  termina in qualsiasi momento, riapre o azzera: alla chiusura calcola
+  termina in qualsiasi momento anche con voti parziali, proroga 1–12h
+  (tetto 24h), azzera singolo votante o tutti, riapre: alla chiusura calcola
   `finalMatchVotes`, rivela medie/MVP/classifiche → `completed`.
-- Beta 0.8 insight: `domain/playerInsights.ts` deriva MVP (media più alta,
+- Portiere fisso Beta 0.9: `users/{uid}.isFixedGoalkeeper` è modificabile
+  solo dall'admin Domenico dal Pannello admin Membri e il repository
+  azzera il precedente, così resta un solo membro alla volta. Solo lui,
+  quando occupa lo slot POR, dichiara `savesByUser`/`penaltySavesByUser`
+  insieme ai propri gol/autogol; creatore/admin correggono, rules limitano le
+  mappe a una sola chiave e verificano il flag sul profilo. Tutti i
+  membri vedono clean sheet, gol subiti/media, parate clamorose, rigori parati e
+  badge Muro (clean sheet o voto >=7.5) in Profilo, Classifiche/popup e
+  pagelle; `domain/goalkeeper.ts` conta solo partite completate da POR.
+- Fantavoto Beta 0.9: `domain/fantavoto.ts` calcola voto base pagelle
+  + gol +0,25 ciascuno (cap bonus gol +3,00) + MVP +0,50 + parate
+  clamorose del solo portiere fisso +0,25 ciascuna - autogol 0,50
+  ciascuno, con breakdown per linea. Nessun bonus assist/clean sheet/
+  rigore parato/parate normali. Media fantavoto in statistiche,
+  ordinamento Classifiche Fantavoto, Top 5/Flop 5 nel dettaglio a
+  pagelle chiuse, colori voto condivisi e modello condivisione
+  WhatsApp ordinato per fantavoto con autogol nel dettaglio.
+- Insight Beta 0.8/0.9: `domain/playerInsights.ts` deriva MVP (media più alta,
   spareggio gol, condiviso a parità), forma ultime 5, miglior voto, streak
   e testa a testa 5v5 solo con slot espliciti di entrambi.
   `domain/polls.ts` valida sondaggi schedule, yesNo e carpool (preset
@@ -182,11 +214,11 @@ finché l'utente sceglie preset/iniziale).
 - Scheda giocatore Beta 0.7: in Classifiche il tap su un giocatore apre
   un popup Liquid Glass (`PlayerInfoPopup`) con avatar grande,
   numero/nome, ruoli preferiti, email, badge Admin dell'app solo per
-  l'admin e Presenze/Gol/Media Voto coerenti col filtro date corrente
+  l'admin e Presenze/Gol/Media Voto/Media Fantavoto/MVP/Autogol coerenti col filtro date corrente
   (indicato nel popup), più storico voti compatto. Chiusura X, tap
   fuori o Esc; nessuna modifica dal popup.
 - Classifiche: `rankPlayers` ordina sempre in modo decrescente per
-  media voto, gol fatti o presenze (filtro date invariato), con le
+  media fantavoto, media voto, gol fatti o presenze (filtro date invariato), con le
   altre metriche come spareggio e nome per stabilità.
 - Prenotazione Innaro: `domain/whatsappBooking.ts` riconosce il luogo
   «innaro» case-insensitive e, solo in Home sulla prossima partita,

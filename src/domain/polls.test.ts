@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getPollResults, getWinningPollOption, validateCarpoolPollInput, validatePollInput, validateYesNoPollInput } from './polls';
+import { getPollResults, getWinningPollOption, validateCarpoolPollInput, validatePollInput, validateYesNoPollInput, buildPollDocumentData } from './polls';
 import type { MatchPoll } from './types';
 
 describe('sondaggio prossima partita', () => {
@@ -75,5 +75,45 @@ describe('sondaggio passaggi in auto', () => {
       ok: true,
       value: { question: 'Chi viene in auto e quanti posti ha?', options: [] },
     });
+  });
+});
+
+describe('payload createPoll compatibile con firestore.rules', () => {
+  it('schedule: chiavi esatte, label vuota, nessun undefined/null', () => {
+    const payload = buildPollDocumentData({
+      groupId: 'brotherhood', question: ' Quando? ', createdBy: 'admin-uid',
+      createdByName: ' Domenico ', kind: 'schedule', linkedMatchId: undefined,
+      options: [
+        { id: 'option-1', isoDate: '2026-12-18', time: '21:00', location: 'Innaro' },
+        { id: 'option-2', isoDate: '2026-12-19', time: '21:00', location: 'Innaro' },
+      ],
+    });
+    expect(Object.keys(payload).sort()).toEqual([
+      'createdBy','createdByName','groupId','kind','notificationVersion',
+      'options','question','status','votes',
+    ]);
+    expect(payload.options[0]).toEqual({
+      id: 'option-1', isoDate: '2026-12-18', time: '21:00', location: 'Innaro', label: '',
+    });
+    expect(JSON.stringify(payload)).not.toContain('null');
+  });
+
+  it('yesNo e carpool: linkedMatchId solo se presente', () => {
+    const yesNo = buildPollDocumentData({
+      groupId: 'brotherhood', question: 'Doccia?', createdBy: 'admin-uid',
+      createdByName: 'Domenico', kind: 'yesNo', linkedMatchId: 'match-1',
+      options: [
+        { id: 'option-1', isoDate: '', time: '', location: '', label: 'Sì' },
+        { id: 'option-2', isoDate: '', time: '', location: '', label: 'No' },
+      ],
+    });
+    expect(yesNo.linkedMatchId).toBe('match-1');
+    const carpool = buildPollDocumentData({
+      groupId: 'brotherhood', question: 'Auto?', createdBy: 'admin-uid',
+      createdByName: 'Domenico', kind: 'carpool', options: [],
+    });
+    expect(carpool).not.toHaveProperty('linkedMatchId');
+    expect(carpool.options).toEqual([]);
+    expect(carpool.votes).toEqual({});
   });
 });

@@ -49,7 +49,7 @@ export function canDeleteMatch(currentUserEmail: string | null | undefined): boo
   return isAdminEmail(currentUserEmail);
 }
 
-/** Esterni e slot esterni: creatore o admin. Risultato/pagelle sono solo admin. */
+/** Esterni e slot esterni: creatore o admin. */
 export function canManageMatchOperations(
   match: Pick<MatchRecord, 'createdBy'>,
   currentUserId: string | null | undefined,
@@ -138,10 +138,26 @@ export function validateMatchEdit(input: EditMatchInput): ValidatedMatchEdit {
 }
 
 /**
- * Risultato e pagelle stile Fantacalcio: solo Domenico admin può
- * inserire/confermare il risultato, aprire, chiudere, riaprire o
- * azzerare le pagelle. Il creatore non ha questi poteri.
+ * Pagelle stile Fantacalcio: solo Domenico admin può aprire,
+ * terminare, riaprire o azzerare le pagelle.
  */
 export function canManageVoting(currentUserEmail: string | null | undefined): boolean {
+  return isAdminEmail(currentUserEmail);
+}
+
+/**
+ * Risultato finale: lo segna/modifica il creatore della partita;
+ * anche Domenico admin può segnarlo e modificarlo.
+ */
+export function canEnterResult(
+  match: Pick<MatchRecord, 'createdBy'>,
+  currentUserId: string | null | undefined,
+  currentUserEmail: string | null | undefined,
+): boolean {
+  return isAdminEmail(currentUserEmail) || isMatchCreator(match, currentUserId);
+}
+
+/** Correzione gol di tutti i giocanti: solo Domenico admin. */
+export function canCorrectAllGoals(currentUserEmail: string | null | undefined): boolean {
   return isAdminEmail(currentUserEmail);
 }

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { ADMIN_EMAIL } from './constants';
 import {
+  canCorrectAllGoals,
   canDeleteMatch,
   canEditMatch,
+  canEnterResult,
   canManageMatchOperations,
   canManageVoting,
   canMoveRegisteredPlayer,
@@ -35,10 +37,14 @@ describe('admin e permessi gestione partita', () => {
     expect(canEditMatch(match, 'marco', 'marco@example.com')).toBe(false);
   });
 
-  it('risultato e pagelle: solo admin, nemmeno il creatore', () => {
+  it('risultato creatore o admin; pagelle e correzione gol tutti solo admin', () => {
+    expect(canEnterResult(match, 'andrea', 'andrea@example.com')).toBe(true);
+    expect(canEnterResult(match, 'domenico', ADMIN_EMAIL)).toBe(true);
+    expect(canEnterResult(match, 'marco', 'marco@example.com')).toBe(false);
     expect(canManageVoting(ADMIN_EMAIL)).toBe(true);
     expect(canManageVoting('andrea@example.com')).toBe(false);
-    expect(canManageVoting(null)).toBe(false);
+    expect(canCorrectAllGoals(ADMIN_EMAIL)).toBe(true);
+    expect(canCorrectAllGoals('andrea@example.com')).toBe(false);
   });
 
   it('eliminazione solo admin e spostamento giocatori coerente', () => {

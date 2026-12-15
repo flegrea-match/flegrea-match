@@ -33,14 +33,23 @@ import {
 import { AVATAR_GRADIENTS, ROLES } from '../../domain/constants';
 import { getDerivedMatchState } from '../../domain/matchState';
 import {
+  canCorrectAllGoals,
   canDeleteMatch,
   canEditMatch,
+  canEnterResult,
   canManageMatchOperations,
   canManageVoting,
   canMoveRegisteredPlayer,
   isAdminEmail,
   validateMatchEdit,
 } from '../../domain/matchManagement';
+import {
+  checkResultGoals,
+  guestIdsForMatch,
+  validateOwnGoalCount,
+  validateOwnGoals,
+  validateScore,
+} from '../../domain/resultGoals';
 import {
   getPitchSlot,
   guestIndexFromId,
@@ -65,11 +74,13 @@ import {
   validateAdminProfilePatch,
 } from '../../domain/admin';
 import {
+  buildPollDocumentData,
   validateCarpoolPollInput,
   validatePollInput,
   validateYesNoPollInput,
 } from '../../domain/polls';
 import { canRequestRide } from '../../domain/carpool';
+import { validateGoalkeeperDeclaration } from '../../domain/goalkeeper';
 import {
   computeFinalMatchVotes,
   submittedVoterIds,
@@ -87,6 +98,7 @@ import type {
   Player,
   RideRequest,
   Role,
+  TeamSide,
   UserProfile,
 } from '../../domain/types';
 import { getFirebaseAuth, getFirebaseDb } from '../firebase/client';
@@ -199,6 +211,79 @@ function numberRecord(value: unknown): Record<string, number> {
   );
 }
 
+function goalkeeperMapsFromInput(
+  savesInput: Record<string, number> | undefined,
+  penaltySavesInput: Record<string, number> | undefined,
+  playedPlayerIds: readonly string[],
+  existingSaves: Record<string, number>,
+  existingPenaltySaves: Record<string, number>,
+): { savesByUser: Record<string, number>; penaltySavesByUser: Record<string, number> } {
+  const build = (
+    input: Record<string, number> | undefined,
+    existing: Record<string, number>,
+    label: string,
+  ): Record<string, number> => {
+    const source = input ?? existing;
+    const entries = Object.entries(source).filter(([id]) => playedPlayerIds.includes(id));
+    if (entries.length > 1) {
+      throw new Error(`Le ${label} valgono solo per il portiere fisso.`);
+    }
+    return Object.fromEntries(
+      entries.map(([id, value]) => {
+        if (!Number.isInteger(value) || value < 0 || value > 99) {
+          throw new Error(`Le ${label} devono essere un numero tra 0 e 99.`);
+        }
+        return [id, value];
+      }),
+    );
+  };
+  return {
+    savesByUser: build(savesInput, existingSaves, 'parate clamorose'),
+    penaltySavesByUser: build(penaltySavesInput, existingPenaltySaves, 'rigori parati'),
+  };
+}
+
+function teamRecord(value: unknown): Record<string, TeamSide> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, TeamSide] => entry[1] === 'teamA' || entry[1] === 'teamB',
+    ),
+  );
+}
+
+function resultCheckFromData(data: DocumentData) {
+  const mode: MatchMode = data.mode === '8v8' ? '8v8' : '5v5';
+  const status: MatchStatus =
+    data.status === 'voting' || data.status === 'completed' ? data.status : 'scheduled';
+  const score =
+    typeof data.score === 'object' && data.score !== null && !Array.isArray(data.score)
+      ? (data.score as Record<string, unknown>)
+      : {};
+  return checkResultGoals(
+    {
+      mode,
+      status,
+      attendance: mapAttendance(data.attendance),
+      playedPlayerIds: Array.isArray(data.playedPlayerIds)
+        ? stringArray(data.playedPlayerIds)
+        : undefined,
+      selectedPlayerIds: Array.isArray(data.selectedPlayerIds)
+        ? stringArray(data.selectedPlayerIds)
+        : undefined,
+      guestCount: Math.min(5, Math.max(0, numberValue(data.guestCount))),
+      score: { teamA: numberValue(score.teamA), teamB: numberValue(score.teamB) },
+      goalsByUser: numberRecord(data.goalsByUser),
+      ownGoalsByUser: numberRecord(data.ownGoalsByUser),
+      guestGoalsByGuest: numberRecord(data.guestGoalsByGuest),
+      guestOwnGoalsByGuest: numberRecord(data.guestOwnGoalsByGuest),
+      teamAssignments: teamRecord(data.teamAssignments),
+      resultEntered: data.resultEntered === true,
+    },
+    teamRecord(data.teamAssignments),
+  );
+}
+
 function mapProfile(uid: string, data: DocumentData): UserProfile {
   const favoriteRoles = stringArray(data.favoriteRoles).filter((role): role is Role =>
     (ROLES as readonly string[]).includes(role),
@@ -214,6 +299,7 @@ function mapProfile(uid: string, data: DocumentData): UserProfile {
     avatarGradient: stringValue(data.avatarGradient, AVATAR_GRADIENTS[0]),
     isProfileCompleted: data.isProfileCompleted === true,
     suspended: data.suspended === true,
+    isFixedGoalkeeper: data.isFixedGoalkeeper === true,
   };
 }
 
@@ -309,7 +395,15 @@ function mapMatch(snapshot: QueryDocumentSnapshot<DocumentData>): MatchRecord {
     guestCount: Math.min(5, Math.max(0, numberValue(data.guestCount))),
     youtubeLinks: sanitizeYoutubeLinks(data.youtubeLinks),
     score: { teamA: numberValue(score.teamA), teamB: numberValue(score.teamB) },
+    resultEntered: data.resultEntered === true,
     goalsByUser: numberRecord(data.goalsByUser),
+    ownGoalsByUser: numberRecord(data.ownGoalsByUser),
+    guestGoalsByGuest: numberRecord(data.guestGoalsByGuest),
+    guestOwnGoalsByGuest: numberRecord(data.guestOwnGoalsByGuest),
+    savesByUser: numberRecord(data.savesByUser),
+    penaltySavesByUser: numberRecord(data.penaltySavesByUser),
+    teamAssignments: teamRecord(data.teamAssignments),
+    goalsOverrideReason: stringValue(data.goalsOverrideReason) || undefined,
     finalMatchVotes: numberRecord(data.finalMatchVotes),
     votingDeadlineAtMs: timestampMs(data.votingDeadlineAt),
     votedPlayerIds: Array.isArray(data.votedPlayerIds)
@@ -553,6 +647,9 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
               avatarGradient: profile.avatarGradient,
               isProfileCompleted: profile.isProfileCompleted,
               suspended: profileSnapshot.exists() ? profileSnapshot.data().suspended === true : false,
+              isFixedGoalkeeper: profileSnapshot.exists()
+                ? profileSnapshot.data().isFixedGoalkeeper === true
+                : false,
               ...(profileSnapshot.exists() && profileSnapshot.data().createdAt
                 ? {}
                 : { createdAt: serverTimestamp() }),
@@ -688,6 +785,32 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           transaction.update(ref, { suspended, updatedAt: serverTimestamp() });
         });
       },
+      async adminSetFixedGoalkeeper(uid) {
+        const actor = await currentActor();
+        if (!isAdminEmail(actor.email)) {
+          throw new Error('Solo l’admin Domenico può scegliere il portiere fisso.');
+        }
+        const db = getFirebaseDb();
+        const snapshot = await getDocs(
+          query(collection(db, 'users'), where('groupId', '==', 'brotherhood')),
+        );
+        if (uid && !snapshot.docs.some((profileDoc) => profileDoc.id === uid)) {
+          throw new Error('Profilo membro non trovato.');
+        }
+        const batch = writeBatch(db);
+        let changed = false;
+        snapshot.docs.forEach((profileDoc) => {
+          const next = profileDoc.id === uid;
+          if ((profileDoc.data().isFixedGoalkeeper === true) !== next) {
+            batch.update(profileDoc.ref, {
+              isFixedGoalkeeper: next,
+              updatedAt: serverTimestamp(),
+            });
+            changed = true;
+          }
+        });
+        if (changed) await batch.commit();
+      },
     },
 
     players: {
@@ -787,7 +910,15 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           guestCount: 0,
           youtubeLinks: [],
           score: { teamA: 0, teamB: 0 },
+          resultEntered: false,
           goalsByUser: {},
+          ownGoalsByUser: {},
+          guestGoalsByGuest: {},
+          guestOwnGoalsByGuest: {},
+          savesByUser: {},
+          penaltySavesByUser: {},
+          teamAssignments: {},
+          goalsOverrideReason: '',
           finalMatchVotes: {},
           votedPlayerIds: [],
           notificationVersion: 0,
@@ -830,8 +961,8 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           if (!snapshot.exists()) throw new Error('Partita non trovata.');
           const data = snapshot.data();
           assertCanManageMatch(data, actor, 'gestire gli esterni');
-          if (data.status !== 'scheduled' || matchIsEnded(data)) {
-            throw new Error('La partita è terminata: gli esterni non si possono più modificare.');
+          if (data.status !== 'scheduled' || (matchIsEnded(data) && !isAdminEmail(actor.email))) {
+            throw new Error('La partita è terminata: solo l’admin può correggere gli esterni.');
           }
           const mode: MatchMode = data.mode === '8v8' ? '8v8' : '5v5';
           if (mode !== '5v5') throw new Error('Gli esterni temporanei valgono solo nel 5v5.');
@@ -843,6 +974,9 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
               safeGuestCount,
             ),
             selectedPlayerIds: selectedFromAttendance(mode, safeGuestCount, attendance),
+            ...(isAdminEmail(actor.email)
+              ? { notificationVersion: nextNotificationVersion(data) }
+              : {}),
             updatedAt: serverTimestamp(),
           });
         });
@@ -868,8 +1002,8 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
               'Accedi come membro Brotherhood per spostare i giocatori.',
             );
           }
-          if (data.status !== 'scheduled' || matchIsEnded(data)) {
-            throw new Error('La partita è terminata: la formazione è in sola lettura.');
+          if (data.status !== 'scheduled' || (matchIsEnded(data) && !isAdminEmail(actor.email))) {
+            throw new Error('La partita è terminata: solo l’admin può correggere squadre e slot.');
           }
           const mode: MatchMode = data.mode === '8v8' ? '8v8' : '5v5';
           const slot = getPitchSlot(mode, slotId);
@@ -898,6 +1032,16 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           transaction.update(ref, {
             slotOverrides: nextSlotOverrides(currentSlots, playerId, slotId),
             roleOverrides: nextRoleOverrides(roleRecord(data.roleOverrides), playerId, slot.role),
+            ...(data.resultEntered === true
+              ? {
+                  teamAssignments: {
+                    ...teamRecord(data.teamAssignments),
+                    [playerId]: slot.team === 'black' ? 'teamB' : 'teamA',
+                  },
+                  goalsOverrideReason: '',
+                  notificationVersion: nextNotificationVersion(data),
+                }
+              : {}),
             updatedAt: serverTimestamp(),
           });
         });
@@ -913,9 +1057,10 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           const snapshot = await transaction.get(ref);
           if (!snapshot.exists()) throw new Error('Partita non trovata.');
           const data = snapshot.data();
-          void actor; // Tutti i membri possono spostare gli esterni negli slot liberi.
-          if (data.status !== 'scheduled' || matchIsEnded(data)) {
-            throw new Error('La partita è terminata: la formazione è in sola lettura.');
+          // Tutti i membri spostano esterni prima della partita;
+          // dopo, solo admin corregge squadre/slot.
+          if (data.status !== 'scheduled' || (matchIsEnded(data) && !isAdminEmail(actor.email))) {
+            throw new Error('La partita è terminata: solo l’admin può correggere squadre e slot.');
           }
           const mode: MatchMode = data.mode === '8v8' ? '8v8' : '5v5';
           if (mode !== '5v5') throw new Error('Gli esterni temporanei valgono solo nel 5v5.');
@@ -936,6 +1081,16 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           }
           transaction.update(ref, {
             guestSlotOverrides: nextGuestSlotOverrides(currentGuestSlots, guestId, slotId),
+            ...(data.resultEntered === true
+              ? {
+                  teamAssignments: {
+                    ...teamRecord(data.teamAssignments),
+                    [guestId]: slot.team === 'black' ? 'teamB' : 'teamA',
+                  },
+                  goalsOverrideReason: '',
+                  notificationVersion: nextNotificationVersion(data),
+                }
+              : {}),
             updatedAt: serverTimestamp(),
           });
         });
@@ -988,13 +1143,14 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         const ref = doc(db, 'matches', matchId);
         const snapshot = await getDoc(ref);
         if (!snapshot.exists()) throw new Error('Partita non trovata.');
-        const votesSnapshot = await getDocs(collection(db, 'matches', matchId, 'votes'));
+        const [votesSnapshot, eventsSnapshot] = await Promise.all([
+          getDocs(collection(db, 'matches', matchId, 'votes')),
+          getDocs(query(collection(db, 'notificationEvents'), where('matchId', '==', matchId))),
+        ]);
         const batch = writeBatch(db);
         votesSnapshot.docs.forEach((voteDoc) => batch.delete(voteDoc.ref));
-        // Dedupe push collegati: se la partita viene ricreata non restano
-        // eventi orfani con lo stesso id casuale.
-        batch.delete(doc(db, 'notificationEvents', `${matchId}_newMatch`));
-        batch.delete(doc(db, 'notificationEvents', `${matchId}_votingOpen`));
+        // Dedupe push collegati (tutti i tipi/versioni): niente orfani.
+        eventsSnapshot.docs.forEach((eventDoc) => batch.delete(eventDoc.ref));
         batch.delete(ref);
         await batch.commit();
       },
@@ -1022,16 +1178,36 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
 
       async saveResult(matchId, result) {
         const actor = await currentActor();
-        if (!canManageVoting(actor.email)) {
-          throw new Error('Solo l’admin Domenico può inserire il risultato e aprire le pagelle.');
+        const scoreError = validateScore(result.score);
+        if (scoreError) throw new Error(scoreError);
+        if (result.goalsByUser && !canCorrectAllGoals(actor.email)) {
+          throw new Error('Solo l’admin Domenico può correggere i gol di tutti.');
         }
-        const deadlineMs = votingDeadlineFromHours(Date.now(), result.votingDurationHours);
         const db = getFirebaseDb();
         const ref = doc(db, 'matches', matchId);
         await runTransaction(db, async (transaction) => {
           const snapshot = await transaction.get(ref);
           if (!snapshot.exists()) throw new Error('Partita non trovata.');
           const data = snapshot.data();
+          if (
+            !canEnterResult(
+              { createdBy: stringValue(data.createdBy) },
+              actor.uid,
+              actor.email,
+            )
+          ) {
+            throw new Error(
+              'Solo chi ha creato la partita o l’admin Domenico può segnare il risultato.',
+            );
+          }
+          if (data.status !== 'scheduled') {
+            throw new Error(
+              'Le pagelle sono già aperte o chiuse: il risultato si corregge dalla sezione Admin.',
+            );
+          }
+          if (!matchIsEnded(data)) {
+            throw new Error('La partita non è ancora terminata.');
+          }
           const mode: MatchMode = data.mode === '8v8' ? '8v8' : '5v5';
           const guestCount = Math.min(5, Math.max(0, numberValue(data.guestCount)));
           const attendance = mapAttendance(data.attendance);
@@ -1044,32 +1220,532 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           if (playedPlayerIds.length > getMemberCapacity(mode, guestCount)) {
             throw new Error('Troppi giocanti selezionati per il formato della partita.');
           }
-          const goalsByUser = Object.fromEntries(
-            playedPlayerIds.map((id) => [id, Math.max(0, Math.floor(result.goalsByUser[id] ?? 0))]),
+          const guestIds = guestIdsForMatch({ mode, guestCount });
+          const teamAssignments: Record<string, TeamSide> = {};
+          for (const id of [...playedPlayerIds, ...guestIds]) {
+            const side = result.teamAssignments[id];
+            teamAssignments[id] =
+              mode === '5v5' && side === 'teamB' ? 'teamB' : 'teamA';
+          }
+          // Dichiarazioni esistenti restano; admin può correggerle tutte.
+          const existingGoals = numberRecord(data.goalsByUser);
+          const goalsByUser: Record<string, number> = {};
+          for (const id of playedPlayerIds) {
+            if (result.goalsByUser && id in result.goalsByUser) {
+              const check = validateOwnGoals(
+                result.goalsByUser[id],
+                result.score[teamAssignments[id]],
+              );
+              if (!check.ok) throw new Error(check.error);
+              goalsByUser[id] = check.value;
+            } else if (id in existingGoals) {
+              goalsByUser[id] = existingGoals[id];
+            }
+          }
+          const existingOwnGoals = numberRecord(data.ownGoalsByUser);
+          const ownGoalsByUser: Record<string, number> = {};
+          for (const id of playedPlayerIds) {
+            const provided = result.ownGoalsByUser?.[id] ?? existingOwnGoals[id];
+            if (provided === undefined) continue;
+            const opponentSide: TeamSide = teamAssignments[id] === 'teamA' ? 'teamB' : 'teamA';
+            const check = validateOwnGoalCount(provided, result.score[opponentSide]);
+            if (!check.ok) throw new Error(check.error);
+            ownGoalsByUser[id] = check.value;
+          }
+          const existingGuestGoals = numberRecord(data.guestGoalsByGuest);
+          const guestGoalsByGuest: Record<string, number> = {};
+          for (const guestId of guestIds) {
+            const provided = result.guestGoalsByGuest?.[guestId];
+            const goals = provided ?? existingGuestGoals[guestId];
+            if (goals === undefined) continue;
+            const check = validateOwnGoals(goals, result.score[teamAssignments[guestId]]);
+            if (!check.ok) throw new Error(check.error);
+            guestGoalsByGuest[guestId] = check.value;
+          }
+          const existingGuestOwnGoals = numberRecord(data.guestOwnGoalsByGuest);
+          const guestOwnGoalsByGuest: Record<string, number> = {};
+          for (const guestId of guestIds) {
+            const provided = result.guestOwnGoalsByGuest?.[guestId] ?? existingGuestOwnGoals[guestId];
+            if (provided === undefined) continue;
+            const opponentSide: TeamSide = teamAssignments[guestId] === 'teamA' ? 'teamB' : 'teamA';
+            const check = validateOwnGoalCount(provided, result.score[opponentSide]);
+            if (!check.ok) throw new Error(check.error);
+            guestOwnGoalsByGuest[guestId] = check.value;
+          }
+          const goalkeeperMaps = goalkeeperMapsFromInput(
+            result.savesByUser,
+            result.penaltySavesByUser,
+            playedPlayerIds,
+            numberRecord(data.savesByUser),
+            numberRecord(data.penaltySavesByUser),
           );
-          const previousVoted = Array.isArray(data.votedPlayerIds)
-            ? stringArray(data.votedPlayerIds)
-            : [];
+          const goalkeeperIds = [
+            ...new Set([
+              ...Object.keys(goalkeeperMaps.savesByUser),
+              ...Object.keys(goalkeeperMaps.penaltySavesByUser),
+            ]),
+          ];
+          if (goalkeeperIds.length > 1) {
+            throw new Error('Parate clamorose e rigori valgono solo per il portiere fisso.');
+          }
+          if (goalkeeperIds.length === 1) {
+            const goalkeeperSnapshot = await transaction.get(
+              doc(db, 'users', goalkeeperIds[0]),
+            );
+            if (
+              !goalkeeperSnapshot.exists() ||
+              goalkeeperSnapshot.data().isFixedGoalkeeper !== true
+            ) {
+              throw new Error('Parate clamorose e rigori valgono solo per il portiere fisso.');
+            }
+          }
           transaction.update(ref, {
-            status: 'voting',
-            score: {
-              teamA: Math.max(0, Math.floor(result.score.teamA)),
-              teamB: Math.max(0, Math.floor(result.score.teamB)),
-            },
+            score: { teamA: result.score.teamA, teamB: result.score.teamB },
+            resultEntered: true,
             goalsByUser,
+            ownGoalsByUser,
+            guestGoalsByGuest,
+            guestOwnGoalsByGuest,
+            ...goalkeeperMaps,
+            teamAssignments,
+            goalsOverrideReason: '',
             selectedPlayerIds: selectedFromAttendance(mode, guestCount, attendance),
             playedPlayerIds,
-            // Segretezza: le medie restano vuote finché l'admin chiude.
             finalMatchVotes: {},
-            votedPlayerIds:
-              data.status === 'scheduled'
-                ? []
-                : previousVoted.filter((id) => playedPlayerIds.includes(id)),
+            votedPlayerIds: [],
+            updatedAt: serverTimestamp(),
+          });
+        });
+      },
+
+      async submitOwnGoals(matchId, playerId, goals, ownGoals, goalkeeper) {
+        const actor = await currentActor();
+        if (actor.uid !== playerId) {
+          throw new Error('Puoi segnare solo i tuoi gol e autogol.');
+        }
+        const db = getFirebaseDb();
+        const ref = doc(db, 'matches', matchId);
+        await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists()) throw new Error('Partita non trovata.');
+          const data = snapshot.data();
+          if (data.status !== 'scheduled') {
+            throw new Error('Le pagelle sono aperte: gol e autogol non si possono più modificare.');
+          }
+          if (data.resultEntered !== true) {
+            throw new Error(
+              'Aspetta che il creatore o l’admin segnino il risultato, poi dichiara i tuoi gol e autogol.',
+            );
+          }
+          const playedPlayerIds = Array.isArray(data.playedPlayerIds)
+            ? stringArray(data.playedPlayerIds)
+            : [];
+          if (!playedPlayerIds.includes(playerId)) {
+            throw new Error('Non risulti tra chi ha giocato questa partita.');
+          }
+          const mode: MatchMode = data.mode === '8v8' ? '8v8' : '5v5';
+          const assignments = teamRecord(data.teamAssignments);
+          const side: TeamSide = mode === '5v5' && assignments[playerId] === 'teamB'
+            ? 'teamB'
+            : 'teamA';
+          const score =
+            typeof data.score === 'object' && data.score !== null
+              ? (data.score as Record<string, unknown>)
+              : {};
+          const check = validateOwnGoals(goals, numberValue(score[side]));
+          if (!check.ok) throw new Error(check.error);
+          const opponentSide: TeamSide = side === 'teamA' ? 'teamB' : 'teamA';
+          const ownGoalCheck = validateOwnGoalCount(
+            ownGoals,
+            numberValue(score[opponentSide]),
+          );
+          if (!ownGoalCheck.ok) throw new Error(ownGoalCheck.error);
+          const profileSnapshot = await transaction.get(doc(db, 'users', playerId));
+          const isFixedGoalkeeper =
+            profileSnapshot.exists() &&
+            profileSnapshot.data().isFixedGoalkeeper === true;
+          if (goalkeeper && !isFixedGoalkeeper) {
+            throw new Error('Solo il portiere fisso può dichiarare parate clamorose e rigori parati.');
+          }
+          const goalkeeperCheck = goalkeeper
+            ? validateGoalkeeperDeclaration(goalkeeper.saves, goalkeeper.penaltySaves)
+            : null;
+          if (goalkeeperCheck && !goalkeeperCheck.ok) {
+            throw new Error(goalkeeperCheck.error);
+          }
+          transaction.update(ref, {
+            goalsByUser: { ...numberRecord(data.goalsByUser), [playerId]: check.value },
+            ownGoalsByUser: {
+              ...numberRecord(data.ownGoalsByUser),
+              [playerId]: ownGoalCheck.value,
+            },
+            ...(goalkeeperCheck?.ok
+              ? {
+                  savesByUser: {
+                    ...numberRecord(data.savesByUser),
+                    [playerId]: goalkeeperCheck.saves,
+                  },
+                  penaltySavesByUser: {
+                    ...numberRecord(data.penaltySavesByUser),
+                    [playerId]: goalkeeperCheck.penaltySaves,
+                  },
+                }
+              : {}),
+            updatedAt: serverTimestamp(),
+          });
+        });
+      },
+
+      async adminCorrectGoals(matchId, goalsByUserInput, guestGoalsInput, ownGoalsInput, guestOwnGoalsInput, goalkeeper) {
+        const actor = await currentActor();
+        if (!canCorrectAllGoals(actor.email)) {
+          throw new Error('Solo l’admin Domenico può correggere i gol di tutti.');
+        }
+        const db = getFirebaseDb();
+        const ref = doc(db, 'matches', matchId);
+        await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists()) throw new Error('Partita non trovata.');
+          const data = snapshot.data();
+          if (data.resultEntered !== true && data.status === 'scheduled') {
+            throw new Error('Segna prima il risultato, poi correggi gol e autogol.');
+          }
+          const mode: MatchMode = data.mode === '8v8' ? '8v8' : '5v5';
+          const guestCount = Math.min(5, Math.max(0, numberValue(data.guestCount)));
+          const playedPlayerIds = getPlayedPlayerIds({
+            attendance: mapAttendance(data.attendance),
+            playedPlayerIds: Array.isArray(data.playedPlayerIds)
+              ? stringArray(data.playedPlayerIds)
+              : undefined,
+            selectedPlayerIds: Array.isArray(data.selectedPlayerIds)
+              ? stringArray(data.selectedPlayerIds)
+              : undefined,
+          });
+          const assignments = teamRecord(data.teamAssignments);
+          const score =
+            typeof data.score === 'object' && data.score !== null
+              ? (data.score as Record<string, unknown>)
+              : {};
+          const goalsByUser: Record<string, number> = {};
+          for (const id of playedPlayerIds) {
+            const side: TeamSide = mode === '5v5' && assignments[id] === 'teamB'
+              ? 'teamB'
+              : 'teamA';
+            const check = validateOwnGoals(
+              goalsByUserInput[id] ?? numberRecord(data.goalsByUser)[id] ?? 0,
+              numberValue(score[side]),
+            );
+            if (!check.ok) throw new Error(check.error);
+            goalsByUser[id] = check.value;
+          }
+          const ownGoalsByUser: Record<string, number> = {};
+          for (const id of playedPlayerIds) {
+            const side: TeamSide = mode === '5v5' && assignments[id] === 'teamB'
+              ? 'teamB'
+              : 'teamA';
+            const opponentSide: TeamSide = side === 'teamA' ? 'teamB' : 'teamA';
+            const check = validateOwnGoalCount(
+              ownGoalsInput[id] ?? numberRecord(data.ownGoalsByUser)[id] ?? 0,
+              numberValue(score[opponentSide]),
+            );
+            if (!check.ok) throw new Error(check.error);
+            ownGoalsByUser[id] = check.value;
+          }
+          const guestGoalsByGuest: Record<string, number> = {};
+          for (const guestId of guestIdsForMatch({ mode, guestCount })) {
+            const side: TeamSide = assignments[guestId] === 'teamB' ? 'teamB' : 'teamA';
+            const check = validateOwnGoals(
+              guestGoalsInput[guestId] ?? numberRecord(data.guestGoalsByGuest)[guestId] ?? 0,
+              numberValue(score[side]),
+            );
+            if (!check.ok) throw new Error(check.error);
+            guestGoalsByGuest[guestId] = check.value;
+          }
+          const guestOwnGoalsByGuest: Record<string, number> = {};
+          for (const guestId of guestIdsForMatch({ mode, guestCount })) {
+            const side: TeamSide = assignments[guestId] === 'teamB' ? 'teamB' : 'teamA';
+            const opponentSide: TeamSide = side === 'teamA' ? 'teamB' : 'teamA';
+            const check = validateOwnGoalCount(
+              guestOwnGoalsInput[guestId] ?? numberRecord(data.guestOwnGoalsByGuest)[guestId] ?? 0,
+              numberValue(score[opponentSide]),
+            );
+            if (!check.ok) throw new Error(check.error);
+            guestOwnGoalsByGuest[guestId] = check.value;
+          }
+          const goalkeeperMaps = goalkeeperMapsFromInput(
+            goalkeeper?.savesByUser,
+            goalkeeper?.penaltySavesByUser,
+            playedPlayerIds,
+            numberRecord(data.savesByUser),
+            numberRecord(data.penaltySavesByUser),
+          );
+          const goalkeeperIds = [
+            ...new Set([
+              ...Object.keys(goalkeeperMaps.savesByUser),
+              ...Object.keys(goalkeeperMaps.penaltySavesByUser),
+            ]),
+          ];
+          if (goalkeeperIds.length > 1) {
+            throw new Error('Parate clamorose e rigori valgono solo per il portiere fisso.');
+          }
+          if (goalkeeperIds.length === 1) {
+            const goalkeeperSnapshot = await transaction.get(
+              doc(db, 'users', goalkeeperIds[0]),
+            );
+            if (
+              !goalkeeperSnapshot.exists() ||
+              goalkeeperSnapshot.data().isFixedGoalkeeper !== true
+            ) {
+              throw new Error('Parate clamorose e rigori valgono solo per il portiere fisso.');
+            }
+          }
+          transaction.update(ref, {
+            goalsByUser,
+            ownGoalsByUser,
+            guestGoalsByGuest,
+            guestOwnGoalsByGuest,
+            ...goalkeeperMaps,
+            notificationVersion: nextNotificationVersion(data),
+            updatedAt: serverTimestamp(),
+          });
+        });
+      },
+
+      async correctOwnGoals(matchId, ownGoalsInput, guestOwnGoalsInput) {
+        const actor = await currentActor();
+        const db = getFirebaseDb();
+        const ref = doc(db, 'matches', matchId);
+        await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists()) throw new Error('Partita non trovata.');
+          const data = snapshot.data();
+          if (
+            !canEnterResult(
+              { createdBy: stringValue(data.createdBy) },
+              actor.uid,
+              actor.email,
+            )
+          ) {
+            throw new Error(
+              'Solo chi ha creato la partita o l’admin Domenico può correggere gli autogol.',
+            );
+          }
+          if (data.resultEntered !== true && data.status === 'scheduled') {
+            throw new Error('Segna prima il risultato, poi correggi gli autogol.');
+          }
+          const mode: MatchMode = data.mode === '8v8' ? '8v8' : '5v5';
+          const playedPlayerIds = getPlayedPlayerIds({
+            attendance: mapAttendance(data.attendance),
+            playedPlayerIds: Array.isArray(data.playedPlayerIds)
+              ? stringArray(data.playedPlayerIds)
+              : undefined,
+            selectedPlayerIds: Array.isArray(data.selectedPlayerIds)
+              ? stringArray(data.selectedPlayerIds)
+              : undefined,
+          });
+          const assignments = teamRecord(data.teamAssignments);
+          const score =
+            typeof data.score === 'object' && data.score !== null
+              ? (data.score as Record<string, unknown>)
+              : {};
+          const ownGoalsByUser: Record<string, number> = {};
+          for (const id of playedPlayerIds) {
+            const side: TeamSide = mode === '5v5' && assignments[id] === 'teamB'
+              ? 'teamB'
+              : 'teamA';
+            const opponentSide: TeamSide = side === 'teamA' ? 'teamB' : 'teamA';
+            const check = validateOwnGoalCount(
+              ownGoalsInput[id] ?? numberRecord(data.ownGoalsByUser)[id] ?? 0,
+              numberValue(score[opponentSide]),
+            );
+            if (!check.ok) throw new Error(check.error);
+            ownGoalsByUser[id] = check.value;
+          }
+          const guestOwnGoalsByGuest: Record<string, number> = {};
+          for (const guestId of guestIdsForMatch({
+            mode,
+            guestCount: Math.min(5, Math.max(0, numberValue(data.guestCount))),
+          })) {
+            const side: TeamSide = assignments[guestId] === 'teamB' ? 'teamB' : 'teamA';
+            const opponentSide: TeamSide = side === 'teamA' ? 'teamB' : 'teamA';
+            const check = validateOwnGoalCount(
+              guestOwnGoalsInput[guestId] ?? numberRecord(data.guestOwnGoalsByGuest)[guestId] ?? 0,
+              numberValue(score[opponentSide]),
+            );
+            if (!check.ok) throw new Error(check.error);
+            guestOwnGoalsByGuest[guestId] = check.value;
+          }
+          transaction.update(ref, {
+            ownGoalsByUser,
+            guestOwnGoalsByGuest,
+            notificationVersion: nextNotificationVersion(data),
+            updatedAt: serverTimestamp(),
+          });
+        });
+      },
+
+      async openVoting(matchId, votingDurationHours, goalsOverrideReason) {
+        const actor = await currentActor();
+        if (!canManageVoting(actor.email)) {
+          throw new Error('Solo l’admin Domenico può aprire le pagelle.');
+        }
+        const deadlineMs = votingDeadlineFromHours(Date.now(), votingDurationHours);
+        const db = getFirebaseDb();
+        const ref = doc(db, 'matches', matchId);
+        await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists()) throw new Error('Partita non trovata.');
+          const data = snapshot.data();
+          if (data.status !== 'scheduled') {
+            throw new Error('Le pagelle di questa partita sono già aperte o chiuse.');
+          }
+          if (!matchIsEnded(data)) {
+            throw new Error('La partita non è ancora terminata.');
+          }
+          const check = resultCheckFromData(data);
+          const overrideReason = goalsOverrideReason?.trim().replace(/\s+/g, ' ') ?? '';
+          if (!check.readyToOpenVoting && overrideReason.length < 3) {
+            throw new Error(
+              `Pagelle non apribili: ${check.blockers.join(' ') || 'gol non quadrano.'} L’admin può sbloccare solo con un motivo visibile.`,
+            );
+          }
+          if (!check.resultEntered) {
+            throw new Error('Segna prima il risultato: lo sblocco non sostituisce il tabellino.');
+          }
+          transaction.update(ref, {
+            status: 'voting',
+            goalsOverrideReason: check.readyToOpenVoting ? '' : overrideReason.slice(0, 240),
+            finalMatchVotes: {},
+            votedPlayerIds: [],
             votingDeadlineAt: Timestamp.fromMillis(deadlineMs),
             notificationVersion: nextNotificationVersion(data),
             updatedAt: serverTimestamp(),
           });
         });
+      },
+
+      async adminSetAttendance(matchId, playerId, status) {
+        const actor = await currentActor();
+        if (!isAdminEmail(actor.email)) {
+          throw new Error('Solo l’admin Domenico può segnare forfait e presenze altrui.');
+        }
+        const db = getFirebaseDb();
+        const ref = doc(db, 'matches', matchId);
+        await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists()) throw new Error('Partita non trovata.');
+          const data = snapshot.data();
+          if (data.status !== 'scheduled') {
+            throw new Error('Pagelle aperte/chiuse: correggi presenze dalla correzione admin completa.');
+          }
+          const mode: MatchMode = data.mode === '8v8' ? '8v8' : '5v5';
+          const guestCount = Math.min(5, Math.max(0, numberValue(data.guestCount)));
+          const attendance = nextAttendance(mapAttendance(data.attendance), playerId, status);
+          const playedPlayerIds = (Array.isArray(data.playedPlayerIds)
+            ? stringArray(data.playedPlayerIds)
+            : []
+          ).filter((id) => attendance.in.includes(id));
+          const goalsByUser = Object.fromEntries(
+            Object.entries(numberRecord(data.goalsByUser)).filter(([id]) =>
+              playedPlayerIds.includes(id),
+            ),
+          );
+          const ownGoalsByUser = Object.fromEntries(
+            Object.entries(numberRecord(data.ownGoalsByUser)).filter(([id]) =>
+              playedPlayerIds.includes(id),
+            ),
+          );
+          const savesByUser = Object.fromEntries(
+            Object.entries(numberRecord(data.savesByUser)).filter(([id]) =>
+              playedPlayerIds.includes(id),
+            ),
+          );
+          const penaltySavesByUser = Object.fromEntries(
+            Object.entries(numberRecord(data.penaltySavesByUser)).filter(([id]) =>
+              playedPlayerIds.includes(id),
+            ),
+          );
+          const teamAssignments = Object.fromEntries(
+            Object.entries(teamRecord(data.teamAssignments)).filter(
+              ([id]) => playedPlayerIds.includes(id) || id.startsWith('guest-'),
+            ),
+          );
+          transaction.update(ref, {
+            attendance,
+            selectedPlayerIds: selectedFromAttendance(mode, guestCount, attendance),
+            playedPlayerIds,
+            goalsByUser,
+            ownGoalsByUser,
+            savesByUser,
+            penaltySavesByUser,
+            teamAssignments,
+            goalsOverrideReason: '',
+            notificationVersion: nextNotificationVersion(data),
+            updatedAt: serverTimestamp(),
+          });
+        });
+      },
+
+      async adminExtendVoting(matchId, extraHours) {
+        const actor = await currentActor();
+        if (!canManageVoting(actor.email)) {
+          throw new Error('Solo l’admin Domenico può prorogare le pagelle.');
+        }
+        if (!Number.isInteger(extraHours) || extraHours < 1 || extraHours > 12) {
+          throw new Error('Proroga pagelle: scegli da 1 a 12 ore.');
+        }
+        const db = getFirebaseDb();
+        const ref = doc(db, 'matches', matchId);
+        await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists()) throw new Error('Partita non trovata.');
+          const data = snapshot.data();
+          if (data.status !== 'voting') {
+            throw new Error('Le pagelle non sono aperte.');
+          }
+          const nowMs = Date.now();
+          const currentDeadline = timestampMs(data.votingDeadlineAt) ?? nowMs;
+          const nextDeadline = Math.min(
+            nowMs + 24 * 3600000,
+            Math.max(nowMs, currentDeadline) + extraHours * 3600000,
+          );
+          transaction.update(ref, {
+            votingDeadlineAt: Timestamp.fromMillis(nextDeadline),
+            notificationVersion: nextNotificationVersion(data),
+            updatedAt: serverTimestamp(),
+          });
+        });
+      },
+
+      async adminDeleteVoterVotes(matchId, voterUid) {
+        const actor = await currentActor();
+        if (!canManageVoting(actor.email)) {
+          throw new Error('Solo l’admin Domenico può azzerare i voti di un giocatore.');
+        }
+        const db = getFirebaseDb();
+        const ref = doc(db, 'matches', matchId);
+        const snapshot = await getDoc(ref);
+        if (!snapshot.exists()) throw new Error('Partita non trovata.');
+        if (snapshot.data().status !== 'voting') {
+          throw new Error('I singoli voti si azzerano solo a pagelle aperte.');
+        }
+        const votesSnapshot = await getDocs(
+          query(
+            collection(db, 'matches', matchId, 'votes'),
+            where('voterUid', '==', voterUid),
+          ),
+        );
+        const batch = writeBatch(db);
+        votesSnapshot.docs.forEach((voteDoc) => batch.delete(voteDoc.ref));
+        batch.update(ref, {
+          votedPlayerIds: (Array.isArray(snapshot.data().votedPlayerIds)
+            ? stringArray(snapshot.data().votedPlayerIds)
+            : []
+          ).filter((id) => id !== voterUid),
+          notificationVersion: nextNotificationVersion(snapshot.data()),
+          updatedAt: serverTimestamp(),
+        });
+        await batch.commit();
       },
 
       async submitVotes(matchId, voterId, votes) {
@@ -1201,7 +1877,15 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             selectedPlayerIds: selectedFromAttendance(mode, 0, attendance),
             playedPlayerIds: [],
             score: { teamA: 0, teamB: 0 },
+            resultEntered: false,
             goalsByUser: {},
+            ownGoalsByUser: {},
+            guestGoalsByGuest: {},
+            guestOwnGoalsByGuest: {},
+            savesByUser: {},
+            penaltySavesByUser: {},
+            teamAssignments: {},
+            goalsOverrideReason: '',
             finalMatchVotes: {},
             votedPlayerIds: [],
             votingDeadlineAt: deleteField(),
@@ -1233,6 +1917,26 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           const guestCount = Math.min(5, Math.max(0, numberValue(data.guestCount)));
           const validated = validateAdminMatchCorrection({ mode, guestCount }, input);
           if (!validated.ok) throw new Error(validated.error);
+          const goalkeeperIds = [
+            ...new Set([
+              ...Object.keys(validated.value.savesByUser),
+              ...Object.keys(validated.value.penaltySavesByUser),
+            ]),
+          ];
+          if (goalkeeperIds.length > 1) {
+            throw new Error('Parate clamorose e rigori valgono solo per il portiere fisso.');
+          }
+          if (goalkeeperIds.length === 1) {
+            const goalkeeperSnapshot = await transaction.get(
+              doc(db, 'users', goalkeeperIds[0]),
+            );
+            if (
+              !goalkeeperSnapshot.exists() ||
+              goalkeeperSnapshot.data().isFixedGoalkeeper !== true
+            ) {
+              throw new Error('Parate clamorose e rigori valgono solo per il portiere fisso.');
+            }
+          }
           const attendance = mapAttendance(data.attendance);
           const attendanceIn = validated.value.attendanceIn;
           const nextAttendance = {
@@ -1246,6 +1950,14 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             selectedPlayerIds: validated.value.selectedPlayerIds,
             playedPlayerIds,
             goalsByUser: validated.value.goalsByUser,
+            ownGoalsByUser: validated.value.ownGoalsByUser,
+            guestGoalsByGuest: validated.value.guestGoalsByGuest,
+            guestOwnGoalsByGuest: validated.value.guestOwnGoalsByGuest,
+            savesByUser: validated.value.savesByUser,
+            penaltySavesByUser: validated.value.penaltySavesByUser,
+            teamAssignments: validated.value.teamAssignments,
+            goalsOverrideReason: '',
+            resultEntered: true,
             score: validated.value.score,
             finalMatchVotes:
               data.status === 'completed'
@@ -1265,6 +1977,31 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
               typeof data.goalsByUser === 'object' && data.goalsByUser !== null
                 ? data.goalsByUser
                 : {},
+            ownGoalsByUser:
+              typeof data.ownGoalsByUser === 'object' && data.ownGoalsByUser !== null
+                ? data.ownGoalsByUser
+                : {},
+            guestGoalsByGuest:
+              typeof data.guestGoalsByGuest === 'object' && data.guestGoalsByGuest !== null
+                ? data.guestGoalsByGuest
+                : {},
+            guestOwnGoalsByGuest:
+              typeof data.guestOwnGoalsByGuest === 'object' && data.guestOwnGoalsByGuest !== null
+                ? data.guestOwnGoalsByGuest
+                : {},
+            savesByUser:
+              typeof data.savesByUser === 'object' && data.savesByUser !== null
+                ? data.savesByUser
+                : {},
+            penaltySavesByUser:
+              typeof data.penaltySavesByUser === 'object' && data.penaltySavesByUser !== null
+                ? data.penaltySavesByUser
+                : {},
+            teamAssignments:
+              typeof data.teamAssignments === 'object' && data.teamAssignments !== null
+                ? data.teamAssignments
+                : {},
+            resultEntered: data.resultEntered === true,
             score:
               typeof data.score === 'object' && data.score !== null ? data.score : {},
             finalMatchVotes:
@@ -1299,6 +2036,15 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           if (data.status !== 'completed') {
             throw new Error('Solo pagelle concluse si possono riaprire.');
           }
+          const reopenCheck = resultCheckFromData(data);
+          if (
+            Object.keys(teamRecord(data.teamAssignments)).length > 0 &&
+            !reopenCheck.readyToOpenVoting
+          ) {
+            throw new Error(
+              `Pagelle non riapribili: ${reopenCheck.blockers.join(' ')} Correggi prima gol/risultato.`,
+            );
+          }
           transaction.update(ref, {
             status: 'voting',
             finalMatchVotes: {},
@@ -1321,6 +2067,15 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         if (!snapshot.exists()) throw new Error('Partita non trovata.');
         if (snapshot.data().status === 'scheduled') {
           throw new Error('Le pagelle non sono ancora state aperte.');
+        }
+        const resetCheck = resultCheckFromData(snapshot.data());
+        if (
+          Object.keys(teamRecord(snapshot.data().teamAssignments)).length > 0 &&
+          !resetCheck.readyToOpenVoting
+        ) {
+          throw new Error(
+            `Pagelle non riapribili: ${resetCheck.blockers.join(' ')} Correggi prima gol/risultato.`,
+          );
         }
         const votesSnapshot = await getDocs(collection(db, 'matches', matchId, 'votes'));
         const batch = writeBatch(db);
@@ -1376,16 +2131,15 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
               : validatePollInput(poll.question, poll.options);
         if (!validated.ok) throw new Error(validated.error);
         const ref = await addDoc(collection(getFirebaseDb(), 'polls'), {
-          groupId,
-          question: validated.value.question,
-          createdBy: poll.createdBy,
-          createdByName: poll.createdByName,
-          status: 'open',
-          kind: poll.kind ?? 'schedule',
-          ...(poll.linkedMatchId ? { linkedMatchId: poll.linkedMatchId } : {}),
-          options: validated.value.options,
-          votes: {},
-          notificationVersion: 0,
+          ...buildPollDocumentData({
+            groupId,
+            question: validated.value.question,
+            createdBy: poll.createdBy,
+            createdByName: poll.createdByName,
+            kind: poll.kind ?? 'schedule',
+            linkedMatchId: poll.linkedMatchId,
+            options: validated.value.options,
+          }),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, ClipboardList, Minus, Pencil, Plus, Star, Trophy } from 'lucide-react';
+import { Check, Flame, Minus, Pencil, Plus, Snowflake, Star, Trophy } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
 import { VOTE_MAX, VOTE_MIN, VOTE_STEP } from '../../domain/constants';
@@ -7,10 +7,14 @@ import { canManageVoting } from '../../domain/matchManagement';
 import { formatVotingCountdown, formatVotingDeadline, isVotingExpired, isVotingOpen } from '../../domain/voting';
 import { getDerivedMatchState } from '../../domain/matchState';
 import { getEffectiveMatchRole } from '../../domain/matchRoles';
+import { getGoalkeeperMatchLine } from '../../domain/goalkeeper';
+import { MuroBadge } from '../../components/ui/GoalkeeperStatsCard';
+import { fantavotoBreakdownText, formatBonus, formatFantavoto, getMatchTopFlopFantavoto, getPlayerMatchFantavoto } from '../../domain/fantavoto';
 import { getMatchMvps } from '../../domain/playerInsights';
 import { getPlayedPlayerIds } from '../../domain/selection';
 import type { MatchRecord, Player } from '../../domain/types';
 import { SharePagelleButton } from './SharePagelleButton';
+import { voteBadgeClass, voteColorClass } from '../../domain/voteColor';
 
 function sliderBackground(value: number): string {
   const percent = ((value - VOTE_MIN) / (VOTE_MAX - VOTE_MIN)) * 100;
@@ -51,7 +55,7 @@ function VoteSliderRow({
             </span>
           </div>
         </div>
-        <div className="shrink-0 rounded-2xl border border-amber-300/40 bg-amber-400/20 px-3 py-1.5 text-base font-extrabold text-amber-300">
+        <div className={`shrink-0 rounded-2xl border px-3 py-1.5 text-base font-extrabold ${voteBadgeClass(value)}`}>
           {value.toFixed(1)}
         </div>
       </div>
@@ -100,7 +104,6 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
     friends,
     now,
     matchSaving,
-    openResultEntry,
     selectedMatchVotes,
     selectedMatchCanVote,
     selectedMatchVotingTargets,
@@ -126,6 +129,9 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
     (match.votedPlayerIds ?? []).includes(player.id),
   );
   const mvpIds = new Set(getMatchMvps(match).map((mvp) => mvp.playerId));
+  const topFlop = match.status === 'completed'
+    ? getMatchTopFlopFantavoto(match, friends)
+    : { top: [], flop: [] };
 
   return (
     <section className="space-y-3" aria-label="Voti e pagelle">
@@ -174,20 +180,11 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
       {match.status === 'scheduled' && derived.isEnded && (
         <div className="liquid-glass rounded-[24px] border-amber-300/30 p-4">
           <h4 className="text-sm font-bold text-white">Partita terminata</h4>
-          <p className="mt-1 text-xs text-slate-300">
-            {isAdmin
-              ? 'Inserisci risultato, giocanti e marcatori e scegli scadenza pagelle 3-12 ore.'
-              : 'Solo Domenico admin inserirà risultato e aprirà le pagelle.'}
+          <p className="mt-1 text-xs leading-relaxed text-slate-300">
+            Prima creatore o admin segnano il risultato e ogni giocante
+            dichiara i propri gol. Solo Domenico admin aprirà le pagelle
+            quando le somme gol quadreranno.
           </p>
-          {isAdmin && (
-          <button
-            type="button"
-            onClick={() => openResultEntry(match.id)}
-            className="liquid-btn-emerald mt-3 flex w-full items-center justify-center gap-2 rounded-2xl py-3 text-xs font-bold text-white active:scale-[0.98]"
-          >
-            <ClipboardList className="h-4 w-4" /> Inserisci risultato
-          </button>
-          )}
         </div>
       )}
 
@@ -217,7 +214,7 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
                   <span className="font-semibold text-slate-200">
                     {playerById.get(vote.targetUid)?.name ?? 'Membro Brotherhood'}
                   </span>
-                  <span className="font-extrabold text-amber-300">{vote.vote.toFixed(1)}</span>
+                  <span className={`font-extrabold ${voteColorClass(vote.vote)}`}>{vote.vote.toFixed(1)}</span>
                 </div>
               ))}
             </div>
@@ -298,19 +295,49 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
 
       {match.status === 'completed' && (
         <div className="space-y-2">
-          <p className="px-1 text-[12px] text-slate-400">
-            Pagelle chiuse: media dei voti ricevuti dai compagni che hanno giocato.
+          <p className="px-1 text-[12px] leading-relaxed text-slate-400">
+            Pagelle chiuse: fantavoto = voto base + gol +0,25 ciascuno
+            (bonus gol max +3,00) + MVP +0,50 + parate clamorose del
+            portiere fisso +0,25 ciascuna − autogol 0,50 ciascuno.
           </p>
           <SharePagelleButton match={match} players={friends} />
+          {(topFlop.top.length > 0 || topFlop.flop.length > 0) && (
+            <div className="grid grid-cols-2 gap-2">
+              {([
+                { title: 'Top 5 fantavoto', icon: Flame, lines: topFlop.top, tone: 'border-emerald-300/30 bg-emerald-400/[0.08] text-emerald-200' },
+                { title: 'Flop 5 fantavoto', icon: Snowflake, lines: topFlop.flop, tone: 'border-sky-300/30 bg-sky-400/[0.08] text-sky-200' },
+              ] as const).map((group) => (
+                <div key={group.title} className={`rounded-[24px] border p-3 ${group.tone}`}>
+                  <h4 className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wide">
+                    <group.icon className="h-3.5 w-3.5" /> {group.title}
+                  </h4>
+                  <ol className="mt-2 space-y-1.5">
+                    {group.lines.map((line, index) => (
+                      <li key={line.playerId} className="flex min-w-0 items-center justify-between gap-2 text-[12px] font-bold text-white">
+                        <span className="min-w-0 truncate">{index + 1}. {playerById.get(line.playerId)?.name ?? 'Membro'}</span>
+                        <span className={voteColorClass(line.fantavoto)}>{formatFantavoto(line.fantavoto)}</span>
+                      </li>
+                    ))}
+                    {group.lines.length === 0 && <li className="text-[12px] text-slate-400">—</li>}
+                  </ol>
+                </div>
+              ))}
+            </div>
+          )}
           {[...playedPlayers]
             .sort(
               (a, b) =>
+                (getPlayerMatchFantavoto(match, b, friends)?.fantavoto ?? -1) -
+                  (getPlayerMatchFantavoto(match, a, friends)?.fantavoto ?? -1) ||
                 (match.finalMatchVotes[b.id] ?? -1) - (match.finalMatchVotes[a.id] ?? -1) ||
                 a.name.localeCompare(b.name, 'it'),
             )
             .map((player) => {
               const vote = match.finalMatchVotes[player.id];
               const goals = match.goalsByUser[player.id] ?? 0;
+              const ownGoals = match.ownGoalsByUser?.[player.id] ?? 0;
+              const fantavoto = getPlayerMatchFantavoto(match, player, friends);
+              const goalkeeperLine = getGoalkeeperMatchLine(match, player, friends);
               return (
                 <div
                   key={player.id}
@@ -330,14 +357,35 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
                           <Trophy className="h-3 w-3" /> MVP
                         </span>
                       )}
+                      {goalkeeperLine?.isMuro && <MuroBadge />}
                     </p>
                     <p className="text-[12px] text-slate-400">
-                      {getEffectiveMatchRole(match, player)} • {goals} {goals === 1 ? 'gol' : 'gol'}
+                      {getEffectiveMatchRole(match, player)} • {goals} gol{ownGoals > 0 ? ` • ${ownGoals} autogol` : ''}
+                      {goalkeeperLine && (
+                        <span className="text-cyan-200">
+                          {' '}• {goalkeeperLine.cleanSheet ? 'clean sheet' : `${goalkeeperLine.goalsConceded} subiti`} • {goalkeeperLine.saves} parate clamorose • {goalkeeperLine.penaltySaves} rigori parati
+                        </span>
+                      )}
                     </p>
+                    {fantavoto && (
+                      <p className="mt-1 text-[11px] font-semibold leading-relaxed text-slate-300">
+                        {fantavotoBreakdownText(fantavoto)}
+                        {fantavoto.appliedBonus !== 0 && (
+                          <span className={fantavoto.appliedBonus > 0 ? 'text-emerald-300' : 'text-rose-300'}>
+                            {' '}• {fantavoto.appliedBonus > 0 ? 'bonus' : 'malus'} {formatBonus(fantavoto.appliedBonus)}
+                          </span>
+                        )}
+                      </p>
+                    )}
                   </div>
-                  <span className="shrink-0 rounded-2xl border border-amber-300/40 bg-amber-400/20 px-3 py-1.5 text-base font-extrabold text-amber-300">
-                    {typeof vote === 'number' ? vote.toFixed(1) : '—'}
-                  </span>
+                  <div className="shrink-0 text-center">
+                    <span className={`block rounded-2xl border px-3 py-1.5 text-base font-extrabold ${voteBadgeClass(fantavoto?.fantavoto)}`}>
+                      FV {formatFantavoto(fantavoto?.fantavoto)}
+                    </span>
+                    <span className={`mt-1 block text-[11px] font-bold ${voteColorClass(vote)}`}>
+                      voto {typeof vote === 'number' ? vote.toFixed(1) : '—'}
+                    </span>
+                  </div>
                 </div>
               );
             })}

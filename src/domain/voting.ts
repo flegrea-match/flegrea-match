@@ -1,7 +1,7 @@
 import { VOTING_DEADLINE_MAX_HOURS, VOTING_DEADLINE_MIN_HOURS } from './constants.js';
 import type { MatchRecord, MatchVote } from './types.js';
 
-/** Logica pura pagelle Beta 0.8: scadenza, segretezza e finalizzazione. */
+/** Logica pura pagelle Beta 0.9: scadenza, segretezza e finalizzazione. */
 
 export function isValidVotingDurationHours(hours: number): boolean {
   return (

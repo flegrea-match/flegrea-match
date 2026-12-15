@@ -72,6 +72,8 @@ export interface ProfileRepository {
   adminFreeAvatar(uid: string): Promise<void>;
   /** Solo admin: sospende/riattiva accesso app (non sé stesso). */
   adminSetSuspended(uid: string, suspended: boolean): Promise<void>;
+  /** Solo admin Domenico: unico portiere fisso, o nessuno con null. */
+  adminSetFixedGoalkeeper(uid: string | null): Promise<void>;
 }
 
 export interface PlayerRepository {
@@ -110,8 +112,57 @@ export interface MatchRepository {
   deleteMatch(matchId: string): Promise<void>;
   /** Solo Antonio può salvare i link YouTube della partita. */
   setYoutubeLinks(matchId: string, links: string[]): Promise<void>;
-  /** Solo admin: conferma risultato e apre pagelle con scadenza 3-12 ore. */
+  /**
+   * Creatore o admin: segna/modifica risultato, giocanti, squadre e
+   * gol esterni. Non apre le pagelle. Solo admin può includere la
+   * correzione gol di tutti (`goalsByUser`); autogol li correggono creatore/admin.
+   */
   saveResult(matchId: string, result: MatchResultInput): Promise<void>;
+  /**
+   * Giocante: dichiara/modifica solo i propri gol e autogol prima
+   * delle pagelle. Se è il portiere fisso e ha giocato POR, dichiara
+   * anche parate clamorose e rigori parati propri.
+   */
+  submitOwnGoals(
+    matchId: string,
+    playerId: string,
+    goals: number,
+    ownGoals: number,
+    goalkeeper?: { saves: number; penaltySaves: number },
+  ): Promise<void>;
+  /** Solo admin: corregge gol/autogol di tutti, esterni e dati portiere fisso. */
+  adminCorrectGoals(
+    matchId: string,
+    goalsByUser: Record<string, number>,
+    guestGoalsByGuest: Record<string, number>,
+    ownGoalsByUser: Record<string, number>,
+    guestOwnGoalsByGuest: Record<string, number>,
+    goalkeeper?: {
+      savesByUser: Record<string, number>;
+      penaltySavesByUser: Record<string, number>;
+    },
+  ): Promise<void>;
+  /** Creatore/admin: corregge solo gli autogol di tutti i giocanti. */
+  correctOwnGoals(
+    matchId: string,
+    ownGoalsByUser: Record<string, number>,
+    guestOwnGoalsByGuest: Record<string, number>,
+  ): Promise<void>;
+  /**
+   * Solo admin: apre pagelle 3-12 ore solo se risultato presente,
+   * dichiarazioni complete e somme gol per squadra esatte.
+   */
+  openVoting(
+    matchId: string,
+    votingDurationHours: number,
+    goalsOverrideReason?: string,
+  ): Promise<void>;
+  /** Solo admin: forfait/assenza o rientro, con promozione lista attesa. */
+  adminSetAttendance(matchId: string, playerId: string, status: RsvpStatus): Promise<void>;
+  /** Solo admin: proroga scadenza pagelle di 1-12 ore (tetto 24h da ora). */
+  adminExtendVoting(matchId: string, extraHours: number): Promise<void>;
+  /** Solo admin: azzera solo i voti dati da un giocatore. */
+  adminDeleteVoterVotes(matchId: string, voterUid: string): Promise<void>;
   submitVotes(matchId: string, voterId: string, votes: Record<string, number>): Promise<void>;
   /** Solo admin: chiude/finalizza pagelle e rivela medie/MVP. */
   closeVoting(matchId: string): Promise<void>;

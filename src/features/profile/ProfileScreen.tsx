@@ -1,9 +1,13 @@
-import { Bell, BellOff, BellRing, LogOut, Send, ShieldCheck } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Bell, BellOff, BellRing, ChevronDown, LogOut, Send, ShieldCheck } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { AvatarPicker } from '../../components/ui/AvatarPicker';
 import { PlayerInsightsCard } from '../../components/ui/PlayerInsightsCard';
+import { GoalkeeperStatsCard, MuroBadge } from '../../components/ui/GoalkeeperStatsCard';
 import { AdminSection } from '../admin/AdminSection';
 import { AVATAR_GRADIENTS } from '../../domain/constants';
+import { formatFantavoto } from '../../domain/fantavoto';
+import { voteColorClass } from '../../domain/voteColor';
 
 export function ProfileScreen() {
   const {
@@ -28,6 +32,19 @@ export function ProfileScreen() {
     myStats,
     myInsights,
   } = useBrotherhood();
+  const [adminPanelOpen, setAdminPanelOpen] = useState(false);
+  const adminPanelRef = useRef<HTMLDivElement>(null);
+  const toggleAdminPanel = () => {
+    setAdminPanelOpen((open) => {
+      if (!open) {
+        window.setTimeout(
+          () => adminPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+          80,
+        );
+      }
+      return !open;
+    });
+  };
 
   return (
             <div className="space-y-4">
@@ -55,13 +72,16 @@ export function ProfileScreen() {
                   Ruoli preferiti: {profile?.favoriteRoles.join(' • ') || 'Da impostare'}
                 </p>
                 <p className="text-[12px] text-slate-400 mt-0.5">{authUser?.email}</p>
-                {isAdmin && (
-                  <span className="mt-2 inline-flex items-center gap-1 rounded-full border border-amber-300/40 bg-amber-400/15 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-amber-200">
-                    <ShieldCheck className="h-3 w-3" /> Admin dell’app
-                  </span>
-                )}
+                <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+                  {isAdmin && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/40 bg-amber-400/15 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-amber-200">
+                      <ShieldCheck className="h-3 w-3" /> Admin dell’app
+                    </span>
+                  )}
+                  {profile?.isFixedGoalkeeper && <MuroBadge count={myStats.goalkeeper?.muroCount ?? 0} />}
+                </div>
 
-                <div className="grid grid-cols-4 gap-2 mt-5 p-3 rounded-2xl bg-black/30 border border-white/10">
+                <div className="grid grid-cols-3 gap-2 mt-5 p-3 rounded-2xl bg-black/30 border border-white/10">
                   <div>
                     <span className="text-base font-extrabold text-white block">
                       {myStats.presenze}
@@ -75,10 +95,16 @@ export function ProfileScreen() {
                     <span className="text-[11px] text-slate-400">Gol</span>
                   </div>
                   <div>
-                    <span className="text-base font-extrabold text-amber-300 block">
+                    <span className={`text-base font-extrabold block ${voteColorClass(myStats.presenze > 0 ? myStats.mediaVoto : null)}`}>
                       {myStats.mediaVoto.toFixed(2)}
                     </span>
                     <span className="text-[11px] text-slate-400">Media Voto</span>
+                  </div>
+                  <div>
+                    <span className={`text-base font-extrabold block ${voteColorClass(myStats.presenze > 0 ? myStats.mediaFantavoto : null)}`}>
+                      {formatFantavoto(myStats.mediaFantavoto)}
+                    </span>
+                    <span className="text-[11px] text-slate-400">Media Fantavoto</span>
                   </div>
                   <div>
                     <span className="text-base font-extrabold text-amber-200 block">
@@ -86,11 +112,20 @@ export function ProfileScreen() {
                     </span>
                     <span className="text-[11px] text-slate-400">MVP</span>
                   </div>
+                  <div>
+                    <span className="text-base font-extrabold text-rose-300 block">{myStats.autogol}</span>
+                    <span className="text-[11px] text-slate-400">Autogol</span>
+                  </div>
                 </div>
 
                 <div className="mt-3">
                   <PlayerInsightsCard insights={myInsights} />
                 </div>
+                {profile?.isFixedGoalkeeper && (
+                  <div className="mt-3">
+                    <GoalkeeperStatsCard stats={myStats.goalkeeper} />
+                  </div>
+                )}
 
                 <div className="flex items-center justify-center gap-2 mt-4">
                   {AVATAR_GRADIENTS.map((gradient) => (
@@ -125,6 +160,28 @@ export function ProfileScreen() {
                 >
                   Modifica Nome, Numero o Ruoli
                 </button>
+
+                {isAdmin && (
+                  <div ref={adminPanelRef} className="mt-3 scroll-mt-24 text-left">
+                    <button
+                      type="button"
+                      onClick={toggleAdminPanel}
+                      aria-expanded={adminPanelOpen}
+                      className="flex w-full items-center justify-center gap-2 rounded-[24px] border border-amber-300/50 bg-gradient-to-r from-amber-400/25 to-orange-500/20 px-4 py-3.5 text-sm font-extrabold text-amber-100 shadow-[0_14px_40px_rgba(245,158,11,0.18)] active:scale-[0.98]"
+                    >
+                      <ShieldCheck className="h-5 w-5" />
+                      Pannello admin
+                      <ChevronDown
+                        className={`h-4 w-4 transition-transform ${adminPanelOpen ? 'rotate-180' : ''}`}
+                      />
+                    </button>
+                    {adminPanelOpen && (
+                      <div className="mt-3">
+                        <AdminSection />
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="mt-4 rounded-3xl bg-black/25 border border-white/10 p-4 text-left">
                   <div className="flex items-start gap-3">
@@ -188,8 +245,6 @@ export function ProfileScreen() {
                     </button>
                   )}
                 </div>
-
-                {isAdmin && <AdminSection />}
 
                 <button
                   onClick={() => void handleSignOut()}

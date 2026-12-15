@@ -67,8 +67,8 @@ Kvaratskhelia, Neymar, João Félix; CEN: Bellingham, Fabián Ruiz,
 De Bruyne; ATT: Haaland, Lautaro Martínez, Lewandowski, Messi, CR7,
 Mbappé) e sono unici: un campione appartiene a un solo membro e torna
 libero se il proprietario cambia avatar. In Classifiche si ordina in
-modo decrescente per media voto, gol fatti o presenze, mantenendo il
-filtro date. Beta 0.8 aggiunge MVP della partita (media più alta,
+modo decrescente per media fantavoto, media voto, gol fatti o presenze, mantenendo il
+filtro date. Beta 0.8 ha aggiunto MVP della partita (media più alta,
 spareggio gol, poi MVP condivisi), forma ultime 5 con V/P/S e voto,
 miglior voto, serie presenze consecutive, confronto diretto tra due
 giocatori con testa a testa 5v5 solo da slot espliciti affidabili,
@@ -82,7 +82,25 @@ rifiutato). In Home le pagelle aperte non scadute compaiono in card
 prioritarie ordinate per scadenza, con risultato, campo, countdown,
 progresso/chi ha votato, CTA Vota ora/modifica voti e chiusura admin.
 A pagelle concluse «Condividi pagelle su WhatsApp» genera un PNG verticale
-Liquid Glass con MVP, avatar, gol e medie; fallback download + testo wa.me.
+Liquid Glass con MVP, avatar, gol/autogol, voto base, fantavoto e breakdown; fallback download + testo wa.me.
+Statistiche portiere solo per l'unico **portiere fisso** scelto da Domenico
+nel Pannello admin Membri (`isFixedGoalkeeper`, uno alla volta): clean
+sheet, gol subiti/media, parate clamorose, rigori parati e badge **Muro** (clean
+sheet o voto da 7.5) sono visibili a tutti in Profilo, Classifiche/popup
+e pagelle; solo lui dichiara parate clamorose/rigori quando gioca POR, creatore/
+admin possono correggerli. I portieri occasionali non hanno sezione.
+**Fantavoto Beta 0.9** = media voto pagelle + gol +0,25 ciascuno
+(bonus gol massimo +3,00) + MVP +0,50 + parate clamorose del solo
+portiere fisso +0,25 ciascuna − autogol 0,50 ciascuno. Niente bonus
+assist/clean sheet/rigore parato/parate normali: clean sheet e rigori
+parati restano statistiche del portiere fisso. Ogni giocante dichiara
+propri gol e autogol (`ownGoalsByUser`); creatore/admin correggono gli
+autogol (anche esterni temporanei 5v5, `guestOwnGoalsByGuest`), l'admin anche i gol. Nelle somme gli autogol contano per gli
+avversari (5v5 Bianchi/Neri; in 8v8 un autogol Brotherhood conta per gli
+Esterni e non rompe la somma Brotherhood). Fantavoto con breakdown e
+colori voto (<6 rosso, 6–6,5 giallo, >6,5 verde) in pagelle concluse,
+Top 5/Flop 5 giornata, Classifiche (ordinamento Fantavoto), popup,
+Profilo e immagine/testo WhatsApp.
 Pulsanti calendario `.ics` e
 Google Calendar (1 ora, Europe/Rome). Campo default creazione/sondaggio:
 **Innaro · solito · 5v5** (attiva WhatsApp Gennaro); Zeus e Maracanà sono
@@ -90,8 +108,7 @@ suggerimenti secondari discreti, tutti campi calcio a 5 etichettati 5v5:
 selezionarli imposta/suggerisce formato 5v5 senza bloccare il cambio
 manuale, e il luogo resta testo libero. Innaro/Zeus/Maracanà costano
 6€ a persona (`pricePerPerson` opzionale, default 6 anche per 'Da Innaro'
-case-insensitive): quota e totale stimato su convocati/giocanti in Home,
-dettaglio e calendario; altro campo manuale quota modificabile o assente. Se la prossima partita in Home è al campo Innaro
+case-insensitive): quota e totale stimato su convocati/giocanti in dettaglio e calendario (non nell'anteprima Home); altro campo manuale quota modificabile o assente. Se la prossima partita in Home è al campo Innaro
 (case-insensitive), vicino al luogo compare «Prenota su WhatsApp»:
 apre la chat di Gennaro (`GENNARO_WHATSAPP_NUMBER` in
 `src/domain/constants.ts`) con messaggio automatico oggi/stasera o
@@ -147,6 +164,7 @@ storage.rules      Storage non usato: accesso negato
 - [x] Beta 0.6: pagelle −/+, filtri Classifiche, 20 avatar, WhatsApp Gennaro Innaro
 - [x] Beta 0.7: Home con partita più vicina e countdown live, scheda giocatore popup da Classifiche
 - [x] Beta 0.8: MVP/forma/streak/confronto, sondaggi, calendario, Admin completo, pagelle segrete solo admin 3–12h, formazione per tutti i membri, Innaro default 5v5
+- [x] Beta 0.9: risultato creatore/admin, gol/autogol propri e somme per squadra, fantavoto con breakdown/Top5-Flop5, Pannello admin in Profilo con panoramica/forfait/pagelle a metà/correzioni tabellini, statistiche solo portiere fisso con badge Muro
 - [x] Altezza PWA iOS da viewport reale (`--app-height`) senza banda nera
 - [x] Avatar campione unici con claim Firestore transazionali
 - [ ] Pubblicazione delle regole Firestore aggiornate in Firebase Console
