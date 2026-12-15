@@ -63,6 +63,7 @@ import {
   pruneGuestSlotOverrides,
 } from '../../domain/matchRoles';
 import {
+  adminInsertAttendance,
   getMemberCapacity,
   getPlayedPlayerIds,
   nextAttendance,
@@ -1849,7 +1850,12 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           }
           const mode: MatchMode = data.mode === '8v8' ? '8v8' : '5v5';
           const guestCount = Math.min(5, Math.max(0, numberValue(data.guestCount)));
-          const attendance = nextAttendance(mapAttendance(data.attendance), playerId, status);
+          // 'in' da admin = inserimento manuale: testa della coda,
+          // convocato subito anche senza la sua conferma.
+          const attendance =
+            status === 'in'
+              ? adminInsertAttendance(mapAttendance(data.attendance), playerId)
+              : nextAttendance(mapAttendance(data.attendance), playerId, status);
           const playedPlayerIds = (Array.isArray(data.playedPlayerIds)
             ? stringArray(data.playedPlayerIds)
             : []

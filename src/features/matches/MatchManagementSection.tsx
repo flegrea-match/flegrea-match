@@ -13,6 +13,7 @@ import {
   canEditMatch,
   canManageMatchOperations,
 } from '../../domain/matchManagement';
+import { getSelectedPlayerIds } from '../../domain/selection';
 import type { MatchRecord } from '../../domain/types';
 
 interface MatchManagementSectionProps {
@@ -28,12 +29,15 @@ interface MatchManagementSectionProps {
 export function MatchManagementSection({ match, isEnded }: MatchManagementSectionProps) {
   const {
     authUser,
+    friends,
     isAdmin,
     matchSaving,
+    handleAdminSetAttendance,
     handleGuestCountChange,
     handleUpdateMatch,
     handleDeleteMatch,
   } = useBrotherhood();
+  const [insertPlayerId, setInsertPlayerId] = useState('');
   const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [isoDate, setIsoDate] = useState(match.isoDate);
@@ -50,6 +54,15 @@ export function MatchManagementSection({ match, isEnded }: MatchManagementSectio
     event.preventDefault();
     const saved = await handleUpdateMatch(match.id, { isoDate, time, location, pricePerPerson: Number(pricePerPerson.replace(',', '.')) || undefined });
     if (saved) setEditing(false);
+  };
+
+  const selectedIds = getSelectedPlayerIds(match);
+  const insertCandidates = friends.filter((player) => !selectedIds.includes(player.id));
+  const candidateLabel = (playerId: string) => {
+    if (match.attendance.in.includes(playerId)) return 'lista d’attesa';
+    if (match.attendance.maybe.includes(playerId)) return 'in forse';
+    if (match.attendance.out.includes(playerId)) return 'assente';
+    return 'non ha risposto';
   };
 
   const cancelEdit = () => {
@@ -138,6 +151,48 @@ export function MatchManagementSection({ match, isEnded }: MatchManagementSectio
             </button>
           </div>
         </form>
+      )}
+
+
+      {isAdmin && match.status === 'scheduled' && !isEnded && insertCandidates.length > 0 && (
+        <div className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.04] p-3">
+          <p className="flex items-center gap-1.5 text-xs font-bold text-white">
+            <Users className="h-3.5 w-3.5 text-emerald-300" /> Inserisci un membro
+          </p>
+          <p className="text-[11px] leading-relaxed text-slate-400">
+            Come admin puoi inserirlo manualmente tra i convocati anche senza la sua
+            conferma: entra subito in formazione. Se i posti sono pieni, l’ultimo
+            convocato scende in lista d’attesa.
+          </p>
+          <div className="flex gap-2">
+            <select
+              aria-label="Membro da inserire manualmente"
+              value={insertPlayerId}
+              onChange={(event) => setInsertPlayerId(event.target.value)}
+              className="liquid-input min-w-0 flex-1 px-3 py-2.5 text-xs text-white"
+            >
+              <option value="">Scegli un membro…</option>
+              {insertCandidates.map((player) => (
+                <option key={player.id} value={player.id}>
+                  {player.name} ({candidateLabel(player.id)})
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={!insertPlayerId || matchSaving}
+              onClick={() => {
+                if (!insertPlayerId) return;
+                void handleAdminSetAttendance(match.id, insertPlayerId, 'in').then((saved) => {
+                  if (saved) setInsertPlayerId('');
+                });
+              }}
+              className="liquid-btn-emerald shrink-0 rounded-2xl px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50"
+            >
+              Inserisci
+            </button>
+          </div>
+        </div>
       )}
 
       {canManage && match.mode === '5v5' && match.status === 'scheduled' && !isEnded && (

@@ -1425,7 +1425,9 @@ export function useBrotherhoodState() {
       triggerToast(
         status === 'out'
           ? 'Forfait/assenza segnata: lista d’attesa promossa automaticamente.'
-          : 'Presenza corretta dall’admin.',
+          : status === 'in'
+            ? 'Membro inserito manualmente: è convocato e può entrare in formazione.'
+            : 'Presenza corretta dall’admin.',
       );
       return true;
     } catch (error) {

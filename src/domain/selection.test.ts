@@ -5,6 +5,7 @@ import {
   getSelectedPlayerIds,
   getSelectionStatus,
   getWaitlistPlayerIds,
+  adminInsertAttendance,
   nextAttendance,
 } from './selection';
 import type { MatchRecord } from './types';
@@ -75,5 +76,27 @@ describe('convocati Brotherhood: primi che confermano', () => {
     const played = { ...match, status: 'voting' as const, playedPlayerIds: ids.slice(0, 10) };
     expect(getPlayedPlayerIds(played)).not.toContain('p11');
     expect(getPlayedPlayerIds(played)).toHaveLength(10);
+  });
+});
+
+describe('inserimento manuale admin', () => {
+  it('inserisce in testa alla coda un membro che non aveva confermato', () => {
+    const attendance = adminInsertAttendance(
+      { in: ids.slice(0, 10), maybe: ['p11'], out: ['p12'] },
+      'p12',
+    );
+    const updated = { ...match, attendance };
+    expect(getSelectedPlayerIds(updated)[0]).toBe('p12');
+    expect(getSelectedPlayerIds(updated)).toHaveLength(10);
+    expect(getWaitlistPlayerIds(updated)).toEqual(['p10']);
+    expect(attendance.out).toEqual([]);
+    expect(attendance.maybe).toEqual(['p11']);
+  });
+
+  it('promuove un membro in lista d’attesa a convocato', () => {
+    const attendance = adminInsertAttendance(match.attendance, 'p11');
+    const updated = { ...match, attendance };
+    expect(getSelectionStatus(updated, 'p11')).toEqual({ kind: 'selected', position: 1 });
+    expect(getWaitlistPlayerIds(updated)).toEqual(['p10', 'p12']);
   });
 });

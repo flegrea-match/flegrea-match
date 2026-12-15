@@ -107,3 +107,20 @@ export function selectedFromAttendance(
 ): string[] {
   return uniqueIds(attendance.in).slice(0, getMemberCapacity(mode, guestCount));
 }
+
+/**
+ * Inserimento manuale dell'admin: il membro entra in testa alla coda
+ * delle conferme, quindi è convocato subito e può occupare uno slot in
+ * formazione anche se non aveva confermato o era in lista d'attesa.
+ * Se i posti sono pieni, l'ultimo convocato scende in lista d'attesa.
+ */
+export function adminInsertAttendance(
+  attendance: MatchAttendance,
+  playerId: string,
+): MatchAttendance {
+  return {
+    in: [playerId, ...uniqueIds(attendance.in).filter((id) => id !== playerId)],
+    maybe: uniqueIds(attendance.maybe).filter((id) => id !== playerId),
+    out: uniqueIds(attendance.out).filter((id) => id !== playerId),
+  };
+}
