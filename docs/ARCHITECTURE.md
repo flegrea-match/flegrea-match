@@ -121,18 +121,17 @@ finché l'utente sceglie preset/iniziale).
   esterni aggiornano `selectedPlayerIds` in transazione Firestore;
   chi esce libera il posto al primo in attesa, chi rientra va in fondo.
 - Elenco/dettaglio partite: Partite mostra tutte le partite ordinate
-  per data+ora decrescente (`domain/matchState.ts`). Lo stato è derivato:
-  Programmata, In corso nella prima ora, Terminata da inizio+1h anche
-  con Firestore `scheduled`, Terminata · Pagelle aperte con `voting`,
-  Conclusa con `completed`; `now` si aggiorna ogni 30 secondi e al
-  ritorno in primo piano. Il tap apre `MatchDetailScreen`: formazione
-  sopra (editabile solo prima di Terminata) e sotto `MatchVotingSection`
-  con slider 4.0–10.0 step 0.5 e tasti −/+; esterni non registrati, sé stesso e
-  non giocanti sono esclusi dai votabili. In Home `getOpenVotingMatches`
-  mostra card prioritarie per ogni voting non scaduta, ordinate per
-  scadenza: data/campo/risultato, countdown, progresso/chi ha votato,
-  Vota ora o Hai già votato/modifica voti per i giocanti, messaggio per
-  non giocanti e Termina pagelle per l'admin. Deep link push
+  per data+ora decrescente. `domain/matchPhase.ts` deriva una fase unica
+  per Home/Partite/dettaglio/Admin: Da giocare, In corso, Risultato da
+  segnare, Gol da dichiarare, Pronta per le pagelle, Pagelle aperte,
+  Conclusa, con una prossima azione per ruolo. RSVP/formazione liberi
+  fino a fine partita (inizio+1h). Il tap apre `MatchDetailScreen`:
+  formazione sopra e sotto un unico tabellino (`ResultGoalsSection` +
+  `MatchVotingSection`, slider preimpostati 6, 4.0–10.0 step 0.5);
+  Gestione contiene solo dettagli/esterni/elimina, correzioni avanzate
+  solo Admin. In Home `getOpenVotingMatches` mostra card prioritarie per
+  ogni voting non scaduta, ordinate per scadenza, con copertura
+  esplicita e CTA coerente. Deep link push
   `?view=voting&matchId=...` apre il dettaglio coerente; senza id Home.
   A pagelle concluse `domain/sharePagelle.ts` +
   `infrastructure/share/pagelleImage.ts` generano PNG verticale Canvas
@@ -151,9 +150,10 @@ finché l'utente sceglie preset/iniziale).
   sostituto, correzioni presenze/squadre/slot/tabellini, formato sicuro
   solo programmata e pagelle; sondaggi creabili/ricreabili da ogni membro attivo, chiusura/eliminazione creatore o admin. Creatore modifica la propria non
   conclusa, numero esterni e risultato; admin segna/modifica risultato e
-  corregge gol di tutti; creatore/admin correggono gli autogol.
-  Ogni giocante scrive solo le proprie chiavi `goalsByUser` e
-  `ownGoalsByUser` prima delle pagelle (autogol <= gol avversari). Update Firestore a campi
+  corregge gol di tutti; le correzioni tabellino complete sono avanzate Admin.
+  Ogni giocante scrive solo le proprie chiavi `goalsByUser`,
+  `ownGoalsByUser`, eventuali parate/rigori e la propria conferma in
+  `goalDeclarationPlayerIds` prima delle pagelle (autogol <= gol avversari). Update Firestore a campi
   limitati. Sospeso: legge solo il proprio profilo, UI bloccata e rules
   negano dati/scritture; non può auto-sbloccarsi. Creazione/eliminazione
   account Auth e cambio password altrui restano Firebase Console senza
@@ -169,31 +169,28 @@ finché l'utente sceglie preset/iniziale).
   usano la variabile e lo sfondo gradiente arriva al bordo inferiore;
   dock principale/Admin abbassate di circa 11px (`max(2px, safe-area - 3px)`, sopra home indicator) e padding contenuti ridotti in pari misura.
 - Flusso partita Beta 0.9: `scheduled` terminata → creatore/admin
-  segnano `score`, `resultEntered`, `playedPlayerIds`, `teamAssignments`
-  congelate dalla formazione e `guestGoalsByGuest` esterni 5v5 → ogni
-  giocante dichiara propri gol e autogol (`goalsByUser` chiave assente =
-  mancante, `ownGoalsByUser` insieme), creatore/admin correggono
-  autogol (anche esterni temporanei `guestOwnGoalsByGuest`) e admin tutti i gol → `domain/resultGoals.ts` verifica
-  dichiarazioni interne complete e somme Bianchi/Neri o Brotherhood 8v8,
-  contando gli autogol per gli avversari (8v8: autogol Brotherhood
-  agli Esterni, somma Brotherhood intatta). Senza esterni temporanei in
-  una squadra la somma deve essere esatta; con esterni può essere
-  inferiore (`guestAttributedGoals`, nessun blocco), mentre l'eccesso
-  blocca sempre →
-  solo admin apre pagelle 3–12 ore (sblocco somme solo con
-  `goalsOverrideReason` visibile) → `voting` segreto: membri giocanti votano/modificano, vedono solo
-  progresso/chi ha votato (`votedPlayerIds`) e i propri voti; rules negano
-  lettura voti altrui e `finalMatchVotes` resta vuoto. Ogni invio completo
-  registra il votante in `completeVoterIds`; quando l'insieme coincide
-  con i giocanti, la stessa transazione dell'ultimo voto passa a
-  `completed` con `votingAutoClosed=true`, `finalMatchVotes` vuoto e
-  `notificationVersion` incrementata una sola volta. Le medie sono poi
-  derivate dai documenti voto rivelati, così l'ultimo votante non può
-  inventarle; MVP/fantavoto/Top-Flop usano quelle medie. Scadenza passata =
-  voti chiusi in UI/rules anche prima della finalizzazione. Admin può
-  sempre terminare manualmente anche con voti parziali, prorogare 1–12h
-  (tetto 24h), azzerare singolo votante o tutti e riaprire: la chiusura
-  manuale calcola e salva `finalMatchVotes` in transazione.
+  segnano `score`, `resultEntered`, `resultEnteredAt` (solo prima volta),
+  `playedPlayerIds`, `teamAssignments` e gol esterni espliciti → ogni
+  giocante conferma gol/autogol/parate anche 0
+  (`goalDeclarationPlayerIds`; legacy: chiave `goalsByUser` presente =
+  dichiarato). Dopo 12 ore da `resultEnteredAt` i mancanti valgono 0
+  automatico (`autoZeroPlayerIds`) e una differenza positiva non blocca;
+  eccesso blocca sempre. Legacy senza timestamp non scade finché il
+  risultato non viene risalvato/corretto. `domain/resultGoals.ts`
+  verifica somme Bianchi/Neri o Brotherhood 8v8, autogol agli avversari
+  e differenza esterni temporanei. Solo admin apre pagelle 3–12 ore
+  (sblocco somme con `goalsOverrideReason` visibile) → `voting` segreto,
+  slider default 6, copertura esplicita, voti modificabili. Medie finali
+  = voti espliciti + 6 implicito per ogni voto mancante verso ciascun
+  altro giocante; nessuno vota = media base 6 tutti, singolo giocante 6.
+  Chiusura completa automatica nella transazione dell'ultimo voto.
+  Scadenza = `completed` in derivata (`isEffectivelyCompleted`) anche se
+  Firestore è ancora `voting`: statistiche/MVP/fantavoto/share contano
+  subito; primo client autenticato che apre persiste finalizzazione
+  (`finalizeExpiredVoting`, medie implicite, `votingAutoClosed`) e invia
+  push dedupe. Legacy voting senza deadline resta aperta. Chiusura
+  anticipata/proroga solo prima scadenza, riapertura/reset/azzeramento
+  votante sono correzioni avanzate Admin.
 - Portieri fissi Beta 0.9: `users/{uid}.isFixedGoalkeeper` è modificabile
   solo dall'admin Domenico dal Pannello admin Membri, con toggle per
   membro: possono esserci più designati contemporaneamente. Ciascuno,
@@ -203,7 +200,7 @@ finché l'utente sceglie preset/iniziale).
   alla propria chiave, mentre flag e coerenza li verifica il repository. Tutti i
   membri vedono clean sheet, gol subiti/media, parate clamorose, rigori parati e
   badge Muro (clean sheet o voto >=7.5) in Profilo, Classifiche/popup e
-  pagelle; `domain/goalkeeper.ts` conta solo partite completate da POR.
+  pagelle; `domain/goalkeeper.ts` conta solo partite effettivamente concluse da POR.
 - Fantavoto Beta 0.9: `domain/fantavoto.ts` calcola voto base pagelle
   + gol +0,25 ciascuno (cap bonus gol +3,00) + MVP +0,50 + parate
   clamorose dei portieri fissi designati +0,25 ciascuna - autogol 0,50
@@ -216,8 +213,11 @@ finché l'utente sceglie preset/iniziale).
   spareggio gol, condiviso a parità), forma ultime 5, miglior voto, streak
   e testa a testa 5v5 solo con slot espliciti di entrambi.
   `domain/polls.ts` valida sondaggi schedule, yesNo e carpool, id
-  deterministici anti-duplicato e selezione canonica (uno per tipo,
-  prossima partita, duplicati legacy nascosti); `domain/carpool.ts`
+  deterministici anti-duplicato e selezione canonica: schedule separato
+  solo senza prossima partita e chiuso quando la partita viene creata;
+  doccia/auto collegati alla prossima partita e scaduti in derivata al
+  calcio d'inizio (repository blocca azioni, regole compatte non
+  impongono integralmente le scadenze temporali dei poll); `domain/carpool.ts`
   gestisce autisti senza numero posti, richiesta diretta/cambio autista,
   richiesta broadcast a tutti i convocati con offerte/rifiuti, scelta
   del passeggero, annullamento e accetta/rifiuta modificabili. `domain/calendar.ts` genera ICS
@@ -281,7 +281,11 @@ creatore; `matchUpdated` ai confermati escluso editor; `newPoll`/
 `rideBroadcastRequested` ai convocati della prossima partita escluso
 passeggero; `rideAccepted`/`rideRejected` al passeggero (diretta o
 offerta/rifiuto broadcast); `rideConfirmed` all'autista scelto;
-`votingOpen`/`votingClosed`
-solo ai giocanti escluso admin. `notificationVersion` su match/poll e
+`resultEntered` ai giocanti escluso chiamante; `tabellinoReady` solo
+admin escluso chiamante; `votingOpen`/`votingClosed` solo ai giocanti
+escluso chiamante. Scadenze 12h dichiarazioni e pagelle sono
+client-triggered: primo client dopo scadenza notifica/finalizza con
+dedupe; senza apertura app push/persistenza aspettano, derivata resta
+corretta. `notificationVersion` su match/poll e
 `version` su rideRequests incrementano solo a cambi notificabili; regole
 Firestore verificano ID dedupe, stato, attore e versione sorgente.

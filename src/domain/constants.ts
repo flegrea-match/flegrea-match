@@ -1,4 +1,4 @@
-import type { Role } from './types';
+import type { Role } from './types.js';
 
 /** Versione corrente dell'app, mostrata in piccolo nella TopBar. */
 export const APP_VERSION = '0.9.0';
@@ -44,6 +44,12 @@ export const MAX_GUESTS_5V5 = 5;
 /** Scadenza pagelle impostabile solo dall'admin, in ore intere. */
 export const VOTING_DEADLINE_MIN_HOURS = 3;
 export const VOTING_DEADLINE_MAX_HOURS = 12;
+
+/** Voto base preimpostato e valore implicito dei voti mancanti a chiusura. */
+export const DEFAULT_VOTE = 6;
+
+/** Dopo 12 ore dal risultato, dichiarazioni gol mancanti = 0 automatico. */
+export const GOAL_DECLARATION_WINDOW_MS = 12 * 60 * 60 * 1000;
 
 /** Campo più usato: default creazione partita/sondaggio, attiva WhatsApp Gennaro. */
 export const DEFAULT_MATCH_LOCATION = 'Innaro';

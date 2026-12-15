@@ -1,5 +1,6 @@
 import { assignPitchSlots, getPitchSlot, type PitchTeam } from './matchRoles.js';
 import { getPlayedPlayerIds } from './selection.js';
+import { isEffectivelyCompleted } from './voting.js';
 import type { MatchRecord, Player } from './types.js';
 
 /**
@@ -19,7 +20,7 @@ export interface MatchMvp {
 }
 
 export function getMatchMvps(match: MatchRecord): MatchMvp[] {
-  if (match.status !== 'completed') return [];
+  if (!isEffectivelyCompleted(match)) return [];
   const candidates = getPlayedPlayerIds(match)
     .map((playerId) => ({
       playerId,
@@ -77,7 +78,7 @@ export interface PlayerInsights {
 
 function completedMatchesDescending(matches: readonly MatchRecord[]): MatchRecord[] {
   return matches
-    .filter((match) => match.status === 'completed')
+    .filter((match) => isEffectivelyCompleted(match))
     .sort(
       (a, b) =>
         `${b.isoDate}T${b.time}`.localeCompare(`${a.isoDate}T${a.time}`) ||
@@ -185,7 +186,7 @@ export function computeHeadToHead(
     unreliableMatches: 0,
   };
   for (const match of matches) {
-    if (match.status !== 'completed' || match.mode !== '5v5') continue;
+    if (!isEffectivelyCompleted(match) || match.mode !== '5v5') continue;
     const played = getPlayedPlayerIds(match);
     if (!played.includes(firstPlayerId) || !played.includes(secondPlayerId)) continue;
     const firstSlot = getPitchSlot(match.mode, match.slotOverrides?.[firstPlayerId]);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deterministicPollId, getPollResults, getWinningPollOption, selectCanonicalPolls, validateCarpoolPollInput, validatePollInput, validateYesNoPollInput, buildPollDocumentData } from './polls';
+import { deterministicPollId, effectivePollStatus, getPollResults, getWinningPollOption, isPollExpired, selectCanonicalPolls, validateCarpoolPollInput, validatePollInput, validateYesNoPollInput, buildPollDocumentData } from './polls';
 import type { MatchPoll } from './types';
 
 describe('sondaggio prossima partita', () => {
@@ -132,7 +132,7 @@ describe('uno solo per tipo e prossima partita', () => {
     expect(deterministicPollId('schedule')).toBe('next-schedule-unlinked');
   });
 
-  it('mostra un principale per tipo e nasconde duplicati/vecchie partite', () => {
+  it('con partita fissata nasconde schedule e mostra solo doccia/auto collegati', () => {
     const polls: MatchPoll[] = [
       { ...base, id: 'doccia-vecchia', kind: 'yesNo', linkedMatchId: 'match-1', createdAtMs: 1 },
       { ...base, id: 'next-match-1-yesNo', kind: 'yesNo', linkedMatchId: 'match-1', createdAtMs: 2 },
@@ -143,7 +143,6 @@ describe('uno solo per tipo e prossima partita', () => {
     ];
     const selection = selectCanonicalPolls(polls, 'match-1');
     expect(selection.polls.map((poll) => poll.id)).toEqual([
-      'schedule-senza-link',
       'next-match-1-yesNo',
       'next-match-1-carpool',
     ]);
@@ -151,18 +150,36 @@ describe('uno solo per tipo e prossima partita', () => {
       'auto-senza-link',
       'doccia-altra-partita',
       'doccia-vecchia',
+      'schedule-senza-link',
     ]);
   });
 
-  it('schedule collegato vince su schedule senza link; aperto vince su chiuso', () => {
+  it('senza prossima partita mostra solo schedule separato; aperto vince su chiuso', () => {
     const polls: MatchPoll[] = [
       { ...base, id: 'next-schedule-unlinked', kind: 'schedule', createdAtMs: 10 },
       { ...base, id: 'next-match-1-schedule', kind: 'schedule', linkedMatchId: 'match-1', status: 'closed', createdAtMs: 1 },
       { ...base, id: 'doccia-chiusa-nuova', kind: 'yesNo', linkedMatchId: 'match-1', status: 'closed', createdAtMs: 10 },
       { ...base, id: 'doccia-aperta-vecchia', kind: 'yesNo', linkedMatchId: 'match-1', createdAtMs: 1 },
     ];
-    const selection = selectCanonicalPolls(polls, 'match-1');
-    expect(selection.byKind.schedule?.id).toBe('next-match-1-schedule');
-    expect(selection.byKind.yesNo?.id).toBe('doccia-aperta-vecchia');
+    const selection = selectCanonicalPolls(polls);
+    expect(selection.byKind.schedule?.id).toBe('next-schedule-unlinked');
+    expect(selection.byKind.yesNo).toBeUndefined();
+    const withMatch = selectCanonicalPolls(polls, 'match-1');
+    expect(withMatch.byKind.schedule).toBeUndefined();
+    expect(withMatch.byKind.yesNo?.id).toBe('doccia-aperta-vecchia');
+  });
+
+  it('doccia/auto scadono al calcio d’inizio; schedule chiuso con partita fissata', () => {
+    const upcoming = { id: 'match-1', isoDate: '2026-12-18', time: '21:00' };
+    const start = new Date(2026, 11, 18, 21, 0).getTime();
+    const shower = { ...base, id: 'next-match-1-yesNo', kind: 'yesNo' as const, linkedMatchId: 'match-1' };
+    const carpool = { ...base, id: 'next-match-1-carpool', kind: 'carpool' as const, linkedMatchId: 'match-1' };
+    const schedule = { ...base, id: 'next-schedule-unlinked', kind: 'schedule' as const };
+    expect(isPollExpired(shower, upcoming, start - 1)).toBe(false);
+    expect(isPollExpired(shower, upcoming, start)).toBe(true);
+    expect(effectivePollStatus(carpool, upcoming, start)).toBe('closed');
+    expect(isPollExpired(schedule, upcoming, start - 1)).toBe(true);
+    const selection = selectCanonicalPolls([shower, carpool, schedule], 'match-1', upcoming, start);
+    expect(selection.polls.map((poll) => poll.status)).toEqual(['closed', 'closed']);
   });
 });

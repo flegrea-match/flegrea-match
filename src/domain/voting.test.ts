@@ -4,6 +4,8 @@ import {
   computeFinalMatchVotes,
   formatVotingCountdown,
   getOpenVotingMatches,
+  getVotingCoverage,
+  isEffectivelyCompleted,
   isValidVotingDurationHours,
   isVotingExpired,
   isVotingComplete,
@@ -12,7 +14,7 @@ import {
   votingDeadlineFromHours,
 } from './voting';
 
-describe('pagelle admin con scadenza 3-12 ore', () => {
+describe('pagelle con scadenza 3-12 ore e finalizzazione automatica', () => {
   it('accetta solo ore intere tra 3 e 12', () => {
     expect(isValidVotingDurationHours(2)).toBe(false);
     expect(isValidVotingDurationHours(3)).toBe(true);
@@ -28,9 +30,12 @@ describe('pagelle admin con scadenza 3-12 ore', () => {
     expect(isVotingExpired(match, 5000)).toBe(true);
     expect(isVotingOpen(match, 5000)).toBe(false);
     expect(formatVotingCountdown(5000, 5000)).toBe('Scadenza raggiunta');
+    expect(isEffectivelyCompleted(match, 4999)).toBe(false);
+    expect(isEffectivelyCompleted(match, 5000)).toBe(true);
+    expect(isEffectivelyCompleted({ status: 'voting' }, 999999)).toBe(false);
   });
 
-  it('calcola medie finali solo dai giocanti e senza autovoti', () => {
+  it('calcola medie con voti mancanti = 6 implicito, solo giocanti e senza autovoti', () => {
     const votes = [
       { voterUid: 'a', targetUid: 'b', vote: 8 },
       { voterUid: 'c', targetUid: 'b', vote: 6 },
@@ -38,8 +43,27 @@ describe('pagelle admin con scadenza 3-12 ore', () => {
       { voterUid: 'x', targetUid: 'b', vote: 10 },
       { voterUid: 'b', targetUid: 'a', vote: 7.5 },
     ];
-    expect(computeFinalMatchVotes(['a', 'b', 'c'], votes)).toEqual({ b: 7, a: 7.5 });
+    expect(computeFinalMatchVotes(['a', 'b', 'c'], votes)).toEqual({ a: 6.75, b: 7, c: 6 });
     expect(submittedVoterIds(['a', 'b', 'c'], votes).sort()).toEqual(['a', 'b', 'c']);
+    expect(getVotingCoverage(['a', 'b', 'c'], votes)).toMatchObject({
+      explicitVoterIds: ['a', 'c', 'b'],
+      missingVoterIds: [],
+      explicitVotes: 3,
+      implicitVotes: 3,
+      totalVotes: 6,
+    });
+  });
+
+  it('se nessuno vota tutti hanno media base 6; singolo giocante 6', () => {
+    expect(computeFinalMatchVotes(['a', 'b', 'c'], [])).toEqual({ a: 6, b: 6, c: 6 });
+    expect(computeFinalMatchVotes(['a'], [])).toEqual({ a: 6 });
+    expect(getVotingCoverage(['a', 'b'], [])).toMatchObject({
+      explicitVoterIds: [],
+      missingVoterIds: ['a', 'b'],
+      explicitVotes: 0,
+      implicitVotes: 2,
+      totalVotes: 2,
+    });
   });
 
   it('chiusura automatica solo se tutti hanno votato tutti gli altri', () => {

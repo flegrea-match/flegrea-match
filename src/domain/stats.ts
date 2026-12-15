@@ -10,6 +10,7 @@ import { getPlayerMatchFantavoto } from './fantavoto';
 import { computeGoalkeeperStats } from './goalkeeper';
 import { countPlayerMvps } from './playerInsights';
 import { getPlayedPlayerIds } from './selection';
+import { isEffectivelyCompleted } from './voting';
 
 /**
  * Logica pura delle statistiche: nessuna dipendenza da React o Firebase.
@@ -24,7 +25,7 @@ export function buildPlayerHistory(
   players: readonly Player[] = [],
 ): PlayerMatchHistory[] {
   return matches
-    .filter((match) => match.status === 'completed' && getPlayedPlayerIds(match).includes(playerId))
+    .filter((match) => isEffectivelyCompleted(match) && getPlayedPlayerIds(match).includes(playerId))
     .sort((a, b) => `${b.isoDate}T${b.time}`.localeCompare(`${a.isoDate}T${a.time}`))
     .map((match) => ({
       matchId: match.id,

@@ -1,8 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import {
-  CalendarDays,
   Check,
-  ClipboardList,
   Pencil,
   ShieldCheck,
   Trash2,
@@ -23,19 +21,18 @@ interface MatchManagementSectionProps {
 }
 
 /**
- * Gestione partita per creatore/admin: modifica giorno/orario/campo,
- * esterni e formazione; risultato creatore/admin, pagelle solo admin; eliminazione admin.
+ * Gestione essenziale per creatore/admin: modifica giorno/orario/campo
+ * ed esterni; risultato e pagelle stanno nel tabellino unico, le
+ * correzioni avanzate solo in Admin; eliminazione admin.
  */
 export function MatchManagementSection({ match, isEnded }: MatchManagementSectionProps) {
   const {
     authUser,
     isAdmin,
     matchSaving,
-    openResultEntry,
     handleGuestCountChange,
     handleUpdateMatch,
     handleDeleteMatch,
-    handleCloseVoting,
   } = useBrotherhood();
   const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -174,31 +171,6 @@ export function MatchManagementSection({ match, isEnded }: MatchManagementSectio
               +
             </button>
           </div>
-        </div>
-      )}
-
-      {(canManage || isAdmin) && (
-        <div className="grid grid-cols-1 gap-2">
-          {match.status === 'scheduled' && (
-            <button
-              type="button"
-              onClick={() => openResultEntry(match.id)}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-amber-300/30 bg-amber-400/15 py-3 text-xs font-bold text-amber-100 active:scale-[0.98]"
-            >
-              <ClipboardList className="h-4 w-4" />
-              {match.resultEntered ? 'Modifica risultato e giocanti' : 'Segna risultato e giocanti'}
-            </button>
-          )}
-          {match.status === 'voting' && (
-            <button
-              type="button"
-              disabled={matchSaving}
-              onClick={() => void handleCloseVoting(match.id)}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-white/15 bg-white/10 py-3 text-xs font-bold text-white disabled:opacity-50"
-            >
-              <CalendarDays className="h-4 w-4 text-emerald-300" /> Termina pagelle ora e concludi partita
-            </button>
-          )}
         </div>
       )}
 

@@ -161,10 +161,14 @@ export function ResultScreen() {
       playedPlayerIds: playedIds,
       teamAssignments: assignments,
       ownGoalsByUser: Object.fromEntries(
-        playedIds.map((id) => [id, Math.max(0, Number(ownGoals[id]) || 0)]),
+        playedIds
+          .filter((id) => (ownGoals[id] ?? '').trim() !== '')
+          .map((id) => [id, Math.max(0, Number(ownGoals[id]) || 0)]),
       ),
       guestOwnGoalsByGuest: Object.fromEntries(
-        guestIds.map((guestId) => [guestId, Math.max(0, Number(guestOwnGoals[guestId]) || 0)]),
+        guestIds
+          .filter((guestId) => (guestOwnGoals[guestId] ?? '').trim() !== '')
+          .map((guestId) => [guestId, Math.max(0, Number(guestOwnGoals[guestId]) || 0)]),
       ),
       guestGoalsByGuest: Object.fromEntries(
         guestIds
@@ -174,16 +178,20 @@ export function ResultScreen() {
       ...(fixedGoalkeepersInGoal.length > 0
         ? {
             savesByUser: Object.fromEntries(
-              fixedGoalkeepersInGoal.map((fixedGoalkeeper) => [
-                fixedGoalkeeper.id,
-                Math.max(0, Number(goalkeeperSaves[fixedGoalkeeper.id]) || 0),
-              ]),
+              fixedGoalkeepersInGoal
+                .filter((fixedGoalkeeper) => (goalkeeperSaves[fixedGoalkeeper.id] ?? '').trim() !== '')
+                .map((fixedGoalkeeper) => [
+                  fixedGoalkeeper.id,
+                  Math.max(0, Number(goalkeeperSaves[fixedGoalkeeper.id]) || 0),
+                ]),
             ),
             penaltySavesByUser: Object.fromEntries(
-              fixedGoalkeepersInGoal.map((fixedGoalkeeper) => [
-                fixedGoalkeeper.id,
-                Math.max(0, Number(goalkeeperPenaltySaves[fixedGoalkeeper.id]) || 0),
-              ]),
+              fixedGoalkeepersInGoal
+                .filter((fixedGoalkeeper) => (goalkeeperPenaltySaves[fixedGoalkeeper.id] ?? '').trim() !== '')
+                .map((fixedGoalkeeper) => [
+                  fixedGoalkeeper.id,
+                  Math.max(0, Number(goalkeeperPenaltySaves[fixedGoalkeeper.id]) || 0),
+                ]),
             ),
           }
         : {}),
@@ -251,9 +259,7 @@ export function ResultScreen() {
             </label>
           </div>
           <p className="mt-3 text-[12px] leading-relaxed text-slate-400">
-            Ogni giocante segnerà i propri gol/autogol. Con esterni
-            temporanei i gol mancanti restano attribuiti a loro; senza
-            esterni la somma deve quadrare con il risultato.
+            Dopo il salvataggio ogni giocante ha 12 ore per confermare gol, autogol ed eventuali parate, anche 0. Scadute le 12 ore, chi non conferma vale 0 automatico e non blocca le pagelle; un eccesso di gol dichiarati resta da correggere.
           </p>
         </section>
 

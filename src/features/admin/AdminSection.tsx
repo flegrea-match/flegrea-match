@@ -18,6 +18,7 @@ import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
 import { ROLES } from '../../domain/constants';
 import { canAdminChangeMatchFormat, nextMatchMode } from '../../domain/admin';
 import { getDerivedMatchState } from '../../domain/matchState';
+import { getMatchPhase } from '../../domain/matchPhase';
 import {
   checkResultGoals,
   deriveTeamAssignments,
@@ -25,7 +26,7 @@ import {
 } from '../../domain/resultGoals';
 import { isFixedGoalkeeperInGoal } from '../../domain/goalkeeper';
 import { getPlayedPlayerIds } from '../../domain/selection';
-import { isVotingExpired } from '../../domain/voting';
+import { isEffectivelyCompleted, isVotingExpired, isVotingOpen } from '../../domain/voting';
 import { selectCanonicalPolls } from '../../domain/polls';
 import type { MatchRecord, Player, Role, UserProfile } from '../../domain/types';
 import { PollSection } from '../polls/PollSection';
@@ -149,7 +150,6 @@ function MatchAdminCard({ match }: { match: MatchRecord }) {
     adminSaving,
     matchSaving,
     openMatchDetail,
-    openResultEntry,
     handleUpdateMatch,
     handleDeleteMatch,
     handleCloseVoting,
@@ -180,6 +180,9 @@ function MatchAdminCard({ match }: { match: MatchRecord }) {
   const [confirm, setConfirm] = useState<string | null>(null);
   const [forfaitPlayerId, setForfaitPlayerId] = useState('');
   const state = getDerivedMatchState(match, now);
+  const phase = getMatchPhase(match, friends, { isAdmin: true }, now);
+  const effectivelyCompleted = isEffectivelyCompleted(match, now);
+  const votingOpen = isVotingOpen(match, now);
   const members = useMemo(() => allProfiles.filter((profile) => profile.isProfileCompleted), [allProfiles]);
   const busy = adminSaving || matchSaving;
   const fixedGoalkeepersInGoal = friends.filter(
@@ -197,13 +200,12 @@ function MatchAdminCard({ match }: { match: MatchRecord }) {
     <article className="rounded-[24px] border border-white/10 bg-white/[0.04] p-4 space-y-3">
       <div>
         <p className="text-sm font-bold text-white">{match.dateLabel} • {match.time} • {match.mode}</p>
-        <p className="text-[12px] text-slate-400">{match.location} • {state.label} • creata da {match.createdByName}</p>
+        <p className="text-[12px] text-slate-400">{match.location} • {phase.label} • prossima azione: {phase.nextActionLabel} • creata da {match.createdByName}</p>
         <p className="text-[12px] text-slate-400">Risultato {match.score.teamA}-{match.score.teamB} • confermati {match.attendance.in.length} • giocanti {match.playedPlayerIds?.length ?? 0} • votati {match.votedPlayerIds?.length ?? 0}</p>
       </div>
       <div className="grid grid-cols-2 gap-2">
         <button type="button" onClick={() => openMatchDetail(match.id)} className="rounded-2xl border border-emerald-300/30 bg-emerald-400/15 py-2.5 text-xs font-bold text-emerald-100">Apri dettaglio</button>
         <button type="button" onClick={() => setEditingDetails((value) => !value)} className="rounded-2xl border border-white/15 bg-white/10 py-2.5 text-xs font-bold text-white">Giorno/ora/campo</button>
-        <button type="button" onClick={() => openResultEntry(match.id)} className="rounded-2xl border border-amber-300/35 bg-amber-400/15 py-2.5 text-xs font-bold text-amber-100">Segna risultato</button>
         <button type="button" onClick={() => setEditingCorrection((value) => !value)} className="rounded-2xl border border-white/15 bg-white/10 py-2.5 text-xs font-bold text-white">Correggi presenze/gol</button>
       </div>
       {match.status === 'scheduled' && (
@@ -303,20 +305,20 @@ function MatchAdminCard({ match }: { match: MatchRecord }) {
               <label className="text-[11px] font-bold text-slate-300">Rigori parati<input aria-label={`Rigori parati ${fixedGoalkeeper.name}`} type="number" min={0} max={99} value={goalkeeperPenaltySaves[fixedGoalkeeper.id] ?? '0'} onChange={(e) => setGoalkeeperPenaltySaves((current) => ({ ...current, [fixedGoalkeeper.id]: e.target.value }))} className="liquid-input mt-1 w-full px-2 py-1.5 text-center text-xs text-white" /></label>
             </div>
           ))}
-          <p className="text-[11px] leading-relaxed text-slate-400">La correzione admin non può superare il risultato; senza esterni temporanei in una squadra la somma deve quadrare, con esterni può essere inferiore (autogol per gli avversari).</p>
+          <p className="text-[11px] leading-relaxed text-slate-400">La correzione admin non può superare il risultato; con esterni o dopo 12 ore la somma può essere inferiore, un eccesso resta errore (autogol per gli avversari).</p>
           <button type="button" disabled={busy} onClick={() => void handleAdminCorrectMatch(match.id, { attendanceIn, playedPlayerIds: playedIds, goalsByUser: Object.fromEntries(playedIds.map((id) => [id, Number(goals[id] ?? 0)])), ownGoalsByUser: Object.fromEntries(playedIds.map((id) => [id, Number(ownGoals[id] ?? 0)])), guestGoalsByGuest: Object.fromEntries(guestIdsForMatch(match).map((id) => [id, Number(guestGoals[id] ?? 0)])), guestOwnGoalsByGuest: Object.fromEntries(guestIdsForMatch(match).map((id) => [id, Number(guestOwnGoals[id] ?? 0)])), savesByUser: Object.fromEntries(fixedGoalkeepersInGoal.map((fixedGoalkeeper) => [fixedGoalkeeper.id, Number(goalkeeperSaves[fixedGoalkeeper.id] ?? 0)])), penaltySavesByUser: Object.fromEntries(fixedGoalkeepersInGoal.map((fixedGoalkeeper) => [fixedGoalkeeper.id, Number(goalkeeperPenaltySaves[fixedGoalkeeper.id] ?? 0)])), teamAssignments: deriveTeamAssignments(match, playedIds.map((id) => friends.find((player) => player.id === id)).filter((player): player is Player => Boolean(player))), score: { teamA: Number(teamA), teamB: Number(teamB) } }).then((ok) => { if (ok) setEditingCorrection(false); })} className="liquid-btn-emerald w-full rounded-2xl py-2.5 text-xs font-bold text-white disabled:opacity-50">Salva correzione admin</button>
         </div>
       )}
       {match.status !== 'scheduled' && (
         <div className="space-y-2 rounded-2xl border border-amber-300/25 bg-amber-400/10 p-3">
           <div className="flex items-center justify-between gap-3">
-            <p className="text-xs font-bold text-amber-100">Pagelle solo admin</p>
+            <p className="text-xs font-bold text-amber-100">Correzioni avanzate pagelle (Admin)</p>
             <span className="rounded-full bg-amber-400/20 px-2.5 py-1 text-[11px] font-extrabold text-amber-200">{duration}h</span>
           </div>
           <input type="range" min={3} max={12} step={1} value={duration} onChange={(e) => setDuration(Number(e.target.value))} className="vote-slider w-full" aria-label={`Scadenza pagelle ${duration} ore`} />
           <div className="grid grid-cols-4 gap-1.5">{[3,6,9,12].map((hours) => <button key={hours} type="button" onClick={() => setDuration(hours)} className={`rounded-xl border py-1.5 text-[11px] font-extrabold ${duration === hours ? 'border-amber-300/60 bg-amber-400/25 text-amber-100' : 'border-white/10 text-slate-300'}`}>{hours}h</button>)}</div>
-          {match.status === 'voting' && <button type="button" disabled={busy} onClick={() => void handleCloseVoting(match.id)} className="w-full rounded-2xl bg-amber-400 py-2.5 text-xs font-extrabold text-slate-950 disabled:opacity-50">Termina pagelle ora e rivela medie/MVP</button>}
-          {match.status === 'completed' && <button type="button" disabled={busy} onClick={() => void handleAdminReopenVoting(match.id, duration)} className="w-full rounded-2xl border border-amber-300/40 bg-amber-400/15 py-2.5 text-xs font-bold text-amber-100 disabled:opacity-50">Riapri pagelle per {duration} ore</button>}
+          {votingOpen && <button type="button" disabled={busy} onClick={() => void handleCloseVoting(match.id)} className="w-full rounded-2xl bg-amber-400 py-2.5 text-xs font-extrabold text-slate-950 disabled:opacity-50">Chiudi prima della scadenza (avanzato)</button>}
+          {effectivelyCompleted && <button type="button" disabled={busy} onClick={() => void handleAdminReopenVoting(match.id, duration)} className="w-full rounded-2xl border border-amber-300/40 bg-amber-400/15 py-2.5 text-xs font-bold text-amber-100 disabled:opacity-50">Riapri pagelle per {duration} ore</button>}
           <button type="button" disabled={busy} onClick={() => setConfirm('resetVotes')} className="w-full rounded-2xl border border-rose-400/40 bg-rose-500/15 py-2.5 text-xs font-bold text-rose-100 disabled:opacity-50">Azzera voti e riapri {duration}h</button>
         </div>
       )}
@@ -345,7 +347,7 @@ function MatchAdminCard({ match }: { match: MatchRecord }) {
   );
 }
 
-function matchCheck(match: MatchRecord, friends: Player[]) {
+function matchCheck(match: MatchRecord, friends: Player[], nowMs: number = Date.now()) {
   const playedPlayers = getPlayedPlayerIds(match)
     .map((id) => friends.find((player) => player.id === id))
     .filter((player): player is Player => Boolean(player));
@@ -353,6 +355,7 @@ function matchCheck(match: MatchRecord, friends: Player[]) {
     match,
     deriveTeamAssignments(match, playedPlayers),
     (id) => friends.find((player) => player.id === id)?.name ?? 'Giocante',
+    nowMs,
   );
 }
 
@@ -397,12 +400,13 @@ function PagelleAdminCard({ match }: { match: MatchRecord }) {
   const [duration, setDuration] = useState(6);
   const [confirm, setConfirm] = useState<string | null>(null);
   const busy = matchSaving || adminSaving;
-  const check = matchCheck(match, friends);
+  const phase = getMatchPhase(match, friends, { isAdmin: true }, now);
+  const effectivelyCompleted = isEffectivelyCompleted(match, now);
+  const votingOpen = isVotingOpen(match, now);
   const playedIds = getPlayedPlayerIds(match);
   const votedIds = (match.votedPlayerIds ?? []).filter((id) => playedIds.includes(id));
   const missingVoters = playedIds.filter((id) => !votedIds.includes(id));
   const nameOf = (id: string) => friends.find((player) => player.id === id)?.name ?? 'Giocante';
-  const expired = isVotingExpired(match, now);
 
   return (
     <article className="space-y-3 rounded-[24px] border border-white/10 bg-white/[0.04] p-4">
@@ -412,15 +416,7 @@ function PagelleAdminCard({ match }: { match: MatchRecord }) {
         </p>
         <p className="text-[12px] text-slate-400">
           {match.location} • {match.score.teamA}-{match.score.teamB} •{' '}
-          {match.status === 'scheduled'
-            ? check.readyToOpenVoting
-              ? 'pronta ad aprire pagelle'
-              : 'risultato/gol da completare'
-            : match.status === 'voting'
-              ? expired
-                ? 'scadenza raggiunta, da finalizzare'
-                : `pagelle aperte, votati ${votedIds.length}/${playedIds.length}`
-              : 'pagelle chiuse'}
+          {phase.label} • prossima azione: {phase.nextActionLabel}
         </p>
         {match.goalsOverrideReason && (
           <p className="mt-1 rounded-xl border border-amber-300/30 bg-amber-400/10 px-2.5 py-1.5 text-[11px] font-semibold text-amber-100">
@@ -433,10 +429,11 @@ function PagelleAdminCard({ match }: { match: MatchRecord }) {
         <ResultGoalsSection
           key={`${match.id}-${JSON.stringify(match.goalsByUser)}-${JSON.stringify(match.ownGoalsByUser ?? {})}-${JSON.stringify(match.guestGoalsByGuest ?? {})}-${JSON.stringify(match.guestOwnGoalsByGuest ?? {})}-${JSON.stringify(match.savesByUser ?? {})}-${JSON.stringify(match.penaltySavesByUser ?? {})}`}
           match={match}
+          variant="advanced"
         />
       )}
 
-      {match.status === 'voting' && (
+      {votingOpen && (
         <div className="space-y-2 rounded-2xl border border-amber-300/25 bg-amber-400/[0.07] p-3">
           <p className="text-xs font-bold text-amber-100">
             Mancano i voti di:{' '}
@@ -461,7 +458,7 @@ function PagelleAdminCard({ match }: { match: MatchRecord }) {
             onClick={() => setConfirm('closePartial')}
             className="w-full rounded-2xl bg-amber-400 py-2.5 text-xs font-extrabold text-slate-950 disabled:opacity-50"
           >
-            Chiudi/finalizza ora{missingVoters.length ? ' con voti parziali' : ''}
+            Chiudi prima della scadenza{missingVoters.length ? ' (mancanti = 6 implicito)' : ''}
           </button>
           {votedIds.length > 0 && (
             <div className="space-y-1.5">
@@ -488,7 +485,7 @@ function PagelleAdminCard({ match }: { match: MatchRecord }) {
       {match.status !== 'scheduled' && (
         <div className="space-y-2 rounded-2xl bg-black/25 p-3">
           <div className="flex items-center justify-between">
-            <p className="text-xs font-bold text-white">Riapertura pagelle</p>
+            <p className="text-xs font-bold text-white">Correzioni avanzate: riapertura/reset</p>
             <span className="rounded-full bg-amber-400/20 px-2.5 py-1 text-[11px] font-extrabold text-amber-200">
               {duration}h
             </span>
@@ -503,7 +500,7 @@ function PagelleAdminCard({ match }: { match: MatchRecord }) {
             className="vote-slider w-full"
             aria-label={`Durata riapertura pagelle ${duration} ore`}
           />
-          {match.status === 'completed' && (
+          {effectivelyCompleted && (
             <button
               type="button"
               disabled={busy}
@@ -536,7 +533,7 @@ function PagelleAdminCard({ match }: { match: MatchRecord }) {
         <div className="space-y-2 rounded-2xl border border-rose-400/40 bg-rose-500/15 p-3" role="alert">
           <p className="text-xs font-bold text-rose-100">
             {confirm === 'closePartial' &&
-              `Chiudere ora le pagelle${missingVoters.length ? ` con voti parziali (mancano ${missingVoters.map(nameOf).join(', ')})` : ''}? Medie e MVP verranno rivelati.`}
+              `Chiudere prima della scadenza${missingVoters.length ? `? I voti mancanti di ${missingVoters.map(nameOf).join(', ')} varranno 6 implicito` : ''}. Medie e MVP verranno rivelati.`}
             {confirm === 'resetAll' &&
               `Azzerare tutti i voti e riaprire le pagelle per ${duration} ore?`}
             {confirm.startsWith('deleteVotes:') &&
@@ -597,14 +594,14 @@ export function AdminSection() {
   );
   const resultMissing = endedScheduled.filter((match) => !match.resultEntered);
   const goalsTodo = endedScheduled.filter(
-    (match) => match.resultEntered && !matchCheck(match, friends).readyToOpenVoting,
+    (match) => match.resultEntered && !matchCheck(match, friends, now).readyToOpenVoting,
   );
   const readyToOpen = endedScheduled.filter(
-    (match) => matchCheck(match, friends).readyToOpenVoting,
+    (match) => matchCheck(match, friends, now).readyToOpenVoting,
   );
-  const votingOpen = sortedMatches.filter((match) => match.status === 'voting');
-  const votingExpired = votingOpen.filter((match) => isVotingExpired(match, now));
-  const canonicalPolls = selectCanonicalPolls(polls, upcomingMatch?.id);
+  const votingOpen = sortedMatches.filter((match) => isVotingOpen(match, now));
+  const votingExpired = sortedMatches.filter((match) => isVotingExpired(match, now));
+  const canonicalPolls = selectCanonicalPolls(polls, upcomingMatch?.id, upcomingMatch, now);
   const activePolls = canonicalPolls.polls.filter((poll) => poll.status === 'open');
   const suspended = allProfiles.filter((profile) => profile.suspended);
   const incomplete = allProfiles.filter((profile) => !profile.isProfileCompleted);
@@ -618,7 +615,6 @@ export function AdminSection() {
     ...resultMissing,
     ...goalsTodo,
     ...readyToOpen,
-    ...votingExpired,
   ].filter(
     (match, index, list) => list.findIndex((item) => item.id === match.id) === index,
   );
@@ -650,8 +646,8 @@ export function AdminSection() {
       matchFilter === 'all' ||
       (matchFilter === 'todo' && match.status === 'scheduled' && ended) ||
       (matchFilter === 'upcoming' && match.status === 'scheduled' && !ended) ||
-      (matchFilter === 'pagelle' && match.status !== 'scheduled') ||
-      (matchFilter === 'completed' && match.status === 'completed');
+      (matchFilter === 'pagelle' && (isVotingOpen(match, now) || (match.status === 'scheduled' && ended))) ||
+      (matchFilter === 'completed' && isEffectivelyCompleted(match, now));
     return matchesQuery && matchesFilter;
   });
 
@@ -735,7 +731,7 @@ export function AdminSection() {
           </div>
           <p className="-mt-2 text-[11px] text-slate-400">
             Sospesi: {suspended.length} • profili incompleti: {incomplete.length} •
-            pagelle scadute da finalizzare: {votingExpired.length}
+            pagelle scadute finalizzate automaticamente: {votingExpired.length}
           </p>
 
           <div className="space-y-2">
@@ -748,15 +744,8 @@ export function AdminSection() {
               </p>
             ) : (
               urgentMatches.map((match) => {
-                const check = matchCheck(match, friends);
-                const reason =
-                  match.status === 'voting'
-                    ? 'Pagelle scadute: finalizza o proroga.'
-                    : !match.resultEntered
-                      ? 'Risultato mancante.'
-                      : check.readyToOpenVoting
-                        ? 'Gol a posto: puoi aprire le pagelle.'
-                        : check.blockers.join(' ');
+                const phase = getMatchPhase(match, friends, { isAdmin: true }, now);
+                const reason = `${phase.label}: ${phase.nextActionLabel}.`;
                 return (
                   <button
                     key={match.id}
@@ -901,7 +890,7 @@ export function AdminSection() {
       {tab === 'polls' && (
         <div className="space-y-3">
           <p className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
-            <BarChart3 className="h-3.5 w-3.5" /> {activePolls.length} sondaggi attivi per la prossima partita su {canonicalPolls.polls.length}
+            <BarChart3 className="h-3.5 w-3.5" /> {activePolls.length} sondaggi attivi su {canonicalPolls.polls.length} (giorno/orario solo senza partita; doccia/auto scadono a inizio)
           </p>
           <PollSection />
         </div>
@@ -911,8 +900,7 @@ export function AdminSection() {
         <div className="space-y-3">
           <p className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
             <Star className="h-3.5 w-3.5 text-amber-300" />
-            Apri quando dichiarazioni interne e somme sono a posto (con esterni i gol mancanti restano a loro), oppure sblocca con motivo visibile.
-            Proroga, chiudi parziale, riapri e azzera singoli voti da qui.
+            Tabellino unico: dopo 12 ore le dichiarazioni mancanti valgono 0 automatico; eccessi da correggere. A scadenza le pagelle si finalizzano da sole; qui restano solo correzioni avanzate Admin.
           </p>
           {pagelleMatches.length === 0 && (
             <p className="text-xs text-slate-300">Nessuna partita terminata o con pagelle.</p>

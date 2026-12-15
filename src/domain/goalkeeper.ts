@@ -1,5 +1,6 @@
 import { assignPitchSlots, getPitchSlot } from './matchRoles.js';
 import { getPlayedPlayerIds } from './selection.js';
+import { isEffectivelyCompleted } from './voting.js';
 import type { GoalkeeperStats, MatchRecord, Player, TeamSide } from './types.js';
 
 /**
@@ -98,7 +99,7 @@ export function getGoalkeeperMatchLine(
   const cleanSheet = goalsConceded === 0;
   const rawVote = match.finalMatchVotes[player.id];
   const vote =
-    match.status === 'completed' && typeof rawVote === 'number' && Number.isFinite(rawVote)
+    isEffectivelyCompleted(match) && typeof rawVote === 'number' && Number.isFinite(rawVote)
       ? rawVote
       : null;
   return {
@@ -124,7 +125,7 @@ export function computeGoalkeeperStats(
   const lines = matches
     .filter(
       (match) =>
-        match.status === 'completed' &&
+        isEffectivelyCompleted(match) &&
         (!startDate || match.isoDate >= startDate) &&
         (!endDate || match.isoDate <= endDate),
     )

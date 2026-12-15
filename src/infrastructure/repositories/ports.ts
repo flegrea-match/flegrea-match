@@ -114,14 +114,18 @@ export interface MatchRepository {
   setYoutubeLinks(matchId: string, links: string[]): Promise<void>;
   /**
    * Creatore o admin: segna/modifica risultato, giocanti, squadre e
-   * gol esterni. Non apre le pagelle. Solo admin può includere la
-   * correzione gol di tutti (`goalsByUser`); autogol li correggono creatore/admin.
+   * gol esterni espliciti, senza azzerare dichiarazioni altrui.
+   * Imposta `resultEnteredAt` solo la prima volta (legacy: al risalvataggio).
+   * Non apre le pagelle. Solo admin può includere la correzione gol di tutti.
    */
-  saveResult(matchId: string, result: MatchResultInput): Promise<void>;
+  saveResult(
+    matchId: string,
+    result: MatchResultInput,
+  ): Promise<{ tabellinoReady: boolean; resultEnteredNow: boolean }>;
   /**
-   * Giocante: dichiara/modifica solo i propri gol e autogol prima
-   * delle pagelle. Se è un portiere fisso designato e ha giocato POR, dichiara
-   * anche parate clamorose e rigori parati propri.
+   * Giocante: conferma esplicitamente solo propri gol/autogol anche 0
+   * prima delle pagelle; dopo 12h dal risultato i mancanti valgono 0
+   * automatico. Portiere fisso designato conferma anche parate/rigori.
    */
   submitOwnGoals(
     matchId: string,
@@ -129,7 +133,7 @@ export interface MatchRepository {
     goals: number,
     ownGoals: number,
     goalkeeper?: { saves: number; penaltySaves: number },
-  ): Promise<void>;
+  ): Promise<{ tabellinoReady: boolean }>;
   /** Solo admin: corregge gol/autogol di tutti, esterni e dati portieri fissi. */
   adminCorrectGoals(
     matchId: string,
@@ -149,8 +153,9 @@ export interface MatchRepository {
     guestOwnGoalsByGuest: Record<string, number>,
   ): Promise<void>;
   /**
-   * Solo admin: apre pagelle 3-12 ore solo se risultato presente,
-   * dichiarazioni complete e somme gol per squadra esatte.
+   * Solo admin: apre pagelle 3-12 ore se tabellino pronto (dichiarazioni
+   * complete oppure mancanti a 0 automatico dopo 12h, nessun eccesso)
+   * o con sblocco somme motivato.
    */
   openVoting(
     matchId: string,
@@ -159,7 +164,7 @@ export interface MatchRepository {
   ): Promise<void>;
   /** Solo admin: forfait/assenza o rientro, con promozione lista attesa. */
   adminSetAttendance(matchId: string, playerId: string, status: RsvpStatus): Promise<void>;
-  /** Solo admin: proroga scadenza pagelle di 1-12 ore (tetto 24h da ora). */
+  /** Solo admin avanzato: proroga prima della scadenza (tetto 24h da ora). */
   adminExtendVoting(matchId: string, extraHours: number): Promise<void>;
   /** Solo admin: azzera solo i voti dati da un giocatore. */
   adminDeleteVoterVotes(matchId: string, voterUid: string): Promise<void>;
@@ -173,8 +178,13 @@ export interface MatchRepository {
     voterId: string,
     votes: Record<string, number>,
   ): Promise<{ autoClosed: boolean }>;
-  /** Solo admin: chiude/finalizza pagelle e rivela medie/MVP. */
+  /** Solo admin avanzato: chiude prima della scadenza; mancanti = 6 implicito. */
   closeVoting(matchId: string): Promise<void>;
+  /**
+   * Primo client che apre dopo scadenza: persiste finalizzazione
+   * automatica (voti mancanti = 6). true solo se ha chiuso ora.
+   */
+  finalizeExpiredVoting(matchId: string): Promise<boolean>;
   /** Solo admin: cambio formato sicuro solo su partita programmata non terminata. */
   adminUpdateMatchFormat(matchId: string, mode: MatchMode): Promise<void>;
   /** Solo admin: correzione presenze/giocanti/gol/risultato. */

@@ -1,7 +1,6 @@
 import {
   ArrowLeft,
   CalendarDays,
-  ClipboardList,
   Clock,
   MapPin,
   Swords,
@@ -13,6 +12,7 @@ import { AddToCalendarButtons } from '../../components/ui/AddToCalendarButtons';
 import { formatPricePerPerson } from '../../domain/locations';
 import { getMatchMvps } from '../../domain/playerInsights';
 import { getDerivedMatchState } from '../../domain/matchState';
+import { getMatchPhase } from '../../domain/matchPhase';
 import { getEffectiveMatchRole, sortPlayersByMatchRole } from '../../domain/matchRoles';
 import {
   getPlayedPlayerIds,
@@ -26,7 +26,6 @@ import { MatchManagementSection } from './MatchManagementSection';
 import { MatchPitch } from './MatchPitch';
 import { MatchVideoSection } from './MatchVideoSection';
 import { ResultGoalsSection } from './ResultGoalsSection';
-import { canEnterResult } from '../../domain/matchManagement';
 import { voteColorClass } from '../../domain/voteColor';
 
 export function MatchDetailScreen() {
@@ -36,7 +35,6 @@ export function MatchDetailScreen() {
     now,
     selectedMatch: match,
     closeMatchDetail,
-    openResultEntry,
     isAdmin,
     handleMatchSlotChange,
     handleGuestSlotChange,
@@ -65,6 +63,7 @@ export function MatchDetailScreen() {
   }
 
   const state = getDerivedMatchState(match, now);
+  const phase = getMatchPhase(match, friends, { uid: authUser?.uid, isAdmin }, now);
   const playerById = new Map(friends.map((player) => [player.id, player]));
   const selectedIds = getSelectedPlayerIds(match);
   const waitlistIds = getWaitlistPlayerIds(match);
@@ -101,7 +100,7 @@ export function MatchDetailScreen() {
         <div className="min-w-0 px-2 text-center">
           <h2 className="truncate text-sm font-bold text-white">Dettaglio partita</h2>
           <span className="text-[11px] font-medium text-emerald-300">
-            {match.mode} • {state.label}
+            {match.mode} • {phase.label}
           </span>
         </div>
         <div className="w-[76px] shrink-0" />
@@ -134,9 +133,12 @@ export function MatchDetailScreen() {
                 <p className="mt-1 text-[12px] font-bold text-emerald-300">Quota campo: {formatPricePerPerson(match, listedPlayers.length + (match.mode === '5v5' ? match.guestCount : 0))}</p>
               )}
               <p className="mt-1 text-[11px] text-slate-500">Creata da {match.createdByName}</p>
+              <p className="mt-1.5 inline-flex rounded-full border border-emerald-300/25 bg-emerald-400/10 px-2.5 py-1 text-[11px] font-bold text-emerald-200">
+                Prossima azione: {phase.nextActionLabel}
+              </p>
             </div>
             <span className="shrink-0 rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-bold text-white">
-              {state.label}
+              {phase.label}
             </span>
           </div>
 
@@ -183,15 +185,6 @@ export function MatchDetailScreen() {
             </div>
           )}
 
-          {canEnterResult(match, authUser?.uid, authUser?.email) && match.status === 'scheduled' && state.isEnded && !match.resultEntered && (
-            <button
-              type="button"
-              onClick={() => openResultEntry(match.id)}
-              className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl border border-amber-300/30 bg-amber-400/15 py-3 text-xs font-bold text-amber-100 active:scale-[0.98]"
-            >
-              <ClipboardList className="h-4 w-4" /> Segna risultato{isAdmin && match.createdBy !== authUser?.uid ? ' (admin)' : ''}
-            </button>
-          )}
         </section>
 
         <section className="liquid-glass rounded-[30px] p-4">
@@ -245,16 +238,24 @@ export function MatchDetailScreen() {
           </section>
         )}
 
+        <MatchVideoSection match={match} />
+
+        <section aria-label="Tabellino partita" className="space-y-4">
+          <div className="px-1">
+            <h3 className="text-base font-bold text-white">Tabellino partita</h3>
+            <p className="text-[12px] text-slate-400">
+              Risultato, dichiarazioni gol e pagelle in un unico percorso.
+            </p>
+          </div>
+          <ResultGoalsSection key={`${match.id}-${JSON.stringify(match.goalsByUser)}-${JSON.stringify(match.ownGoalsByUser ?? {})}-${JSON.stringify(match.guestGoalsByGuest ?? {})}-${JSON.stringify(match.guestOwnGoalsByGuest ?? {})}-${JSON.stringify(match.savesByUser ?? {})}-${JSON.stringify(match.penaltySavesByUser ?? {})}`} match={match} />
+          <MatchVotingSection match={match} />
+        </section>
+
         <MatchManagementSection
           key={`${match.id}-${match.isoDate}-${match.time}-${match.location}`}
           match={match}
           isEnded={state.isEnded}
         />
-
-        <MatchVideoSection match={match} />
-
-        <ResultGoalsSection key={`${match.id}-${JSON.stringify(match.goalsByUser)}-${JSON.stringify(match.ownGoalsByUser ?? {})}-${JSON.stringify(match.guestGoalsByGuest ?? {})}-${JSON.stringify(match.guestOwnGoalsByGuest ?? {})}-${JSON.stringify(match.savesByUser ?? {})}-${JSON.stringify(match.penaltySavesByUser ?? {})}`} match={match} />
-        <MatchVotingSection match={match} />
       </main>
     </div>
   );

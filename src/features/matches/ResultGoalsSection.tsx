@@ -22,7 +22,13 @@ import type { MatchRecord } from '../../domain/types';
  * dichiarazioni interne sono complete e non ci sono eccessi; con
  * esterni temporanei i gol mancanti restano attribuiti a loro.
  */
-export function ResultGoalsSection({ match }: { match: MatchRecord }) {
+export function ResultGoalsSection({
+  match,
+  variant = 'normal',
+}: {
+  match: MatchRecord;
+  variant?: 'normal' | 'advanced';
+}) {
   const {
     authUser,
     friends,
@@ -86,6 +92,7 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
   const [duration, setDuration] = useState(6);
   const [overrideReason, setOverrideReason] = useState('');
   const [confirmOverride, setConfirmOverride] = useState(false);
+  const [explicitConfirm, setExplicitConfirm] = useState(false);
 
   const derived = getDerivedMatchState(match, now);
   const playerById = useMemo(
@@ -97,8 +104,11 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
     .map((id) => playerById.get(id))
     .filter((player): player is NonNullable<typeof player> => Boolean(player));
   const assignments = deriveTeamAssignments(match, playedPlayers);
-  const check = checkResultGoals(match, assignments, (id) =>
-    playerById.get(id)?.name ?? 'Un giocante',
+  const check = checkResultGoals(
+    match,
+    assignments,
+    (id) => playerById.get(id)?.name ?? 'Un giocante',
+    now,
   );
   const labels = teamLabels(match.mode);
   const canResult = canEnterResult(match, authUser?.uid, authUser?.email);
@@ -140,7 +150,9 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
         >
           {check.readyToOpenVoting
             ? check.teams.some((team) => team.guestAttributedGoals > 0)
-              ? 'Gol ok · esterni'
+              ? check.autoZeroPlayerIds.length > 0
+                ? 'Pronta · zero automatico'
+                : 'Gol ok · esterni'
               : 'Gol quadrano'
             : 'Da completare'}
         </span>
@@ -168,8 +180,10 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
                   ? 'Somma esatta'
                   : team.guestAttributedGoals > 0
                     ? `${team.guestAttributedGoals} ${team.guestAttributedGoals === 1 ? 'gol attribuito' : 'gol attribuiti'} agli esterni`
-                    : team.difference > 0
-                      ? `Mancano ${team.difference}`
+                    : team.autoZeroAttributedGoals > 0
+                      ? `${team.autoZeroAttributedGoals} non attribuiti dopo scadenza dichiarazioni`
+                      : team.difference > 0
+                        ? `Mancano ${team.difference}`
                       : `Eccesso ${Math.abs(team.difference)}`}
               </p>
               {(() => {
@@ -212,7 +226,38 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
         </p>
       )}
 
-      {canResult && (
+      {check.resultEntered && (
+        <div className="rounded-2xl border border-white/10 bg-black/25 px-3 py-2 text-[12px] leading-relaxed text-slate-300">
+          <p className="font-bold text-white">
+            Dichiarazioni: {check.declaredPlayerIds.length}/{playedIds.length} confermate
+            {check.autoZeroPlayerIds.length > 0
+              ? ` · ${check.autoZeroPlayerIds.length} a 0 automatico`
+              : ''}
+          </p>
+          <p>
+            {check.declarationsExpired
+              ? 'Scadenza 12 ore raggiunta: chi non ha dichiarato vale 0 e non blocca le pagelle.'
+              : check.declarationDeadlineAtMs
+                ? `Conferma entro ${new Date(check.declarationDeadlineAtMs).toLocaleString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}: dopo, dichiarazioni mancanti = 0 automatico.`
+                : 'Partita legacy senza orario risultato: salva di nuovo il risultato per avviare la scadenza 12 ore.'}
+          </p>
+          {playedPlayers.length > 0 && (
+            <p className="mt-1">
+              {playedPlayers
+                .map((player) =>
+                  check.declaredPlayerIds.includes(player.id)
+                    ? `✓ ${player.name}`
+                    : check.autoZeroPlayerIds.includes(player.id)
+                      ? `0 automatico ${player.name}`
+                      : `… ${player.name}`,
+                )
+                .join(' · ')}
+            </p>
+          )}
+        </div>
+      )}
+
+      {canResult && variant === 'normal' && (
         <button
           type="button"
           onClick={() => openResultEntry(match.id)}
@@ -232,7 +277,7 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
             I tuoi gol e autogol{myTeam ? ` (${labels[myTeam]})` : ''}
           </label>
           <p className="mt-0.5 text-[11px] text-slate-400">
-            Segna solo i tuoi, anche 0. Autogol: −0,50 fantavoto ciascuno e conta per gli avversari. Modificabili finché l’admin non apre le pagelle.
+            Conferma esplicitamente gol, autogol ed eventuali parate/rigori, anche se valgono 0. Dopo 12 ore dal risultato, senza conferma valgono 0 automatico.
           </p>
           {iAmFixedGoalkeeperInGoal && (
             <div className="mt-3 grid grid-cols-2 gap-2 rounded-2xl border border-cyan-300/25 bg-cyan-400/[0.07] p-3">
@@ -250,6 +295,15 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
               </label>
             </div>
           )}
+          <label className="mt-3 flex items-start gap-2 rounded-2xl border border-emerald-300/25 bg-emerald-400/[0.07] px-3 py-2.5 text-[12px] font-semibold text-emerald-100">
+            <input
+              type="checkbox"
+              checked={explicitConfirm}
+              onChange={(event) => setExplicitConfirm(event.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-400"
+            />
+            Confermo che gol, autogol{iAmFixedGoalkeeperInGoal ? ', parate clamorose e rigori parati' : ''} inseriti sono i miei, anche se sono 0.
+          </label>
           <div className="mt-2 grid grid-cols-[1fr_1fr_auto] gap-2">
             <label className="text-[11px] font-bold text-slate-300">
               Gol
@@ -281,7 +335,7 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
             </label>
             <button
               type="button"
-              disabled={matchSaving || ownGoals.trim() === ''}
+              disabled={matchSaving || ownGoals.trim() === '' || !explicitConfirm}
               onClick={() =>
                 authUser &&
                 void handleSubmitOwnGoals(
@@ -298,7 +352,7 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
               }
               className="liquid-btn-emerald mt-5 flex items-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs font-extrabold text-white disabled:opacity-50"
             >
-              <Check className="h-4 w-4" /> {iAmFixedGoalkeeperInGoal ? 'Salva tutto' : 'Salva gol/autogol'}
+              <Check className="h-4 w-4" /> {check.declaredPlayerIds.includes(authUser?.uid ?? '') ? 'Aggiorna dichiarazione' : 'Conferma dichiarazione'}
             </button>
           </div>
         </div>
@@ -310,8 +364,10 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
         </p>
       )}
 
-      {canResult && check.resultEntered && (
+      {canResult && check.resultEntered && (variant === 'advanced' || isAdmin) && (
         <div className="space-y-2 rounded-2xl border border-amber-300/25 bg-amber-400/[0.07] p-3">
+          {variant === 'advanced' && (
+          <>
           <button
             type="button"
             onClick={() => setShowAdminCorrection((value) => !value)}
@@ -496,6 +552,8 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
             </div>
           )}
 
+          </>
+          )}
           {isAdmin && (
           <div className="pt-1">
             <div className="flex items-center justify-between gap-3">

@@ -31,7 +31,7 @@ import {
   type AvatarPreset,
 } from '../../domain/avatars';
 import { AVATAR_GRADIENTS, ROLES } from '../../domain/constants';
-import { getDerivedMatchState } from '../../domain/matchState';
+import { getDerivedMatchState, getMatchStartTime, getNearestMatch } from '../../domain/matchState';
 import {
   canCorrectAllGoals,
   canDeleteMatch,
@@ -77,6 +77,7 @@ import {
   buildPollDocumentData,
   deterministicPollId,
   isSamePollSlot,
+  isPollExpired,
   pollKindOf,
   validateCarpoolPollInput,
   validatePollInput,
@@ -87,6 +88,7 @@ import { validateGoalkeeperDeclaration } from '../../domain/goalkeeper';
 import {
   completeVoterIdsFromVotes,
   computeFinalMatchVotes,
+  isVotingExpired,
   submittedVoterIds,
   votingDeadlineFromHours,
 } from '../../domain/voting';
@@ -283,6 +285,8 @@ function resultCheckFromData(data: DocumentData) {
       guestOwnGoalsByGuest: numberRecord(data.guestOwnGoalsByGuest),
       teamAssignments: teamRecord(data.teamAssignments),
       resultEntered: data.resultEntered === true,
+      resultEnteredAtMs: timestampMs(data.resultEnteredAt),
+      goalDeclarationPlayerIds: stringArray(data.goalDeclarationPlayerIds),
     },
     teamRecord(data.teamAssignments),
   );
@@ -400,6 +404,8 @@ function mapMatch(snapshot: QueryDocumentSnapshot<DocumentData>): MatchRecord {
     youtubeLinks: sanitizeYoutubeLinks(data.youtubeLinks),
     score: { teamA: numberValue(score.teamA), teamB: numberValue(score.teamB) },
     resultEntered: data.resultEntered === true,
+    resultEnteredAtMs: timestampMs(data.resultEnteredAt),
+    goalDeclarationPlayerIds: stringArray(data.goalDeclarationPlayerIds),
     goalsByUser: numberRecord(data.goalsByUser),
     ownGoalsByUser: numberRecord(data.ownGoalsByUser),
     guestGoalsByGuest: numberRecord(data.guestGoalsByGuest),
@@ -530,6 +536,32 @@ function sortMatches(matches: MatchRecord[]): MatchRecord[] {
   return [...matches].sort((a, b) =>
     `${a.isoDate}T${a.time}`.localeCompare(`${b.isoDate}T${b.time}`),
   );
+}
+
+async function assertPollNotExpired(pollId: string): Promise<void> {
+  const db = getFirebaseDb();
+  const pollSnapshot = await getDoc(doc(db, 'polls', pollId));
+  if (!pollSnapshot.exists()) throw new Error('Sondaggio non trovato.');
+  const poll = mapPoll(pollSnapshot as QueryDocumentSnapshot<DocumentData>);
+  if (poll.status !== 'open') throw new Error('Questo sondaggio è chiuso.');
+  const kind = pollKindOf(poll);
+  if (kind === 'schedule') {
+    const matchesSnapshot = await getDocs(
+      query(collection(db, 'matches'), where('groupId', '==', poll.groupId)),
+    );
+    const upcoming = getNearestMatch(matchesSnapshot.docs.map(mapMatch));
+    if (upcoming) {
+      throw new Error('Sondaggio giorno/orario chiuso: la prossima partita è già fissata.');
+    }
+    return;
+  }
+  if (!poll.linkedMatchId) throw new Error('Sondaggio non collegato alla prossima partita.');
+  const matchSnapshot = await getDoc(doc(db, 'matches', poll.linkedMatchId));
+  if (!matchSnapshot.exists()) throw new Error('Partita collegata non trovata.');
+  const match = mapMatch(matchSnapshot as QueryDocumentSnapshot<DocumentData>);
+  if (isPollExpired(poll, match)) {
+    throw new Error('Sondaggio scaduto al calcio d’inizio della partita.');
+  }
 }
 
 export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
@@ -855,20 +887,34 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           where('groupId', '==', groupId),
         );
         let sequence = 0;
-        const autoClosedFinalVotes = new Map<string, Record<string, number>>();
+        const autoClosedFinalVotes = new Map<string, { finalMatchVotes: Record<string, number>; votedPlayerIds: string[]; completeVoterIds: string[] }>();
         return onSnapshot(
           matchesQuery,
           (snapshot) => {
             const currentSequence = ++sequence;
-            const matches = sortMatches(snapshot.docs.map(mapMatch));
+            const rawMatches = sortMatches(snapshot.docs.map(mapMatch));
+            const matches = rawMatches.map((match) =>
+              isVotingExpired(match, Date.now())
+                ? {
+                    ...match,
+                    status: 'completed' as const,
+                    votingAutoClosed: true,
+                    votingFinalizationPending: true,
+                  }
+                : match,
+            );
             onChange(matches);
-            // Chiusura automatica: le medie non sono salvate dall'ultimo
-            // votante, ma derivate dai documenti voto ormai rivelati.
-            const autoClosed = matches.filter(
+            // Chiusura automatica completa o scadenza pagelle: medie
+            // derivate dai voti rivelati (+6 implicito mancanti). A
+            // scadenza la partita è Conclusa in derivata anche prima
+            // che un client persista status=completed.
+            const nowMs = Date.now();
+            const autoClosed = rawMatches.filter(
               (match) =>
-                match.status === 'completed' &&
-                match.votingAutoClosed &&
-                Object.keys(match.finalMatchVotes).length === 0,
+                (match.status === 'completed' &&
+                  match.votingAutoClosed &&
+                  Object.keys(match.finalMatchVotes).length === 0) ||
+                isVotingExpired(match, nowMs),
             );
             if (autoClosed.length === 0) return;
             void Promise.all(
@@ -887,23 +933,37 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
                     vote: numberValue(data.vote),
                   };
                 });
-                const finalMatchVotes = computeFinalMatchVotes(
-                  getPlayedPlayerIds(match),
-                  votes,
-                );
-                autoClosedFinalVotes.set(cacheKey, finalMatchVotes);
-                return [match.id, finalMatchVotes] as const;
+                const playedIds = getPlayedPlayerIds(match);
+                const finalMatchVotes = computeFinalMatchVotes(playedIds, votes);
+                const derived = {
+                  finalMatchVotes,
+                  votedPlayerIds: submittedVoterIds(playedIds, votes),
+                  completeVoterIds: completeVoterIdsFromVotes(playedIds, votes),
+                };
+                autoClosedFinalVotes.set(cacheKey, derived);
+                return [match.id, derived] as const;
               }),
             )
               .then((entries) => {
                 if (currentSequence !== sequence) return;
                 const byMatchId = new Map(entries);
                 onChange(
-                  matches.map((match) =>
-                    byMatchId.has(match.id)
-                      ? { ...match, finalMatchVotes: byMatchId.get(match.id) ?? {} }
-                      : match,
-                  ),
+                  matches.map((match) => {
+                    const derived = byMatchId.get(match.id);
+                    if (!derived) return match;
+                    const expired = isVotingExpired(match, Date.now());
+                    return {
+                      ...match,
+                      ...derived,
+                      ...(expired
+                        ? {
+                            status: 'completed' as const,
+                            votingAutoClosed: true,
+                            votingFinalizationPending: true,
+                          }
+                        : {}),
+                    };
+                  }),
                 );
               })
               .catch(() => {
@@ -980,6 +1040,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           youtubeLinks: [],
           score: { teamA: 0, teamB: 0 },
           resultEntered: false,
+          goalDeclarationPlayerIds: [],
           goalsByUser: {},
           ownGoalsByUser: {},
           guestGoalsByGuest: {},
@@ -1248,6 +1309,8 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
       },
 
       async saveResult(matchId, result) {
+        let tabellinoReady = false;
+        let resultEnteredNow = false;
         const actor = await currentActor();
         const scoreError = validateScore(result.score);
         if (scoreError) throw new Error(scoreError);
@@ -1372,9 +1435,46 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
               'Parate clamorose e rigori valgono solo per i portieri fissi designati.',
             );
           }
+          const previousDeclarationIds = stringArray(data.goalDeclarationPlayerIds);
+          const goalDeclarationPlayerIds = playedPlayerIds.filter(
+            (id) =>
+              previousDeclarationIds.includes(id) ||
+              id in existingGoals ||
+              Boolean(result.goalsByUser && id in result.goalsByUser),
+          );
+          const resultEnteredAtMs =
+            timestampMs(data.resultEnteredAt) ?? Date.now();
+          const nextCheck = checkResultGoals(
+            {
+              mode,
+              status: 'scheduled',
+              attendance,
+              playedPlayerIds,
+              selectedPlayerIds: selectedFromAttendance(mode, guestCount, attendance),
+              guestCount,
+              score: result.score,
+              goalsByUser,
+              ownGoalsByUser,
+              guestGoalsByGuest,
+              guestOwnGoalsByGuest,
+              teamAssignments,
+              resultEntered: true,
+              resultEnteredAtMs,
+              goalDeclarationPlayerIds,
+            },
+            teamAssignments,
+          );
+          resultEnteredNow =
+            data.resultEntered !== true || !data.resultEnteredAt;
+          tabellinoReady =
+            !resultCheckFromData(data).readyToOpenVoting &&
+            nextCheck.readyToOpenVoting;
           transaction.update(ref, {
             score: { teamA: result.score.teamA, teamB: result.score.teamB },
             resultEntered: true,
+            resultEnteredAt:
+              data.resultEnteredAt ?? Timestamp.fromMillis(resultEnteredAtMs),
+            goalDeclarationPlayerIds,
             goalsByUser,
             ownGoalsByUser,
             guestGoalsByGuest,
@@ -1388,12 +1488,15 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             votedPlayerIds: [],
             completeVoterIds: [],
             votingAutoClosed: false,
+            notificationVersion: nextNotificationVersion(data),
             updatedAt: serverTimestamp(),
           });
         });
+        return { tabellinoReady, resultEnteredNow };
       },
 
       async submitOwnGoals(matchId, playerId, goals, ownGoals, goalkeeper) {
+        let tabellinoReady = false;
         const actor = await currentActor();
         if (actor.uid !== playerId) {
           throw new Error('Puoi segnare solo i tuoi gol e autogol.');
@@ -1448,27 +1551,53 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           if (goalkeeperCheck && !goalkeeperCheck.ok) {
             throw new Error(goalkeeperCheck.error);
           }
+          const wasReady = resultCheckFromData(data).readyToOpenVoting;
+          const nextGoals = { ...numberRecord(data.goalsByUser), [playerId]: check.value };
+          const nextOwnGoals = {
+            ...numberRecord(data.ownGoalsByUser),
+            [playerId]: ownGoalCheck.value,
+          };
+          // Portiere fisso: conferma esplicita anche parate/rigori a 0.
+          const nextSaves = isFixedGoalkeeper
+            ? {
+                ...numberRecord(data.savesByUser),
+                [playerId]: goalkeeperCheck?.ok ? goalkeeperCheck.saves : 0,
+              }
+            : numberRecord(data.savesByUser);
+          const nextPenaltySaves = isFixedGoalkeeper
+            ? {
+                ...numberRecord(data.penaltySavesByUser),
+                [playerId]: goalkeeperCheck?.ok ? goalkeeperCheck.penaltySaves : 0,
+              }
+            : numberRecord(data.penaltySavesByUser);
+          const goalDeclarationPlayerIds = [
+            ...new Set([
+              ...stringArray(data.goalDeclarationPlayerIds),
+              playerId,
+            ]),
+          ].filter((id) => playedPlayerIds.includes(id));
+          const nextData = {
+            ...data,
+            goalsByUser: nextGoals,
+            ownGoalsByUser: nextOwnGoals,
+            savesByUser: nextSaves,
+            penaltySavesByUser: nextPenaltySaves,
+            goalDeclarationPlayerIds,
+          };
+          tabellinoReady = !wasReady && resultCheckFromData(nextData).readyToOpenVoting;
           transaction.update(ref, {
-            goalsByUser: { ...numberRecord(data.goalsByUser), [playerId]: check.value },
-            ownGoalsByUser: {
-              ...numberRecord(data.ownGoalsByUser),
-              [playerId]: ownGoalCheck.value,
-            },
-            ...(goalkeeperCheck?.ok
-              ? {
-                  savesByUser: {
-                    ...numberRecord(data.savesByUser),
-                    [playerId]: goalkeeperCheck.saves,
-                  },
-                  penaltySavesByUser: {
-                    ...numberRecord(data.penaltySavesByUser),
-                    [playerId]: goalkeeperCheck.penaltySaves,
-                  },
-                }
+            goalsByUser: nextGoals,
+            ownGoalsByUser: nextOwnGoals,
+            savesByUser: nextSaves,
+            penaltySavesByUser: nextPenaltySaves,
+            goalDeclarationPlayerIds,
+            ...(tabellinoReady
+              ? { notificationVersion: nextNotificationVersion(data) }
               : {}),
             updatedAt: serverTimestamp(),
           });
         });
+        return { tabellinoReady };
       },
 
       async adminCorrectGoals(matchId, goalsByUserInput, guestGoalsInput, ownGoalsInput, guestOwnGoalsInput, goalkeeper) {
@@ -1582,6 +1711,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             guestGoalsByGuest,
             guestOwnGoalsByGuest,
             ...goalkeeperMaps,
+            goalDeclarationPlayerIds: playedPlayerIds,
             notificationVersion: nextNotificationVersion(data),
             updatedAt: serverTimestamp(),
           });
@@ -1782,6 +1912,9 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           if (data.status !== 'voting') {
             throw new Error('Le pagelle non sono aperte.');
           }
+          if ((timestampMs(data.votingDeadlineAt) ?? Infinity) <= Date.now()) {
+            throw new Error('Pagelle scadute e finalizzate automaticamente: riaprile da Admin avanzato se serve.');
+          }
           const nowMs = Date.now();
           const currentDeadline = timestampMs(data.votingDeadlineAt) ?? nowMs;
           const nextDeadline = Math.min(
@@ -1805,8 +1938,11 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         const ref = doc(db, 'matches', matchId);
         const snapshot = await getDoc(ref);
         if (!snapshot.exists()) throw new Error('Partita non trovata.');
-        if (snapshot.data().status !== 'voting') {
-          throw new Error('I singoli voti si azzerano solo a pagelle aperte.');
+        if (
+          snapshot.data().status !== 'voting' ||
+          (timestampMs(snapshot.data().votingDeadlineAt) ?? Infinity) <= Date.now()
+        ) {
+          throw new Error('I singoli voti si azzerano solo a pagelle aperte non scadute.');
         }
         const votesSnapshot = await getDocs(
           query(
@@ -1994,6 +2130,61 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         });
       },
 
+      async finalizeExpiredVoting(matchId) {
+        await currentActor();
+        const db = getFirebaseDb();
+        const ref = doc(db, 'matches', matchId);
+        const votesRef = collection(db, 'matches', matchId, 'votes');
+        return runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists()) return false;
+          const data = snapshot.data();
+          const deadlineMs = timestampMs(data.votingDeadlineAt);
+          if (
+            data.status !== 'voting' ||
+            deadlineMs === undefined ||
+            deadlineMs > Date.now()
+          ) {
+            return false;
+          }
+          const playedPlayerIds = getPlayedPlayerIds({
+            attendance: mapAttendance(data.attendance),
+            playedPlayerIds: Array.isArray(data.playedPlayerIds)
+              ? stringArray(data.playedPlayerIds)
+              : undefined,
+            selectedPlayerIds: Array.isArray(data.selectedPlayerIds)
+              ? stringArray(data.selectedPlayerIds)
+              : undefined,
+          });
+          const voteSnapshots = await Promise.all(
+            playedPlayerIds.flatMap((voterUid) =>
+              playedPlayerIds
+                .filter((targetUid) => targetUid !== voterUid)
+                .map((targetUid) => transaction.get(doc(votesRef, `${voterUid}_${targetUid}`))),
+            ),
+          );
+          const votes = voteSnapshots.flatMap((voteSnapshot) => {
+            if (!voteSnapshot.exists()) return [];
+            const voteData = voteSnapshot.data();
+            return [{
+              voterUid: stringValue(voteData.voterUid),
+              targetUid: stringValue(voteData.targetUid),
+              vote: numberValue(voteData.vote),
+            }];
+          });
+          transaction.update(ref, {
+            status: 'completed',
+            finalMatchVotes: computeFinalMatchVotes(playedPlayerIds, votes),
+            votedPlayerIds: submittedVoterIds(playedPlayerIds, votes),
+            completeVoterIds: completeVoterIdsFromVotes(playedPlayerIds, votes),
+            votingAutoClosed: true,
+            notificationVersion: nextNotificationVersion(data),
+            updatedAt: serverTimestamp(),
+          });
+          return true;
+        });
+      },
+
       async adminUpdateMatchFormat(matchId, mode) {
         const actor = await currentActor();
         if (!isAdminEmail(actor.email)) throw new Error('Solo l’admin può cambiare formato.');
@@ -2019,6 +2210,8 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             playedPlayerIds: [],
             score: { teamA: 0, teamB: 0 },
             resultEntered: false,
+            resultEnteredAt: deleteField(),
+            goalDeclarationPlayerIds: [],
             goalsByUser: {},
             ownGoalsByUser: {},
             guestGoalsByGuest: {},
@@ -2103,9 +2296,12 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             teamAssignments: validated.value.teamAssignments,
             goalsOverrideReason: '',
             resultEntered: true,
+            goalDeclarationPlayerIds: playedPlayerIds,
             score: validated.value.score,
             finalMatchVotes:
-              data.status === 'completed'
+              data.status === 'completed' ||
+              (data.status === 'voting' &&
+                (timestampMs(data.votingDeadlineAt) ?? Infinity) <= Date.now())
                 ? computeFinalMatchVotes(playedPlayerIds, votes)
                 : {},
             votedPlayerIds: submittedVoterIds(playedPlayerIds, votes),
@@ -2149,6 +2345,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
                 ? data.teamAssignments
                 : {},
             resultEntered: data.resultEntered === true,
+            goalDeclarationPlayerIds: stringArray(data.goalDeclarationPlayerIds),
             score:
               typeof data.score === 'object' && data.score !== null ? data.score : {},
             finalMatchVotes:
@@ -2164,8 +2361,16 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             votingAutoClosed: data.votingAutoClosed === true,
           };
           if (JSON.stringify(nextValues) === JSON.stringify(currentValues)) return;
+          const expiredVoting =
+            data.status === 'voting' &&
+            (timestampMs(data.votingDeadlineAt) ?? Infinity) <= Date.now();
           transaction.update(ref, {
             ...nextValues,
+            ...(expiredVoting
+              ? { status: 'completed', votingAutoClosed: true }
+              : {}),
+            resultEnteredAt:
+              data.resultEnteredAt ?? Timestamp.fromMillis(Date.now()),
             notificationVersion: nextNotificationVersion(data),
             updatedAt: serverTimestamp(),
           });
@@ -2184,7 +2389,10 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           const snapshot = await transaction.get(ref);
           if (!snapshot.exists()) throw new Error('Partita non trovata.');
           const data = snapshot.data();
-          if (data.status !== 'completed') {
+          const expiredVoting =
+            data.status === 'voting' &&
+            (timestampMs(data.votingDeadlineAt) ?? Infinity) <= Date.now();
+          if (data.status !== 'completed' && !expiredVoting) {
             throw new Error('Solo pagelle concluse si possono riaprire.');
           }
           const reopenCheck = resultCheckFromData(data);
@@ -2309,6 +2517,30 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             'Doccia e auto si riferiscono alla prossima partita: crea prima la partita.',
           );
         }
+        if (kind === 'schedule' && linkedMatchId) {
+          throw new Error(
+            'Il sondaggio giorno/orario è separato: serve solo finché non c’è una prossima partita.',
+          );
+        }
+        {
+          const dbCheck = getFirebaseDb();
+          const matchesSnapshot = await getDocs(
+            query(collection(dbCheck, 'matches'), where('groupId', '==', groupId)),
+          );
+          const allMatches = matchesSnapshot.docs.map(mapMatch);
+          const upcoming = getNearestMatch(allMatches);
+          if (kind === 'schedule' && upcoming) {
+            throw new Error(
+              'La prossima partita è già fissata: usa doccia/auto, il sondaggio giorno/orario è chiuso.',
+            );
+          }
+          if (kind !== 'schedule') {
+            const linked = allMatches.find((match) => match.id === linkedMatchId);
+            if (!linked || getMatchStartTime(linked) <= Date.now()) {
+              throw new Error('Doccia e auto scadono al calcio d’inizio: partita già iniziata o non trovata.');
+            }
+          }
+        }
         const validated =
           kind === 'carpool'
             ? validateCarpoolPollInput(poll.question)
@@ -2394,6 +2626,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
       async votePoll(pollId, uid, optionId) {
         const actor = await currentActor();
         if (actor.uid !== uid) throw new Error('Puoi votare solo a tuo nome.');
+        await assertPollNotExpired(pollId);
         const db = getFirebaseDb();
         const ref = doc(db, 'polls', pollId);
         await runTransaction(db, async (transaction) => {
@@ -2505,6 +2738,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         if (actor.uid !== uid && !isAdminEmail(actor.email)) {
           throw new Error('Puoi gestire solo la tua disponibilità auto.');
         }
+        if (available) await assertPollNotExpired(pollId);
         const db = getFirebaseDb();
         const pollRef = doc(db, 'polls', pollId);
         const driverRef = doc(db, 'polls', pollId, 'carDrivers', uid);
@@ -2569,6 +2803,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
 
       async requestRide(pollId, passengerUid, driverUid) {
         const actor = await currentActor();
+        await assertPollNotExpired(pollId);
         if (actor.uid !== passengerUid && !isAdminEmail(actor.email)) {
           throw new Error('Puoi richiedere un passaggio solo a tuo nome.');
         }
@@ -2649,6 +2884,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
 
       async respondRideRequest(pollId, passengerUid, accepted) {
         const actor = await currentActor();
+        await assertPollNotExpired(pollId);
         const db = getFirebaseDb();
         const pollRef = doc(db, 'polls', pollId);
         const requestRef = doc(db, 'polls', pollId, 'rideRequests', passengerUid);
@@ -2701,6 +2937,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
       },
       async requestRideBroadcast(pollId, passengerUid) {
         const actor = await currentActor();
+        await assertPollNotExpired(pollId);
         if (actor.uid !== passengerUid && !isAdminEmail(actor.email)) {
           throw new Error('Puoi richiedere un passaggio solo a tuo nome.');
         }
@@ -2754,6 +2991,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
 
       async respondRideBroadcast(pollId, passengerUid, accepted) {
         const actor = await currentActor();
+        await assertPollNotExpired(pollId);
         if (actor.uid === passengerUid) {
           throw new Error('Non puoi rispondere alla tua richiesta di passaggio.');
         }
@@ -2818,6 +3056,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
 
       async chooseBroadcastDriver(pollId, passengerUid, driverUid) {
         const actor = await currentActor();
+        await assertPollNotExpired(pollId);
         if (actor.uid !== passengerUid && !isAdminEmail(actor.email)) {
           throw new Error('Solo il passeggero può scegliere chi gli dà il passaggio.');
         }

@@ -48,6 +48,11 @@ export function CarpoolCard({ poll }: { poll: MatchPoll }) {
 
   return (
     <div className="mt-3 space-y-3">
+      {!open && (
+        <p className="rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-xs font-semibold text-slate-300">
+          Sondaggio auto chiuso/scaduto: passaggi in sola lettura.
+        </p>
+      )}
       {myRequest && !myBroadcast && (
         <div className={`rounded-2xl border p-3 ${statusClasses(myRequest.status)}`}>
           <div className="flex items-center justify-between gap-3">

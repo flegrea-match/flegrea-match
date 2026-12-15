@@ -75,6 +75,7 @@ describe('notifiche push Brotherhood', () => {
     ).toEqual(['andrea', 'luca']);
     expect(buildPushNotification('votingClosed', playedMatch)).toMatchObject({
       title: 'Pagelle chiuse',
+      body: expect.stringContaining('voti mancanti valgono 6'),
       url: '/?view=pagelle',
     });
   });
@@ -161,5 +162,23 @@ describe('notifiche push Brotherhood', () => {
       body: expect.stringContaining('Bianchi 9-7 Neri'),
       url: '/?view=voting',
     });
+  });
+
+  it('risultato inserito avvisa giocanti escluso chiamante; tabellino pronto solo admin', () => {
+    const playedMatch = { ...match, resultEntered: true, playedPlayerIds: ['domenico', 'andrea', 'luca'] };
+    expect(
+      selectPushRecipients(subscriptions, 'resultEntered', playedMatch, 'domenico').map((s) => s.uid),
+    ).toEqual(['andrea', 'luca']);
+    expect(buildPushNotification('resultEntered', playedMatch)).toMatchObject({
+      title: 'Risultato inserito',
+      body: expect.stringContaining('entro 12 ore'),
+    });
+    expect(
+      selectPushRecipients(subscriptions, 'tabellinoReady', playedMatch, 'andrea', 'domenico').map((s) => s.uid),
+    ).toEqual(['domenico']);
+    expect(
+      selectPushRecipients(subscriptions, 'tabellinoReady', playedMatch, 'domenico', 'domenico'),
+    ).toEqual([]);
+    expect(buildPushNotification('tabellinoReady', playedMatch).title).toBe('Tabellino pronto');
   });
 });
