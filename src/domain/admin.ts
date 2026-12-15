@@ -44,7 +44,7 @@ export interface AdminMatchCorrectionInput {
   savesByUser?: Record<string, number>;
   /** Rigori parati dei portieri fissi designati corretti dall'admin. */
   penaltySavesByUser?: Record<string, number>;
-  /** Squadre congelate: se presenti, le somme gol devono quadrare. */
+  /** Squadre congelate: eccessi vietati; senza esterni somma esatta. */
   teamAssignments?: Record<string, TeamSide>;
   score: MatchScore;
 }
@@ -156,8 +156,10 @@ export function validateAdminMatchCorrection(
       return { ok: false, error: 'Gli autogol non possono superare i gol avversari.' };
     }
   }
-  // Con squadre note la correzione admin deve far quadrare le somme:
-  // statistiche e pagelle non devono mai partire da gol incoerenti.
+  // Con squadre note la correzione admin non può superare il risultato.
+  // Senza esterni temporanei in quella squadra la somma deve essere
+  // esatta; con esterni può essere inferiore, perché i gol mancanti
+  // restano attribuiti a loro senza un nome in app.
   if (input.teamAssignments) {
     const declared: Record<TeamSide, number> = { teamA: 0, teamB: 0 };
     for (const [id, goals] of Object.entries({ ...goalsByUser, ...guestGoalsByGuest })) {
@@ -171,12 +173,23 @@ export function validateAdminMatchCorrection(
     }
     const sides: TeamSide[] = match.mode === '8v8' ? ['teamA'] : ['teamA', 'teamB'];
     for (const side of sides) {
-      if (declared[side] !== input.score[side]) {
-        const label =
-          match.mode === '8v8' ? 'Brotherhood' : side === 'teamA' ? 'Bianchi' : 'Neri';
+      const hasTemporaryGuests =
+        match.mode === '5v5' &&
+        Object.keys(guestGoalsByGuest).some(
+          (guestId) => (teamAssignments[guestId] ?? 'teamA') === side,
+        );
+      const label =
+        match.mode === '8v8' ? 'Brotherhood' : side === 'teamA' ? 'Bianchi' : 'Neri';
+      if (declared[side] > input.score[side]) {
         return {
           ok: false,
-          error: `${label}: somma gol ${declared[side]} diversa dal risultato ${input.score[side]}. Correggi gol o risultato.`,
+          error: `${label}: somma gol ${declared[side]} superiore al risultato ${input.score[side]}. Correggi gol o risultato.`,
+        };
+      }
+      if (declared[side] < input.score[side] && !hasTemporaryGuests) {
+        return {
+          ok: false,
+          error: `${label}: somma gol ${declared[side]} inferiore al risultato ${input.score[side]} e senza esterni temporanei deve quadrare. Correggi gol o risultato.`,
         };
       }
     }

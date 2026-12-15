@@ -8,9 +8,13 @@ import type { MatchRecord, MatchScore, Player, TeamSide } from './types.js';
  * Creatore o admin Domenico segnano il risultato e confermano i
  * giocanti; ogni giocante dichiara solo i propri gol e autogol; creatore/admin
  * assegnano i gol degli esterni temporanei 5v5; l'admin corregge i
- * gol di tutti. Le pagelle si aprono solo quando ogni giocante (e ogni
- * esterno 5v5) ha dichiarato i gol e le somme per squadra coincidono
- * con il risultato. Gli autogol contano per la squadra avversaria.
+ * gol di tutti. Le pagelle si aprono quando ogni giocante interno ha
+ * dichiarato i gol e nessuna somma supera il risultato. Se in una
+ * squadra 5v5 hanno giocato esterni temporanei senza app, i gol
+ * mancanti possono restare non attribuiti a un nome: sono considerati
+ * segnati dagli esterni e non bloccano le pagelle. Senza esterni la
+ * somma deve invece coincidere esattamente con il risultato.
+ * Gli autogol contano per la squadra avversaria.
  * In 8v8 si sommano solo i gol Brotherhood: un autogol Brotherhood
  * conta per gli Esterni e non rompe la somma Brotherhood.
  */
@@ -24,6 +28,11 @@ export interface TeamGoalCheck {
   declared: number;
   /** expected - declared: positivo = mancano, negativo = eccesso. */
   difference: number;
+  /** In questa squadra ha giocato almeno un esterno temporaneo 5v5. */
+  hasTemporaryGuests: boolean;
+  /** Gol mancanti attribuibili agli esterni temporanei di questa squadra. */
+  guestAttributedGoals: number;
+  /** true se somma esatta oppure differenza coperta dagli esterni. */
   balanced: boolean;
 }
 
@@ -32,10 +41,10 @@ export interface ResultGoalsCheck {
   playedPlayerIds: string[];
   /** Giocanti che non hanno ancora dichiarato i propri gol. */
   missingPlayerIds: string[];
-  /** Esterni temporanei 5v5 senza gol assegnati dal creatore/admin. */
+  /** Esterni temporanei senza gol assegnati: informazione, non blocco. */
   missingGuestIds: string[];
   teams: TeamGoalCheck[];
-  /** true solo se risultato presente, dichiarazioni complete e somme esatte. */
+  /** true se dichiarazioni interne complete e nessun eccesso/non quadratura interna. */
   readyToOpenVoting: boolean;
   /** Motivi leggibili per cui le pagelle non si possono ancora aprire. */
   blockers: string[];
@@ -166,13 +175,20 @@ export function checkResultGoals(
   const teams = sides.map((side) => {
     const expected = safeGoals(match.score?.[side]);
     const difference = expected - declared[side];
+    const hasTemporaryGuests =
+      match.mode === '5v5' &&
+      guestIds.some((guestId) => (teamAssignments[guestId] ?? 'teamA') === side);
+    const guestAttributedGoals =
+      hasTemporaryGuests && difference > 0 ? difference : 0;
     return {
       side,
       label: labels[side],
       expected,
       declared: declared[side],
       difference,
-      balanced: difference === 0,
+      hasTemporaryGuests,
+      guestAttributedGoals,
+      balanced: difference === 0 || guestAttributedGoals > 0,
     };
   });
 
@@ -188,16 +204,9 @@ export function checkResultGoals(
       `Mancano i gol di: ${missingPlayerIds.map(playerName).join(', ')}.`,
     );
   }
-  if (resultEntered && missingGuestIds.length > 0) {
-    blockers.push(
-      `Mancano i gol degli esterni: ${missingGuestIds
-        .map((id) => `Esterno ${id.replace('guest-', '')}`)
-        .join(', ')} (li assegna creatore o admin).`,
-    );
-  }
   if (resultEntered) {
     for (const team of teams) {
-      if (team.difference > 0) {
+      if (team.difference > 0 && team.guestAttributedGoals === 0) {
         blockers.push(
           `${team.label}: dichiarati ${team.declared}/${team.expected} gol, ne mancano ${team.difference}.`,
         );
@@ -219,7 +228,6 @@ export function checkResultGoals(
       resultEntered &&
       playedPlayerIds.length > 0 &&
       missingPlayerIds.length === 0 &&
-      missingGuestIds.length === 0 &&
       teams.every((team) => team.balanced),
     blockers,
   };

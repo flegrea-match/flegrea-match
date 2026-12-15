@@ -183,7 +183,7 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
           <p className="mt-1 text-xs leading-relaxed text-slate-300">
             Prima creatore o admin segnano il risultato e ogni giocante
             dichiara i propri gol. Solo Domenico admin aprirà le pagelle
-            quando le somme gol quadreranno.
+            quando dichiarazioni e somme gol saranno a posto.
           </p>
         </div>
       )}

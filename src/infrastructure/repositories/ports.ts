@@ -191,13 +191,13 @@ export interface PollRepository {
     onChange: (polls: MatchPoll[]) => void,
     onError: (error: Error) => void,
   ): Unsubscribe;
-  /** Solo admin: creazione sondaggio con 2-6 opzioni validate. */
+  /** Membro attivo: creazione/ricreazione sondaggio a proprio nome. */
   createPoll(groupId: string, poll: CreatePollInput): Promise<string>;
   /** Voto/modifica voto solo per il proprio uid, sondaggio aperto. */
   votePoll(pollId: string, uid: string, optionId: string): Promise<void>;
-  /** Solo admin; true solo se chiuso ora (per push dedupe). */
+  /** Creatore o admin; true solo se chiuso ora (per push dedupe). */
   closePoll(pollId: string): Promise<boolean>;
-  /** Solo admin. */
+  /** Creatore o admin. */
   deletePoll(pollId: string): Promise<void>;
   /** Autisti e richieste passaggio di un sondaggio auto, realtime. */
   observeCarpool(

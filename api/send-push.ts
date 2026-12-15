@@ -457,14 +457,20 @@ async function preparePollEvent(
   const data = mapPoll(event.pollId, document);
   const { poll } = data;
   const version = poll.notificationVersion ?? 0;
-  if (poll.groupId !== 'brotherhood' || !isAdmin(caller.email)) {
+  if (poll.groupId !== 'brotherhood') {
     throw new HttpError(403, 'Evento sondaggio non autorizzato.');
   }
   if (event.type === 'newPoll') {
+    // Qualsiasi membro attivo creatore; destinatari tutti tranne lui,
+    // admin incluso se non è il creatore.
     if (poll.status !== 'open' || poll.createdBy !== caller.uid || version !== 0) {
       throw new HttpError(403, 'Evento nuovo sondaggio non autorizzato.');
     }
-  } else if (poll.status !== 'closed' || version < 1) {
+  } else if (
+    poll.status !== 'closed' ||
+    version < 1 ||
+    (poll.createdBy !== caller.uid && !isAdmin(caller.email))
+  ) {
     throw new HttpError(403, 'Evento sondaggio chiuso non autorizzato.');
   }
   return {

@@ -2299,9 +2299,6 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
 
       async createPoll(groupId, poll) {
         const actor = await currentActor();
-        if (!isAdminEmail(actor.email)) {
-          throw new Error('Solo l’admin può creare un sondaggio.');
-        }
         if (actor.uid !== poll.createdBy) {
           throw new Error('Puoi creare un sondaggio solo a tuo nome.');
         }
@@ -2416,14 +2413,17 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
 
       async closePoll(pollId) {
         const actor = await currentActor();
-        if (!isAdminEmail(actor.email)) {
-          throw new Error('Solo l’admin può chiudere un sondaggio.');
-        }
         const db = getFirebaseDb();
         const ref = doc(db, 'polls', pollId);
         return runTransaction(db, async (transaction) => {
           const snapshot = await transaction.get(ref);
           if (!snapshot.exists()) throw new Error('Sondaggio non trovato.');
+          if (
+            !isAdminEmail(actor.email) &&
+            snapshot.data().createdBy !== actor.uid
+          ) {
+            throw new Error('Solo il creatore o l’admin possono chiudere un sondaggio.');
+          }
           if (snapshot.data().status === 'closed') return false;
           transaction.update(ref, {
             status: 'closed',
@@ -2437,10 +2437,15 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
 
       async deletePoll(pollId) {
         const actor = await currentActor();
-        if (!isAdminEmail(actor.email)) {
-          throw new Error('Solo l’admin può eliminare un sondaggio.');
-        }
         const db = getFirebaseDb();
+        const pollSnapshot = await getDoc(doc(db, 'polls', pollId));
+        if (!pollSnapshot.exists()) throw new Error('Sondaggio non trovato.');
+        if (
+          !isAdminEmail(actor.email) &&
+          pollSnapshot.data().createdBy !== actor.uid
+        ) {
+          throw new Error('Solo il creatore o l’admin possono eliminare un sondaggio.');
+        }
         const [drivers, requests, events] = await Promise.all([
           getDocs(collection(db, 'polls', pollId, 'carDrivers')),
           getDocs(collection(db, 'polls', pollId, 'rideRequests')),

@@ -149,7 +149,7 @@ finché l'utente sceglie preset/iniziale).
   header: Panoramica/Membri/Partite/Sondaggi/Pagelle), membri/
   sospensioni/avatar, forfait con promozione lista attesa, esterno
   sostituto, correzioni presenze/squadre/slot/tabellini, formato sicuro
-  solo programmata, sondaggi e pagelle. Creatore modifica la propria non
+  solo programmata e pagelle; sondaggi creabili/ricreabili da ogni membro attivo, chiusura/eliminazione creatore o admin. Creatore modifica la propria non
   conclusa, numero esterni e risultato; admin segna/modifica risultato e
   corregge gol di tutti; creatore/admin correggono gli autogol.
   Ogni giocante scrive solo le proprie chiavi `goalsByUser` e
@@ -167,16 +167,19 @@ finché l'utente sceglie preset/iniziale).
   resize/orientation/visualViewport e, in standalone, colma scarti
   safe-area plausibili con lo schermo logico. HTML/body/root/AppShell
   usano la variabile e lo sfondo gradiente arriva al bordo inferiore;
-  dock e contenuti mantengono `env(safe-area-inset-bottom)`.
+  dock principale/Admin abbassate di circa 11px (`max(2px, safe-area - 3px)`, sopra home indicator) e padding contenuti ridotti in pari misura.
 - Flusso partita Beta 0.9: `scheduled` terminata → creatore/admin
   segnano `score`, `resultEntered`, `playedPlayerIds`, `teamAssignments`
   congelate dalla formazione e `guestGoalsByGuest` esterni 5v5 → ogni
   giocante dichiara propri gol e autogol (`goalsByUser` chiave assente =
   mancante, `ownGoalsByUser` insieme), creatore/admin correggono
   autogol (anche esterni temporanei `guestOwnGoalsByGuest`) e admin tutti i gol → `domain/resultGoals.ts` verifica
-  dichiarazioni complete e somme Bianchi/Neri o Brotherhood 8v8,
+  dichiarazioni interne complete e somme Bianchi/Neri o Brotherhood 8v8,
   contando gli autogol per gli avversari (8v8: autogol Brotherhood
-  agli Esterni, somma Brotherhood intatta) →
+  agli Esterni, somma Brotherhood intatta). Senza esterni temporanei in
+  una squadra la somma deve essere esatta; con esterni può essere
+  inferiore (`guestAttributedGoals`, nessun blocco), mentre l'eccesso
+  blocca sempre →
   solo admin apre pagelle 3–12 ore (sblocco somme solo con
   `goalsOverrideReason` visibile) → `voting` segreto: membri giocanti votano/modificano, vedono solo
   progresso/chi ha votato (`votedPlayerIds`) e i propri voti; rules negano
@@ -274,7 +277,7 @@ valida evento/stato/attore/destinatari da Firestore, registra
 consentire cambi scelta successivi, decifra le subscription con la chiave
 privata server e invia con `web-push`. Eventi: `newMatch` a tutti tranne
 creatore; `matchUpdated` ai confermati escluso editor; `newPoll`/
-`pollClosed` ai membri escluso admin; `rideRequested` all'autista;
+`pollClosed` ai membri escluso il creatore (admin incluso se non creatore); `rideRequested` all'autista;
 `rideBroadcastRequested` ai convocati della prossima partita escluso
 passeggero; `rideAccepted`/`rideRejected` al passeggero (diretta o
 offerta/rifiuto broadcast); `rideConfirmed` all'autista scelto;

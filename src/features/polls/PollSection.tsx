@@ -45,6 +45,7 @@ function PollCard({ poll }: { poll: MatchPoll }) {
   const totalVotes = results.reduce((sum, result) => sum + result.votes, 0);
   const myVote = authUser ? poll.votes[authUser.uid] : undefined;
   const nameById = new Map(friends.map((player) => [player.id, player.name]));
+  const canManagePoll = isAdmin || authUser?.uid === poll.createdBy;
 
   return (
     <article id={`poll-${poll.id}`} className="liquid-glass scroll-mt-4 rounded-[28px] p-4">
@@ -136,7 +137,7 @@ function PollCard({ poll }: { poll: MatchPoll }) {
       </>
       )}
 
-      {isAdmin && (
+      {canManagePoll && (
         <div className="mt-3 flex flex-wrap gap-2">
           {poll.kind === 'schedule' && winner && totalVotes > 0 && (
             <button
@@ -201,13 +202,14 @@ export function PollSection() {
   } = useBrotherhood();
   const canonical = selectCanonicalPolls(polls, upcomingMatch?.id);
   const [confirmDeleteDuplicates, setConfirmDeleteDuplicates] = useState(false);
-
-  const scrollToPoll = (pollId: string) => {
-    document
-      .getElementById(`poll-${pollId}`)
-      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  // Accordion esclusivo: sotto le icone si vede solo il tipo selezionato;
+  // toccare di nuovo la stessa icona chiude, un'altra sostituisce.
+  const [selectedPollKind, setSelectedPollKind] = useState<PollKind | null>(null);
+  const [recreatingKind, setRecreatingKind] = useState<PollKind | null>(null);
+  const togglePollKind = (kind: PollKind) => {
+    setRecreatingKind(null);
+    setSelectedPollKind((current) => (current === kind ? null : kind));
   };
-  const [showForm, setShowForm] = useState(false);
   const [question, setQuestion] = useState('Quando giochiamo la prossima partita?');
   const [options, setOptions] = useState<OptionDraft[]>([emptyOption(), emptyOption()]);
 
@@ -222,7 +224,7 @@ export function PollSection() {
     const question = upcomingMatch
       ? `${SHOWER_POLL_QUESTION.replace('?', '')} dopo la partita di ${upcomingMatch.dateLabel.toLowerCase()} alle ${upcomingMatch.time} a ${upcomingMatch.location}?`
       : SHOWER_POLL_QUESTION;
-    await handleCreatePoll(
+    const created = await handleCreatePoll(
       question.slice(0, 120),
       [
         { isoDate: '', time: '', location: '', label: 'Sì' },
@@ -231,6 +233,7 @@ export function PollSection() {
       'yesNo',
       upcomingMatch?.id,
     );
+    if (created) setRecreatingKind(null);
   };
 
   const createCarpoolPoll = async () => {
@@ -238,13 +241,14 @@ export function PollSection() {
     const question = upcomingMatch
       ? `${CARPOOL_POLL_QUESTION.replace('?', '')} per ${upcomingMatch.dateLabel.toLowerCase()} alle ${upcomingMatch.time} a ${upcomingMatch.location}?`
       : CARPOOL_POLL_QUESTION;
-    await handleCreatePoll(question.slice(0, 120), [], 'carpool', upcomingMatch?.id);
+    const created = await handleCreatePoll(question.slice(0, 120), [], 'carpool', upcomingMatch?.id);
+    if (created) setRecreatingKind(null);
   };
 
   const submit = async () => {
     const created = await handleCreatePoll(question, options, 'schedule', upcomingMatch?.id);
     if (created) {
-      setShowForm(false);
+      setRecreatingKind(null);
       setOptions([emptyOption(), emptyOption()]);
       setQuestion('Quando giochiamo la prossima partita?');
     }
@@ -257,11 +261,11 @@ export function PollSection() {
           <BarChart3 className="h-4 w-4 text-emerald-300" /> Sondaggi
         </h4>
         <p className="mt-0.5 text-[12px] text-slate-400">
-          Uno per tipo, riferiti alla prossima partita. Scelte modificabili, risultati con nomi.
+          Tocca un’icona per aprire quel sondaggio, toccala di nuovo per chiuderlo. Uno per tipo, riferiti alla prossima partita.
         </p>
       </div>
 
-      {isAdmin && !showForm && (
+      {(
         <div className="grid grid-cols-3 gap-2" role="group" aria-label="Crea sondaggio">
           {(
             [
@@ -270,44 +274,47 @@ export function PollSection() {
                 icon: <CalendarPlus className="h-5 w-5 text-emerald-300" />,
                 title: 'Giorno/orario',
                 subtitle: 'Prossima partita',
-                onCreate: () => setShowForm(true),
               },
               {
                 kind: 'yesNo' as PollKind,
                 icon: <Droplets className="h-5 w-5 text-cyan-300" />,
                 title: 'Doccia',
                 subtitle: upcomingMatch ? 'Spogliatoio Sì/No' : 'Serve la partita',
-                onCreate: () => void createShowerPoll(),
               },
               {
                 kind: 'carpool' as PollKind,
                 icon: <Car className="h-5 w-5 text-amber-300" />,
                 title: 'Auto',
                 subtitle: upcomingMatch ? 'Richiedi passaggio' : 'Serve la partita',
-                onCreate: () => void createCarpoolPoll(),
               },
             ]
           ).map((action) => {
             const existing = canonical.byKind[action.kind];
-            const needsMatch = action.kind !== 'schedule' && !upcomingMatch;
             const isOpen = existing?.status === 'open';
+            const selected = selectedPollKind === action.kind;
             return (
               <button
                 key={action.kind}
                 type="button"
-                disabled={pollSaving || needsMatch}
-                onClick={() =>
-                  existing && isOpen ? scrollToPoll(existing.id) : action.onCreate()
-                }
-                className="liquid-glass flex min-h-[76px] flex-col items-center justify-center gap-1 rounded-[22px] px-2 py-3 text-center text-white transition active:scale-[0.98] disabled:opacity-50"
+                aria-expanded={selected}
+                aria-pressed={selected}
+                aria-controls="poll-accordion-panel"
+                onClick={() => togglePollKind(action.kind)}
+                className={`liquid-glass flex min-h-[76px] flex-col items-center justify-center gap-1 rounded-[22px] px-2 py-3 text-center text-white transition active:scale-[0.98] ${
+                  selected
+                    ? 'border-emerald-300/60 bg-emerald-400/15 ring-1 ring-emerald-300/50'
+                    : 'border-white/10'
+                }`}
               >
                 {action.icon}
                 <span className="text-xs font-extrabold leading-tight">{action.title}</span>
                 <span className="text-[10px] font-semibold leading-tight text-slate-400">
                   {existing && isOpen
-                    ? 'Vedi sondaggio'
+                    ? selected
+                      ? 'Aperto · Tocca per chiudere'
+                      : 'Aperto'
                     : existing
-                      ? 'Chiuso · Ricrea'
+                      ? 'Chiuso'
                       : action.subtitle}
                 </span>
               </button>
@@ -316,50 +323,8 @@ export function PollSection() {
         </div>
       )}
 
-      {isAdmin && canonical.duplicates.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-amber-300/30 bg-amber-400/10 px-3 py-2.5">
-          <p className="min-w-0 flex-1 text-[11px] font-semibold text-amber-100">
-            {canonical.duplicates.length}{' '}
-            {canonical.duplicates.length === 1
-              ? 'sondaggio duplicato o di una vecchia partita è nascosto.'
-              : 'sondaggi duplicati o di vecchie partite sono nascosti.'}
-          </p>
-          {confirmDeleteDuplicates ? (
-            <>
-              <button
-                type="button"
-                disabled={pollSaving}
-                onClick={() =>
-                  void handleDeleteDuplicatePolls(
-                    canonical.duplicates.map((poll) => poll.id),
-                  )
-                }
-                className="rounded-full bg-rose-500/25 px-2.5 py-1.5 text-[11px] font-extrabold text-rose-100 disabled:opacity-50"
-              >
-                Conferma elimina
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmDeleteDuplicates(false)}
-                className="rounded-full bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-white"
-              >
-                Annulla
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setConfirmDeleteDuplicates(true)}
-              className="rounded-full bg-white/10 px-2.5 py-1.5 text-[11px] font-extrabold text-white"
-            >
-              Elimina duplicati
-            </button>
-          )}
-        </div>
-      )}
-
-      {isAdmin && showForm && (
-        <div className="liquid-glass rounded-[28px] p-4">
+      {selectedPollKind === 'schedule' && (!canonical.byKind.schedule || recreatingKind === 'schedule') && (
+        <div id="poll-accordion-panel" className="liquid-glass rounded-[28px] p-4">
           <label className="block text-[12px] font-semibold text-slate-300" htmlFor="poll-question">
             Domanda
           </label>
@@ -431,7 +396,7 @@ export function PollSection() {
           <div className="mt-3 grid grid-cols-2 gap-2">
             <button
               type="button"
-              onClick={() => setShowForm(false)}
+              onClick={() => { setRecreatingKind(null); setSelectedPollKind(null); }}
               className="rounded-2xl border border-white/15 bg-white/10 py-2.5 text-xs font-bold text-white"
             >
               Annulla
@@ -448,17 +413,103 @@ export function PollSection() {
         </div>
       )}
 
-      {canonical.polls.length === 0 && !showForm ? (
-        <div className="liquid-glass-subtle rounded-[24px] p-4 text-xs text-slate-300">
-          {isAdmin
-            ? upcomingMatch
-              ? 'Nessun sondaggio per la prossima partita: creane uno giorno/orario, doccia Sì/No o passaggi in auto.'
-              : 'Nessuna prossima partita: puoi creare il sondaggio giorno/orario per sceglierla.'
-            : 'Nessun sondaggio attivo per la prossima partita.'}
+      {selectedPollKind && !(selectedPollKind === 'schedule' && (!canonical.byKind.schedule || recreatingKind === 'schedule')) && (
+        <div id="poll-accordion-panel" className="space-y-3">
+          {(() => {
+            const existing = canonical.byKind[selectedPollKind];
+            const recreating = recreatingKind === selectedPollKind;
+            if (existing && !recreating) {
+              return (
+                <>
+                  <PollCard poll={existing} />
+                  {existing.status !== 'open' && (
+                    <button
+                      type="button"
+                      disabled={pollSaving}
+                      onClick={() => setRecreatingKind(selectedPollKind)}
+                      className="liquid-btn-emerald w-full rounded-2xl py-2.5 text-xs font-bold text-white disabled:opacity-50"
+                    >
+                      Ricrea sondaggio
+                    </button>
+                  )}
+                </>
+              );
+            }
+            if (selectedPollKind === 'schedule') return null;
+            const needsMatch = !upcomingMatch;
+            return (
+              <div className="liquid-glass rounded-[28px] p-4">
+                <h5 className="text-sm font-bold text-white">
+                  {selectedPollKind === 'yesNo' ? 'Doccia spogliatoio Sì/No' : 'Chi viene in auto?'}
+                </h5>
+                <p className="mt-1 text-[12px] leading-relaxed text-slate-400">
+                  {needsMatch
+                    ? 'Serve prima la prossima partita: questo sondaggio si riferisce a quella.'
+                    : selectedPollKind === 'yesNo'
+                      ? `Sondaggio Sì/No per la partita di ${upcomingMatch.dateLabel.toLowerCase()} alle ${upcomingMatch.time} a ${upcomingMatch.location}.`
+                      : `Passaggi per la partita di ${upcomingMatch.dateLabel.toLowerCase()} alle ${upcomingMatch.time} a ${upcomingMatch.location}: chi prende l’auto si segnala, gli altri richiedono un passaggio.`}
+                </p>
+                <button
+                  type="button"
+                  disabled={pollSaving || needsMatch}
+                  onClick={() =>
+                    void (selectedPollKind === 'yesNo' ? createShowerPoll() : createCarpoolPoll())
+                  }
+                  className="liquid-btn-emerald mt-3 w-full rounded-2xl py-2.5 text-xs font-bold text-white disabled:opacity-50"
+                >
+                  {pollSaving
+                    ? 'Pubblicazione…'
+                    : selectedPollKind === 'yesNo'
+                      ? 'Crea sondaggio doccia'
+                      : 'Crea sondaggio auto'}
+                </button>
+              </div>
+            );
+          })()}
         </div>
-      ) : (
-        canonical.polls.map((poll) => <PollCard key={poll.id} poll={poll} />)
       )}
+      {isAdmin && canonical.duplicates.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-amber-300/30 bg-amber-400/10 px-3 py-2.5">
+          <p className="min-w-0 flex-1 text-[11px] font-semibold text-amber-100">
+            {canonical.duplicates.length}{' '}
+            {canonical.duplicates.length === 1
+              ? 'sondaggio duplicato o di una vecchia partita è nascosto.'
+              : 'sondaggi duplicati o di vecchie partite sono nascosti.'}
+          </p>
+          {confirmDeleteDuplicates ? (
+            <>
+              <button
+                type="button"
+                disabled={pollSaving}
+                onClick={() =>
+                  void handleDeleteDuplicatePolls(
+                    canonical.duplicates.map((poll) => poll.id),
+                  )
+                }
+                className="rounded-full bg-rose-500/25 px-2.5 py-1.5 text-[11px] font-extrabold text-rose-100 disabled:opacity-50"
+              >
+                Conferma elimina
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteDuplicates(false)}
+                className="rounded-full bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-white"
+              >
+                Annulla
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmDeleteDuplicates(true)}
+              className="rounded-full bg-white/10 px-2.5 py-1.5 text-[11px] font-extrabold text-white"
+            >
+              Elimina duplicati
+            </button>
+          )}
+        </div>
+      )}
+
     </section>
   );
 }

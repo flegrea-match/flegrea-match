@@ -18,8 +18,9 @@ import type { MatchRecord } from '../../domain/types';
  *
  * Creatore/admin segnano il risultato; ogni giocante dichiara solo i
  * propri gol e autogol; creatore/admin correggono gli autogol,
- * l'admin corregge tutti i gol e apre le pagelle solo
- * quando dichiarazioni e somme per squadra quadrano.
+ * l'admin corregge tutti i gol e apre le pagelle quando le
+ * dichiarazioni interne sono complete e non ci sono eccessi; con
+ * esterni temporanei i gol mancanti restano attribuiti a loro.
  */
 export function ResultGoalsSection({ match }: { match: MatchRecord }) {
   const {
@@ -137,7 +138,11 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
               : 'border-amber-300/40 bg-amber-400/15 text-amber-200'
           }`}
         >
-          {check.readyToOpenVoting ? 'Gol quadrano' : 'Da completare'}
+          {check.readyToOpenVoting
+            ? check.teams.some((team) => team.guestAttributedGoals > 0)
+              ? 'Gol ok · esterni'
+              : 'Gol quadrano'
+            : 'Da completare'}
         </span>
       </div>
 
@@ -161,9 +166,11 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
               <p className="text-[11px] font-semibold text-slate-300">
                 {team.difference === 0
                   ? 'Somma esatta'
-                  : team.difference > 0
-                    ? `Mancano ${team.difference}`
-                    : `Eccesso ${Math.abs(team.difference)}`}
+                  : team.guestAttributedGoals > 0
+                    ? `${team.guestAttributedGoals} ${team.guestAttributedGoals === 1 ? 'gol attribuito' : 'gol attribuiti'} agli esterni`
+                    : team.difference > 0
+                      ? `Mancano ${team.difference}`
+                      : `Eccesso ${Math.abs(team.difference)}`}
               </p>
               {(() => {
                 const opponentOwnGoals = playedIds
@@ -195,15 +202,12 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
         </p>
       )}
 
-      {check.resultEntered && (check.missingPlayerIds.length > 0 || check.missingGuestIds.length > 0) && (
+      {check.resultEntered && check.missingPlayerIds.length > 0 && (
         <p className="rounded-2xl border border-amber-300/30 bg-amber-400/10 px-3 py-2 text-[12px] leading-relaxed text-amber-100">
           Mancano i gol di:{' '}
-          {[
-            ...check.missingPlayerIds.map((id) => playerById.get(id)?.name ?? 'Giocante'),
-            ...check.missingGuestIds.map(
-              (id) => `Esterno ${id.replace('guest-', '')}`,
-            ),
-          ].join(', ')}
+          {check.missingPlayerIds
+            .map((id) => playerById.get(id)?.name ?? 'Giocante')
+            .join(', ')}
           .
         </p>
       )}
@@ -319,18 +323,19 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
           {showAdminCorrection && (
             <div className="space-y-1.5">
               {playedPlayers.map((player) => (
-                <label
+                <div
                   key={player.id}
-                  className="flex items-center gap-2 rounded-xl bg-white/[0.04] px-2.5 py-2 text-xs font-bold text-white"
+                  className="flex flex-col gap-2 overflow-hidden rounded-xl bg-white/[0.04] p-2.5 text-xs font-bold text-white"
                 >
-                  <span className="min-w-0 flex-1 truncate">
+                  <span className="min-w-0 truncate">
                     {player.name}
                     <span className="ml-1.5 text-[10px] font-extrabold uppercase text-slate-400">
                       {labels[assignments[player.id] ?? 'teamA']}
                     </span>
                   </span>
+                  <div className="grid grid-cols-2 gap-2">
                   {isAdmin && (
-                    <label className="flex items-center gap-1 text-[10px] font-bold text-slate-400">
+                    <label className="flex min-w-0 items-center justify-between gap-2 rounded-lg bg-black/20 px-2 py-1 text-[11px] font-bold text-slate-300">
                       Gol
                       <input
                         aria-label={`Gol ${player.name}`}
@@ -346,7 +351,7 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
                             [player.id]: event.target.value,
                           }))
                         }
-                        className="liquid-input w-14 rounded-xl px-2 py-1.5 text-center text-sm font-extrabold text-white"
+                        className="liquid-input w-16 shrink-0 rounded-xl px-2 py-1.5 text-center text-sm font-extrabold text-white"
                       />
                     </label>
                   )}
@@ -365,10 +370,11 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
                           [player.id]: event.target.value,
                         }))
                       }
-                      className="liquid-input w-14 rounded-xl px-2 py-1.5 text-center text-sm font-extrabold text-white"
+                      className="liquid-input w-16 shrink-0 rounded-xl px-2 py-1.5 text-center text-sm font-extrabold text-white"
                     />
                   </label>
-                </label>
+                  </div>
+                </div>
               ))}
               {isAdmin && fixedGoalkeepersInGoal.map((fixedGoalkeeper) => (
                 <div key={fixedGoalkeeper.id} className="grid grid-cols-2 gap-2 rounded-xl border border-cyan-300/25 bg-cyan-400/[0.07] p-2.5">
@@ -384,18 +390,19 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
                 </div>
               ))}
               {guestIds.map((guestId) => (
-                <label
+                <div
                   key={guestId}
-                  className="flex items-center gap-2 rounded-xl bg-white/[0.04] px-2.5 py-2 text-xs font-bold text-white"
+                  className="flex flex-col gap-2 overflow-hidden rounded-xl bg-white/[0.04] p-2.5 text-xs font-bold text-white"
                 >
-                  <span className="min-w-0 flex-1 truncate">
+                  <span className="min-w-0 truncate">
                     Esterno {guestId.replace('guest-', '')}
                     <span className="ml-1.5 text-[10px] font-extrabold uppercase text-slate-400">
                       {labels[assignments[guestId] ?? 'teamA']}
                     </span>
                   </span>
+                  <div className="grid grid-cols-2 gap-2">
                   {isAdmin && (
-                    <label className="flex items-center gap-1 text-[10px] font-bold text-slate-400">
+                    <label className="flex min-w-0 items-center justify-between gap-2 rounded-lg bg-black/20 px-2 py-1 text-[11px] font-bold text-slate-300">
                       Gol
                       <input
                         aria-label={`Gol esterno ${guestId.replace('guest-', '')}`}
@@ -411,7 +418,7 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
                             [guestId]: event.target.value,
                           }))
                         }
-                        className="liquid-input w-14 rounded-xl px-2 py-1.5 text-center text-sm font-extrabold text-white"
+                        className="liquid-input w-16 shrink-0 rounded-xl px-2 py-1.5 text-center text-sm font-extrabold text-white"
                       />
                     </label>
                   )}
@@ -430,10 +437,11 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
                           [guestId]: event.target.value,
                         }))
                       }
-                      className="liquid-input w-14 rounded-xl px-2 py-1.5 text-center text-sm font-extrabold text-white"
+                      className="liquid-input w-16 shrink-0 rounded-xl px-2 py-1.5 text-center text-sm font-extrabold text-white"
                     />
                   </label>
-                </label>
+                  </div>
+                </div>
               ))}
               <button
                 type="button"
@@ -538,7 +546,7 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
             >
               {check.readyToOpenVoting
                 ? `Apri pagelle per ${duration} ore`
-                : 'Pagelle bloccate: gol da completare/quadrare'}
+                : 'Pagelle bloccate: controlla gol e dichiarazioni'}
             </button>
             {!check.readyToOpenVoting && check.resultEntered && (
               <div className="mt-2 space-y-2 rounded-2xl border border-rose-400/30 bg-rose-500/[0.08] p-3">
@@ -550,7 +558,7 @@ export function ResultGoalsSection({ match }: { match: MatchRecord }) {
                   value={overrideReason}
                   onChange={(event) => setOverrideReason(event.target.value)}
                   maxLength={240}
-                  placeholder="Motivo sblocco, es. gol esterno non attribuibile"
+                  placeholder="Motivo sblocco, es. tabellino non ricostruibile"
                   className="liquid-input w-full rounded-2xl px-3 py-2.5 text-xs font-semibold text-white placeholder:text-slate-500"
                 />
                 {!confirmOverride ? (

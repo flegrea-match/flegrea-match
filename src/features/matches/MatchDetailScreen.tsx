@@ -15,7 +15,6 @@ import { getMatchMvps } from '../../domain/playerInsights';
 import { getDerivedMatchState } from '../../domain/matchState';
 import { getEffectiveMatchRole, sortPlayersByMatchRole } from '../../domain/matchRoles';
 import {
-  getMemberCapacity,
   getPlayedPlayerIds,
   getSelectedPlayerIds,
   getSelectionStatus,
@@ -78,7 +77,6 @@ export function MatchDetailScreen() {
   const waitlist = waitlistIds
     .map((id) => playerById.get(id))
     .filter((player): player is Player => Boolean(player));
-  const capacity = getMemberCapacity(match.mode, match.guestCount);
   const mySelectionStatus = authUser
     ? getSelectionStatus(match, authUser.uid)
     : { kind: 'not-confirmed' as const };
@@ -210,9 +208,6 @@ export function MatchDetailScreen() {
                   : 'Tutti i membri possono formare le squadre: tocca un giocatore o un esterno, poi uno slot libero.'}
               </p>
             </div>
-            <span className="shrink-0 rounded-full bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
-              {listedPlayers.length}/{capacity} {hasPlayedList ? 'giocanti' : 'convocati'}
-            </span>
           </div>
 
           <MatchPitch
@@ -231,60 +226,24 @@ export function MatchDetailScreen() {
           />
         </section>
 
-        <section className="liquid-glass-subtle space-y-2 rounded-[24px] p-4">
-          <div className="flex items-center justify-between gap-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300">
-              {hasPlayedList ? 'Giocanti' : 'Convocati'} {listedPlayers.length}/{capacity}
-            </h3>
-            {match.status === 'scheduled' && (
-              <span className={`rounded-full border px-2.5 py-1 text-[12px] font-bold ${mySelectionStatus.kind === 'selected' ? 'border-emerald-300/40 bg-emerald-400/15 text-emerald-200' : mySelectionStatus.kind === 'waitlist' ? 'border-amber-300/40 bg-amber-400/15 text-amber-200' : 'border-white/15 bg-white/10 text-slate-300'}`}>
-                {mySelectionStatus.kind === 'selected'
-                  ? 'Convocato'
-                  : mySelectionStatus.kind === 'waitlist'
-                    ? `Lista d’attesa #${mySelectionStatus.position}`
-                    : 'Non confermato'}
-              </span>
+        {match.status === 'scheduled' && waitlist.length > 0 && (
+          <section className="liquid-glass-subtle rounded-[24px] px-4 py-3">
+            <p className="text-[12px] leading-relaxed text-slate-300">
+              <strong className="text-amber-300">Lista d’attesa:</strong>{' '}
+              {waitlist
+                .map(
+                  (player, index) =>
+                    `${index + 1}. ${player.name} (${getEffectiveMatchRole(match, player)})`,
+                )
+                .join(' · ')}
+            </p>
+            {mySelectionStatus.kind === 'waitlist' && (
+              <p className="mt-1 text-[11px] text-slate-500">
+                Sei in lista d’attesa #{mySelectionStatus.position}: finché non sali tra i convocati non puoi occupare uno slot del campo.
+              </p>
             )}
-          </div>
-          {listedPlayers.length ? (
-            <div className="flex flex-wrap gap-1.5">
-              {listedPlayers.map((player) => (
-                <span
-                  key={player.id}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-1 text-[12px] font-semibold text-slate-200"
-                >
-                  {player.name}
-                  <span className="rounded-full bg-emerald-400/15 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-300">
-                    {getEffectiveMatchRole(match, player)}
-                  </span>
-                </span>
-              ))}
-            </div>
-          ) : (
-            <p className="text-[12px] text-slate-300">Nessun convocato ancora.</p>
-          )}
-          {match.status === 'scheduled' && (
-            <>
-              <p className="text-[12px] text-slate-400">
-                <strong className="text-amber-300">Lista d’attesa:</strong>{' '}
-                {waitlist.length
-                  ? waitlist
-                      .map(
-                        (player, index) =>
-                          `${index + 1}. ${player.name} (${getEffectiveMatchRole(match, player)})`,
-                      )
-                      .join(' · ')
-                  : 'nessuno'}
-              </p>
-              <p className="text-[11px] text-slate-500">
-                Entrano in campo i primi che confermano; se un convocato si ritira, sale il primo in lista d’attesa.
-                {mySelectionStatus.kind === 'waitlist'
-                  ? ' Finché sei in lista d’attesa non puoi occupare uno slot del campo.'
-                  : ''}
-              </p>
-            </>
-          )}
-        </section>
+          </section>
+        )}
 
         <MatchManagementSection
           key={`${match.id}-${match.isoDate}-${match.time}-${match.location}`}

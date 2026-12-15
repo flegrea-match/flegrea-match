@@ -63,6 +63,21 @@ service cloud.firestore {
           .hasOnly([request.auth.uid]);
     }
 
+    function pollData(pollId) {
+      return get(/databases/$(database)/documents/polls/$(pollId)).data;
+    }
+
+    // Pulizia sotto-collezioni/eventi: creatore/admin, oppure qualsiasi
+    // membro attivo quando ricrea un sondaggio già chiuso.
+    function canCleanPoll(pollId) {
+      return isAdmin()
+        || (isActive()
+          && pollId is string
+          && exists(/databases/$(database)/documents/polls/$(pollId))
+          && (pollData(pollId).get('createdBy', '') == request.auth.uid
+            || pollData(pollId).get('status', '') == 'closed'));
+    }
+
     // Profili: lettura membri; proprio profilo o admin in scrittura.
     // suspended e isFixedGoalkeeper li cambia solo l'admin.
     match /users/{uid} {
@@ -245,22 +260,50 @@ service cloud.firestore {
       }
     }
 
-    // Sondaggi: gestione admin; membri votano solo la propria chiave.
+    // Sondaggi: ogni membro attivo crea/ricrea a proprio nome (uno per
+    // tipo prossima partita, id deterministico lato app); chiusura ed
+    // eliminazione creatore o admin; voto solo propria chiave.
     match /polls/{pollId} {
       allow read: if isActive();
 
-      allow create: if isAdmin()
+      allow create: if isActive()
         && request.resource.data.get('createdBy', '') == request.auth.uid
         && request.resource.data.get('groupId', '') == 'brotherhood'
-        && request.resource.data.get('status', '') == 'open';
+        && request.resource.data.get('status', '') == 'open'
+        && request.resource.data.get('votes', {}).size() == 0
+        && request.resource.data.get('notificationVersion', -1) == 0;
 
       allow update: if isAdmin()
+        // Voto personale.
         || (isActive()
           && resource.data.get('status', '') == 'open'
           && onlyChanged(['votes', 'updatedAt'])
-          && ownMapKeyOnly('votes'));
+          && ownMapKeyOnly('votes'))
+        // Chiusura da parte del creatore.
+        || (isActive()
+          && resource.data.get('createdBy', '') == request.auth.uid
+          && resource.data.get('status', '') == 'open'
+          && request.resource.data.get('status', '') == 'closed'
+          && onlyChanged([
+            'status', 'closedAt', 'notificationVersion', 'updatedAt'
+          ]))
+        // Ricreazione di un sondaggio chiuso da un membro attivo:
+        // stesso tipo/partita, nuovo creatore = chiamante, voti azzerati.
+        || (isActive()
+          && resource.data.get('status', '') == 'closed'
+          && request.resource.data.get('status', '') == 'open'
+          && request.resource.data.get('createdBy', '') == request.auth.uid
+          && request.resource.data.get('groupId', '') == 'brotherhood'
+          && request.resource.data.get('kind', '')
+            == resource.data.get('kind', '')
+          && request.resource.data.get('linkedMatchId', null)
+            == resource.data.get('linkedMatchId', null)
+          && request.resource.data.get('votes', {}).size() == 0
+          && request.resource.data.get('notificationVersion', -1) == 0);
 
-      allow delete: if isAdmin();
+      allow delete: if isAdmin()
+        || (isActive()
+          && resource.data.get('createdBy', '') == request.auth.uid);
 
       match /carDrivers/{uid} {
         allow read: if isActive();
@@ -268,7 +311,8 @@ service cloud.firestore {
           || (isActive()
             && isSelf(uid)
             && request.resource.data.get('uid', '') == uid);
-        allow delete: if isAdmin() || (isActive() && isSelf(uid));
+        allow delete: if canCleanPoll(pollId)
+          || (isActive() && isSelf(uid));
       }
 
       match /rideRequests/{passengerUid} {
@@ -307,7 +351,7 @@ service cloud.firestore {
             ])
             && ownMapKeyOnly('responses'));
 
-        allow delete: if isAdmin()
+        allow delete: if canCleanPoll(pollId)
           || (isActive()
             && (isSelf(passengerUid)
               || resource.data.get('driverUid', '') == request.auth.uid));
@@ -327,9 +371,11 @@ service cloud.firestore {
           && resource.data.get('uid', '') == request.auth.uid);
     }
 
-    // Dedupe push: creazione a proprio nome, lettura/cancellazione admin.
+    // Dedupe push: creazione a proprio nome; lettura/cancellazione admin
+    // o creatore/ricreatore del sondaggio per la pulizia del ciclo.
     match /notificationEvents/{eventId} {
-      allow read, delete: if isAdmin();
+      allow read, delete: if isAdmin()
+        || canCleanPoll(resource.data.get('pollId', ''));
       allow create: if isActive()
         && request.resource.data.get('uid', '') == request.auth.uid;
       allow update: if false;
