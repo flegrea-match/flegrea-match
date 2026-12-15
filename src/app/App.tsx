@@ -10,6 +10,7 @@ import { MatchesScreen } from '../features/matches/MatchesScreen';
 import { ResultScreen } from '../features/matches/ResultScreen';
 import { OnboardingScreen } from '../features/onboarding/OnboardingScreen';
 import { ProfileScreen } from '../features/profile/ProfileScreen';
+import { AdminSection } from '../features/admin/AdminSection';
 import { BrotherhoodProvider } from './BrotherhoodContext';
 import { useBrotherhood } from './useBrotherhood';
 
@@ -48,6 +49,7 @@ function AppScreens() {
       {!loading && screenMode === 'matchDetail' && <MatchDetailScreen />}
       {!loading && screenMode === 'createMatch' && <CreateMatchScreen />}
       {!loading && screenMode === 'result' && <ResultScreen key={resultMatch?.id ?? 'none'} />}
+      {!loading && screenMode === 'admin' && <AdminSection />}
       {!loading && screenMode === 'app' && (
         <div className="relative z-10 flex-1 flex flex-col overflow-hidden">
           <TopBar />

@@ -9,7 +9,7 @@ export type Role = 'POR' | 'DIF' | 'EST' | 'CEN' | 'ATT';
 export type MatchMode = '5v5' | '8v8';
 export type MatchStatus = 'scheduled' | 'voting' | 'completed';
 export type RsvpStatus = 'in' | 'maybe' | 'out';
-export type ScreenMode = 'auth' | 'onboarding' | 'app' | 'matchDetail' | 'createMatch' | 'result' | 'suspended';
+export type ScreenMode = 'auth' | 'onboarding' | 'app' | 'admin' | 'matchDetail' | 'createMatch' | 'result' | 'suspended';
 export type AppTab = 'home' | 'matches' | 'stats' | 'profile';
 export type StatSortKey = 'mediaVoto' | 'mediaFantavoto' | 'gol' | 'presenze';
 
@@ -245,6 +245,8 @@ export type PollStatus = 'open' | 'closed';
 export type PollKind = 'schedule' | 'yesNo' | 'carpool';
 
 export type RideRequestStatus = 'pending' | 'accepted' | 'rejected';
+export type RideRequestMode = 'direct' | 'broadcast';
+export type RideBroadcastResponse = 'accepted' | 'rejected';
 
 /** Disponibilità auto in `polls/{pollId}/carDrivers/{uid}`. */
 export interface CarDriver {
@@ -256,8 +258,13 @@ export interface CarDriver {
 /** Richiesta passaggio in `polls/{pollId}/rideRequests/{passengerUid}`. */
 export interface RideRequest {
   passengerUid: string;
+  /** Autista diretto/scelto; stringa vuota per broadcast non ancora assegnata. */
   driverUid: string;
   status: RideRequestStatus;
+  /** Assente nei documenti legacy = richiesta diretta. */
+  mode?: RideRequestMode;
+  /** Offerte/rifiuti alla richiesta broadcast: uid rispondente -> esito. */
+  responses?: Record<string, RideBroadcastResponse>;
   /** Incrementata a ogni cambio scelta/stato: dedupe push mirate. */
   version: number;
   createdAtMs?: number;
@@ -274,6 +281,8 @@ export interface RideRequestChange {
   version: number;
   driverUid: string;
   status: RideRequestStatus;
+  mode?: RideRequestMode;
+  responderUid?: string;
 }
 
 export interface PollOption {

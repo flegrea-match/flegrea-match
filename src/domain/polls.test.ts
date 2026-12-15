@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getPollResults, getWinningPollOption, validateCarpoolPollInput, validatePollInput, validateYesNoPollInput, buildPollDocumentData } from './polls';
+import { deterministicPollId, getPollResults, getWinningPollOption, selectCanonicalPolls, validateCarpoolPollInput, validatePollInput, validateYesNoPollInput, buildPollDocumentData } from './polls';
 import type { MatchPoll } from './types';
 
 describe('sondaggio prossima partita', () => {
@@ -115,5 +115,54 @@ describe('payload createPoll compatibile con firestore.rules', () => {
     expect(carpool).not.toHaveProperty('linkedMatchId');
     expect(carpool.options).toEqual([]);
     expect(carpool.votes).toEqual({});
+  });
+});
+
+
+describe('uno solo per tipo e prossima partita', () => {
+  const base: MatchPoll = {
+    id: 'x', groupId: 'brotherhood', question: 'Q?', createdBy: 'admin',
+    createdByName: 'Domenico', status: 'open', options: [], votes: {},
+  };
+
+  it('id deterministico per partita e schedule senza partita', () => {
+    expect(deterministicPollId('yesNo', 'match-1')).toBe('next-match-1-yesNo');
+    expect(deterministicPollId('carpool', 'match-1')).toBe('next-match-1-carpool');
+    expect(deterministicPollId('schedule', 'match-1')).toBe('next-match-1-schedule');
+    expect(deterministicPollId('schedule')).toBe('next-schedule-unlinked');
+  });
+
+  it('mostra un principale per tipo e nasconde duplicati/vecchie partite', () => {
+    const polls: MatchPoll[] = [
+      { ...base, id: 'doccia-vecchia', kind: 'yesNo', linkedMatchId: 'match-1', createdAtMs: 1 },
+      { ...base, id: 'next-match-1-yesNo', kind: 'yesNo', linkedMatchId: 'match-1', createdAtMs: 2 },
+      { ...base, id: 'doccia-altra-partita', kind: 'yesNo', linkedMatchId: 'match-0', createdAtMs: 3 },
+      { ...base, id: 'auto-senza-link', kind: 'carpool', createdAtMs: 4 },
+      { ...base, id: 'next-match-1-carpool', kind: 'carpool', linkedMatchId: 'match-1', createdAtMs: 5 },
+      { ...base, id: 'schedule-senza-link', kind: 'schedule', createdAtMs: 6 },
+    ];
+    const selection = selectCanonicalPolls(polls, 'match-1');
+    expect(selection.polls.map((poll) => poll.id)).toEqual([
+      'schedule-senza-link',
+      'next-match-1-yesNo',
+      'next-match-1-carpool',
+    ]);
+    expect(selection.duplicates.map((poll) => poll.id).sort()).toEqual([
+      'auto-senza-link',
+      'doccia-altra-partita',
+      'doccia-vecchia',
+    ]);
+  });
+
+  it('schedule collegato vince su schedule senza link; aperto vince su chiuso', () => {
+    const polls: MatchPoll[] = [
+      { ...base, id: 'next-schedule-unlinked', kind: 'schedule', createdAtMs: 10 },
+      { ...base, id: 'next-match-1-schedule', kind: 'schedule', linkedMatchId: 'match-1', status: 'closed', createdAtMs: 1 },
+      { ...base, id: 'doccia-chiusa-nuova', kind: 'yesNo', linkedMatchId: 'match-1', status: 'closed', createdAtMs: 10 },
+      { ...base, id: 'doccia-aperta-vecchia', kind: 'yesNo', linkedMatchId: 'match-1', createdAtMs: 1 },
+    ];
+    const selection = selectCanonicalPolls(polls, 'match-1');
+    expect(selection.byKind.schedule?.id).toBe('next-match-1-schedule');
+    expect(selection.byKind.yesNo?.id).toBe('doccia-aperta-vecchia');
   });
 });

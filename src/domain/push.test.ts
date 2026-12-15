@@ -126,6 +126,29 @@ describe('notifiche push Brotherhood', () => {
         driverName: 'Andrea',
       }).title,
     ).toBe('Passaggio rifiutato');
+    expect(
+      buildRidePushNotification('rideBroadcastRequested', {
+        pollId: 'poll-1',
+        passengerName: 'Luca',
+        driverName: '',
+      }),
+    ).toMatchObject({ title: 'Chi dà un passaggio? 🚗', url: '/?view=polls' });
+    expect(
+      buildRidePushNotification('rideAccepted', {
+        pollId: 'poll-1',
+        passengerName: 'Luca',
+        driverName: 'Andrea',
+        broadcast: true,
+      }).body,
+    ).toContain('Sceglilo in app');
+    expect(
+      buildRidePushNotification('rideConfirmed', {
+        pollId: 'poll-1',
+        passengerName: 'Luca',
+        driverName: 'Andrea',
+        broadcast: true,
+      }).body,
+    ).toContain('ha scelto te');
   });
 
   it('costruisce testi e deep link server-side dai dati partita', () => {

@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   BarChart3,
   CalendarDays,
+  LayoutDashboard,
   ClipboardList,
   ExternalLink,
   Search,
@@ -24,6 +26,7 @@ import {
 import { isFixedGoalkeeperInGoal } from '../../domain/goalkeeper';
 import { getPlayedPlayerIds } from '../../domain/selection';
 import { isVotingExpired } from '../../domain/voting';
+import { selectCanonicalPolls } from '../../domain/polls';
 import type { MatchRecord, Player, Role, UserProfile } from '../../domain/types';
 import { PollSection } from '../polls/PollSection';
 import { ResultGoalsSection } from '../matches/ResultGoalsSection';
@@ -578,9 +581,11 @@ export function AdminSection() {
     friends,
     sortedMatches,
     polls,
+    upcomingMatch,
     now,
     dataError,
     openMatchDetail,
+    closeAdminPanel,
   } = useBrotherhood();
   const [tab, setTab] = useState<AdminTab>('overview');
   const [memberQuery, setMemberQuery] = useState('');
@@ -601,7 +606,8 @@ export function AdminSection() {
   );
   const votingOpen = sortedMatches.filter((match) => match.status === 'voting');
   const votingExpired = votingOpen.filter((match) => isVotingExpired(match, now));
-  const activePolls = polls.filter((poll) => poll.status === 'open');
+  const canonicalPolls = selectCanonicalPolls(polls, upcomingMatch?.id);
+  const activePolls = canonicalPolls.polls.filter((poll) => poll.status === 'open');
   const suspended = allProfiles.filter((profile) => profile.suspended);
   const incomplete = allProfiles.filter((profile) => !profile.isProfileCompleted);
   const upcoming = sortedMatches
@@ -657,84 +663,83 @@ export function AdminSection() {
       getDerivedMatchState(match, now).isEnded,
   );
 
-  const tabs: Array<{ id: AdminTab; label: string; badge?: number }> = [
-    { id: 'overview', label: 'Panoramica', badge: urgentMatches.length },
-    { id: 'members', label: 'Membri', badge: suspended.length + incomplete.length },
-    { id: 'matches', label: 'Partite', badge: endedScheduled.length },
-    { id: 'polls', label: 'Sondaggi', badge: activePolls.length },
-    { id: 'pagelle', label: 'Pagelle', badge: votingOpen.length + readyToOpen.length },
+  const tabs: Array<{
+    id: AdminTab;
+    label: string;
+    icon: typeof LayoutDashboard;
+    badge?: number;
+  }> = [
+    { id: 'overview', label: 'Panoramica', icon: LayoutDashboard, badge: urgentMatches.length },
+    { id: 'members', label: 'Membri', icon: Users, badge: suspended.length + incomplete.length },
+    { id: 'matches', label: 'Partite', icon: CalendarDays, badge: endedScheduled.length },
+    { id: 'polls', label: 'Sondaggi', icon: BarChart3, badge: activePolls.length },
+    { id: 'pagelle', label: 'Pagelle', icon: Star, badge: votingOpen.length + readyToOpen.length },
   ];
+  const activeTabIndex = tabs.findIndex((item) => item.id === tab);
 
   return (
-    <section
-      className="liquid-glass space-y-4 rounded-[32px] p-4 text-left"
+    <div
+      className="relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden text-left"
       aria-label="Pannello admin Domenico"
     >
-      <header>
-        <h3 className="flex items-center gap-2 text-base font-extrabold text-white">
-          <ShieldCheck className="h-5 w-5 text-amber-300" /> Pannello admin
-        </h3>
-        <p className="mt-1 text-xs leading-relaxed text-slate-400">
-          Solo Domenico. Risolvi qui forfait, tabellini e pagelle a metà
-          senza Firebase Console; account Auth e password altrui restano
-          nei collegamenti sotto.
-        </p>
-        <p
-          className={`mt-2 rounded-2xl border px-3 py-2 text-[11px] font-semibold leading-relaxed ${
-            dataError
-              ? 'border-rose-400/40 bg-rose-500/15 text-rose-100'
-              : 'border-emerald-300/30 bg-emerald-400/10 text-emerald-100'
-          }`}
-        >
-          {dataError
-            ? `Permessi/dati: errore rilevato (${dataError}). Controlla regole Firestore pubblicate.`
-            : 'Permessi: accesso admin attivo e dati caricati. Se un’azione dà “missing permission”, le regole Firestore pubblicate non sono aggiornate.'}
-        </p>
-        <div className="mt-2 grid grid-cols-2 gap-2">
-          <a
-            href={FIREBASE_AUTH_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 px-3 py-2.5 text-[11px] font-extrabold text-white"
+      <header className="shrink-0 px-4 pt-[calc(env(safe-area-inset-top)+32px)] pb-3">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            aria-label="Torna al Profilo"
+            onClick={closeAdminPanel}
+            className="liquid-glass-subtle flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white active:scale-95 transition-transform"
           >
-            Account Auth <ExternalLink className="h-3.5 w-3.5" />
-          </a>
-          <a
-            href={FIREBASE_RULES_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 px-3 py-2.5 text-[11px] font-extrabold text-white"
-          >
-            Regole Firestore <ExternalLink className="h-3.5 w-3.5" />
-          </a>
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <div className="min-w-0">
+            <h3 className="flex items-center gap-2 truncate text-lg font-extrabold text-white">
+              <ShieldCheck className="h-5 w-5 shrink-0 text-amber-300" /> Pannello admin
+            </h3>
+            <p className="truncate text-[11px] text-slate-400">
+              Solo Domenico · gestione Brotherhood
+            </p>
+          </div>
         </div>
       </header>
 
-      <nav
-        className="grid grid-cols-5 gap-1 rounded-[24px] border border-white/10 bg-black/25 p-1"
-        aria-label="Sezioni pannello admin"
-      >
-        {tabs.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setTab(item.id)}
-            aria-pressed={tab === item.id}
-            className={`relative rounded-[18px] px-1 py-2.5 text-[11px] font-extrabold leading-tight ${
-              tab === item.id
-                ? 'bg-amber-400/25 text-amber-100 shadow-inner'
-                : 'text-slate-400'
+      <main className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 pt-1 pb-[calc(env(safe-area-inset-bottom)+112px)] no-scrollbar">
+        <div className="liquid-glass space-y-3 rounded-[28px] p-4">
+          <p className="text-xs leading-relaxed text-slate-400">
+            Risolvi qui forfait, tabellini e pagelle a metà senza Firebase
+            Console; account Auth e password altrui restano nei collegamenti
+            sotto.
+          </p>
+          <p
+            className={`rounded-2xl border px-3 py-2 text-[11px] font-semibold leading-relaxed ${
+              dataError
+                ? 'border-rose-400/40 bg-rose-500/15 text-rose-100'
+                : 'border-emerald-300/30 bg-emerald-400/10 text-emerald-100'
             }`}
           >
-            {item.label}
-            {Boolean(item.badge) && (
-              <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-extrabold text-white">
-                {item.badge}
-              </span>
-            )}
-          </button>
-        ))}
-      </nav>
+            {dataError
+              ? `Permessi/dati: errore rilevato (${dataError}). Controlla regole Firestore pubblicate.`
+              : 'Permessi: accesso admin attivo e dati caricati. Se un’azione dà “missing permission”, le regole Firestore pubblicate non sono aggiornate.'}
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <a
+              href={FIREBASE_AUTH_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 px-3 py-2.5 text-[11px] font-extrabold text-white"
+            >
+              Account Auth <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+            <a
+              href={FIREBASE_RULES_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 px-3 py-2.5 text-[11px] font-extrabold text-white"
+            >
+              Regole Firestore <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          </div>
+        </div>
 
       {tab === 'overview' && (
         <div className="space-y-4">
@@ -914,7 +919,7 @@ export function AdminSection() {
       {tab === 'polls' && (
         <div className="space-y-3">
           <p className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
-            <BarChart3 className="h-3.5 w-3.5" /> {activePolls.length} sondaggi attivi su {polls.length}
+            <BarChart3 className="h-3.5 w-3.5" /> {activePolls.length} sondaggi attivi per la prossima partita su {canonicalPolls.polls.length}
           </p>
           <PollSection />
         </div>
@@ -935,6 +940,59 @@ export function AdminSection() {
           ))}
         </div>
       )}
-    </section>
+      </main>
+
+      <nav
+        aria-label="Sezioni pannello admin"
+        className="absolute inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+8px)] z-30"
+      >
+        <div className="ios-liquid-dock relative grid grid-cols-5 items-center rounded-[28px] p-1">
+          <div
+            className="ios-liquid-lens pointer-events-none absolute bottom-1 left-1 top-1 w-[calc(20%-2px)] rounded-[24px] transition-transform duration-300"
+            style={{
+              transform: `translateX(${activeTabIndex * 100}%)`,
+              transitionTimingFunction: 'cubic-bezier(0.34, 1.45, 0.64, 1)',
+            }}
+          />
+          {tabs.map((item) => {
+            const Icon = item.icon;
+            const isActive = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                aria-pressed={isActive}
+                className={`relative z-10 flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-[24px] px-0.5 py-1.5 transition-all duration-200 ${
+                  isActive ? 'scale-[1.03] text-white' : 'text-slate-300/75 hover:text-white'
+                }`}
+              >
+                <span className="relative">
+                  <Icon
+                    className={`h-5 w-5 ${
+                      isActive
+                        ? 'text-amber-300 drop-shadow-[0_0_8px_rgba(252,211,77,0.7)]'
+                        : ''
+                    }`}
+                  />
+                  {Boolean(item.badge) && (
+                    <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-extrabold text-white">
+                      {item.badge}
+                    </span>
+                  )}
+                </span>
+                <span
+                  className={`max-w-full truncate text-[10px] leading-tight tracking-tight ${
+                    isActive ? 'font-bold text-white' : 'font-medium'
+                  }`}
+                >
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+    </div>
   );
 }

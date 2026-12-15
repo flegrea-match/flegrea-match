@@ -221,6 +221,23 @@ export interface PollRepository {
     passengerUid: string,
     accepted: boolean,
   ): Promise<RideRequestChange>;
+  /** Richiesta passaggio a tutti i convocati della prossima partita. */
+  requestRideBroadcast(
+    pollId: string,
+    passengerUid: string,
+  ): Promise<RideRequestChange>;
+  /** Un altro giocatore si offre (accepted) o rifiuta la broadcast. */
+  respondRideBroadcast(
+    pollId: string,
+    passengerUid: string,
+    accepted: boolean,
+  ): Promise<RideRequestChange>;
+  /** Il passeggero conferma uno tra chi si è offerto: broadcast chiusa. */
+  chooseBroadcastDriver(
+    pollId: string,
+    passengerUid: string,
+    driverUid: string,
+  ): Promise<RideRequestChange>;
 }
 
 export interface PushNotifyResult {

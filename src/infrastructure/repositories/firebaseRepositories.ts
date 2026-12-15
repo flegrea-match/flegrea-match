@@ -75,11 +75,14 @@ import {
 } from '../../domain/admin';
 import {
   buildPollDocumentData,
+  deterministicPollId,
+  isSamePollSlot,
+  pollKindOf,
   validateCarpoolPollInput,
   validatePollInput,
   validateYesNoPollInput,
 } from '../../domain/polls';
-import { canRequestRide } from '../../domain/carpool';
+import { canChooseBroadcastDriver, canRequestRide, canRespondToBroadcast } from '../../domain/carpool';
 import { validateGoalkeeperDeclaration } from '../../domain/goalkeeper';
 import {
   completeVoterIdsFromVotes,
@@ -490,11 +493,24 @@ function mapRideRequest(snapshot: QueryDocumentSnapshot<DocumentData>): RideRequ
   const data = snapshot.data();
   const driverUid = stringValue(data.driverUid);
   const status = data.status;
+  const mode = data.mode === 'broadcast' ? 'broadcast' : 'direct';
+  const responses =
+    typeof data.responses === 'object' && data.responses !== null && !Array.isArray(data.responses)
+      ? Object.fromEntries(
+          Object.entries(data.responses).filter(
+            (entry): entry is [string, 'accepted' | 'rejected'] =>
+              entry[0] !== snapshot.id &&
+              (entry[1] === 'accepted' || entry[1] === 'rejected'),
+          ),
+        )
+      : {};
   if (
     stringValue(data.passengerUid) !== snapshot.id ||
-    !driverUid ||
     driverUid === snapshot.id ||
-    (status !== 'pending' && status !== 'accepted' && status !== 'rejected')
+    (status !== 'pending' && status !== 'accepted' && status !== 'rejected') ||
+    (mode === 'direct' && !driverUid) ||
+    (mode === 'broadcast' && status === 'accepted' && responses[driverUid] !== 'accepted') ||
+    (mode === 'broadcast' && status !== 'accepted' && driverUid)
   ) {
     return null;
   }
@@ -502,6 +518,8 @@ function mapRideRequest(snapshot: QueryDocumentSnapshot<DocumentData>): RideRequ
     passengerUid: snapshot.id,
     driverUid,
     status,
+    mode,
+    responses,
     version: Math.max(1, Math.floor(numberValue(data.version)) || 1),
     createdAtMs: timestampMs(data.createdAt),
     updatedAtMs: timestampMs(data.updatedAt),
@@ -2287,27 +2305,93 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         if (actor.uid !== poll.createdBy) {
           throw new Error('Puoi creare un sondaggio solo a tuo nome.');
         }
+        const kind = poll.kind ?? 'schedule';
+        const linkedMatchId = poll.linkedMatchId?.trim() || undefined;
+        if (kind !== 'schedule' && !linkedMatchId) {
+          throw new Error(
+            'Doccia e auto si riferiscono alla prossima partita: crea prima la partita.',
+          );
+        }
         const validated =
-          poll.kind === 'carpool'
+          kind === 'carpool'
             ? validateCarpoolPollInput(poll.question)
-            : poll.kind === 'yesNo'
+            : kind === 'yesNo'
               ? validateYesNoPollInput(poll.question)
               : validatePollInput(poll.question, poll.options);
         if (!validated.ok) throw new Error(validated.error);
-        const ref = await addDoc(collection(getFirebaseDb(), 'polls'), {
+        const db = getFirebaseDb();
+        const pollId = deterministicPollId(kind, linkedMatchId);
+        const ref = doc(db, 'polls', pollId);
+
+        // Duplicati legacy aperti (id casuale): blocca la nuova creazione,
+        // la UI mostra il sondaggio principale e l'admin elimina i doppioni.
+        const existingSnapshot = await getDocs(
+          query(collection(db, 'polls'), where('groupId', '==', groupId)),
+        );
+        const existing = existingSnapshot.docs.map(mapPoll);
+        const openDuplicate = existing.find(
+          (item) =>
+            item.id !== pollId &&
+            item.status === 'open' &&
+            (kind === 'schedule'
+              ? pollKindOf(item) === 'schedule'
+              : isSamePollSlot(item, kind, linkedMatchId)),
+        );
+        if (openDuplicate) {
+          throw new Error(
+            'Esiste già un sondaggio di questo tipo per la prossima partita: usa quello in Home o elimina i duplicati.',
+          );
+        }
+
+        const payload = {
           ...buildPollDocumentData({
             groupId,
             question: validated.value.question,
             createdBy: poll.createdBy,
             createdByName: poll.createdByName,
-            kind: poll.kind ?? 'schedule',
-            linkedMatchId: poll.linkedMatchId,
+            kind,
+            linkedMatchId,
             options: validated.value.options,
           }),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
+        };
+
+        const current = existing.find((item) => item.id === pollId);
+        if (current?.status === 'open') {
+          throw new Error(
+            'Questo sondaggio esiste già per la prossima partita: lo trovi in Home.',
+          );
+        }
+        if (current?.status === 'closed') {
+          // Ricreazione dopo chiusura: azzera sotto-collezioni ed eventi
+          // push del ciclo precedente, poi riapre lo stesso documento.
+          const [drivers, requests, events] = await Promise.all([
+            getDocs(collection(db, 'polls', pollId, 'carDrivers')),
+            getDocs(collection(db, 'polls', pollId, 'rideRequests')),
+            getDocs(
+              query(collection(db, 'notificationEvents'), where('pollId', '==', pollId)),
+            ),
+          ]);
+          const cleanup = writeBatch(db);
+          drivers.docs.forEach((item) => cleanup.delete(item.ref));
+          requests.docs.forEach((item) => cleanup.delete(item.ref));
+          events.docs.forEach((item) => cleanup.delete(item.ref));
+          await cleanup.commit();
+        }
+
+        await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (snapshot.exists() && snapshot.data().status === 'open') {
+            throw new Error(
+              'Questo sondaggio esiste già per la prossima partita: lo trovi in Home.',
+            );
+          }
+          // set su documento chiuso = ricreazione; su inesistente = create.
+          // Le regole distinguono i due casi e impongono l'id deterministico.
+          transaction.set(ref, payload);
         });
-        return ref.id;
+        return pollId;
       },
 
       async votePoll(pollId, uid, optionId) {
@@ -2357,13 +2441,17 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           throw new Error('Solo l’admin può eliminare un sondaggio.');
         }
         const db = getFirebaseDb();
-        const [drivers, requests] = await Promise.all([
+        const [drivers, requests, events] = await Promise.all([
           getDocs(collection(db, 'polls', pollId, 'carDrivers')),
           getDocs(collection(db, 'polls', pollId, 'rideRequests')),
+          getDocs(
+            query(collection(db, 'notificationEvents'), where('pollId', '==', pollId)),
+          ),
         ]);
         const batch = writeBatch(db);
         drivers.docs.forEach((driverDoc) => batch.delete(driverDoc.ref));
         requests.docs.forEach((requestDoc) => batch.delete(requestDoc.ref));
+        events.docs.forEach((eventDoc) => batch.delete(eventDoc.ref));
         batch.delete(doc(db, 'polls', pollId));
         await batch.commit();
       },
@@ -2417,7 +2505,13 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         const driverRef = doc(db, 'polls', pollId, 'carDrivers', uid);
         const requestSnapshot = await getDocs(collection(db, 'polls', pollId, 'rideRequests'));
         const ownRequestRefs = requestSnapshot.docs
-          .filter((requestDoc) => stringValue(requestDoc.data().driverUid) === uid)
+          .filter((requestDoc) => {
+            const request = mapRideRequest(requestDoc);
+            return Boolean(
+              request &&
+                (request.driverUid === uid || request.responses?.[uid]),
+            );
+          })
           .map((requestDoc) => requestDoc.ref);
         await runTransaction(db, async (transaction) => {
           const pollSnapshot = await transaction.get(pollRef);
@@ -2433,7 +2527,27 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           );
           if (!available) {
             requestSnapshots.forEach((snapshot) => {
-              if (snapshot.exists()) transaction.delete(snapshot.ref);
+              if (!snapshot.exists()) return;
+              const request = mapRideRequest(
+                snapshot as QueryDocumentSnapshot<DocumentData>,
+              );
+              if (!request) return;
+              if (request.mode === 'broadcast') {
+                // Ritira l'offerta; se era l'autista scelto, la broadcast
+                // si riapre per gli altri.
+                const responses = { ...(request.responses ?? {}) };
+                delete responses[uid];
+                transaction.update(snapshot.ref, {
+                  driverUid: request.driverUid === uid ? '' : request.driverUid,
+                  status:
+                    request.driverUid === uid ? 'pending' : request.status,
+                  responses,
+                  version: request.version + 1,
+                  updatedAt: serverTimestamp(),
+                });
+              } else if (request.driverUid === uid) {
+                transaction.delete(snapshot.ref);
+              }
             });
             if (driverSnapshot.exists()) transaction.delete(driverRef);
             return;
@@ -2497,11 +2611,13 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             passengerUid,
             driverUid,
             status: 'pending',
+            mode: 'direct',
+            responses: {},
             version,
             createdAt: existingSnapshot?.data()?.createdAt ?? serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
-          return { changed: true, version, driverUid, status: 'pending' as const };
+          return { changed: true, version, driverUid, status: 'pending' as const, mode: 'direct' as const };
         });
       },
 
@@ -2545,6 +2661,9 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             requestSnapshot as QueryDocumentSnapshot<DocumentData>,
           );
           if (!request) throw new Error('Richiesta di passaggio non valida.');
+          if (request.mode === 'broadcast') {
+            throw new Error('Questa è una richiesta a tutti: rispondi dalla card broadcast.');
+          }
           if (actor.uid !== request.driverUid && !isAdminEmail(actor.email)) {
             throw new Error('Solo l’autista può accettare o rifiutare questa richiesta.');
           }
@@ -2555,6 +2674,8 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
               version: request.version,
               driverUid: request.driverUid,
               status: nextStatus,
+              mode: 'direct' as const,
+              responderUid: request.driverUid,
             };
           }
           const version = request.version + 1;
@@ -2563,7 +2684,170 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             version,
             updatedAt: serverTimestamp(),
           });
-          return { changed: true, version, driverUid: request.driverUid, status: nextStatus };
+          return {
+            changed: true,
+            version,
+            driverUid: request.driverUid,
+            status: nextStatus,
+            mode: 'direct' as const,
+            responderUid: request.driverUid,
+          };
+        });
+      },
+      async requestRideBroadcast(pollId, passengerUid) {
+        const actor = await currentActor();
+        if (actor.uid !== passengerUid && !isAdminEmail(actor.email)) {
+          throw new Error('Puoi richiedere un passaggio solo a tuo nome.');
+        }
+        const db = getFirebaseDb();
+        const pollRef = doc(db, 'polls', pollId);
+        const requestRef = doc(db, 'polls', pollId, 'rideRequests', passengerUid);
+        return runTransaction(db, async (transaction) => {
+          const pollSnapshot = await transaction.get(pollRef);
+          if (!pollSnapshot.exists()) throw new Error('Sondaggio auto non trovato.');
+          const poll = mapPoll(pollSnapshot as QueryDocumentSnapshot<DocumentData>);
+          if (poll.kind !== 'carpool') throw new Error('Questo non è un sondaggio auto.');
+          if (poll.status !== 'open') throw new Error('Questo sondaggio auto è chiuso.');
+          if (!poll.linkedMatchId) {
+            throw new Error('La richiesta a tutti vale solo per la prossima partita.');
+          }
+          const requestSnapshot = await transaction.get(requestRef);
+          const existing = requestSnapshot.exists()
+            ? mapRideRequest(requestSnapshot as QueryDocumentSnapshot<DocumentData>)
+            : null;
+          if (existing?.mode === 'broadcast' && existing.status === 'pending') {
+            return {
+              changed: false,
+              version: existing.version,
+              driverUid: '',
+              status: 'pending' as const,
+              mode: 'broadcast' as const,
+            };
+          }
+          const version = (existing?.version ?? 0) + 1;
+          transaction.set(requestRef, {
+            passengerUid,
+            driverUid: '',
+            status: 'pending',
+            mode: 'broadcast',
+            responses: {},
+            version,
+            createdAt: requestSnapshot.exists()
+              ? requestSnapshot.data().createdAt
+              : serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          return {
+            changed: true,
+            version,
+            driverUid: '',
+            status: 'pending' as const,
+            mode: 'broadcast' as const,
+          };
+        });
+      },
+
+      async respondRideBroadcast(pollId, passengerUid, accepted) {
+        const actor = await currentActor();
+        if (actor.uid === passengerUid) {
+          throw new Error('Non puoi rispondere alla tua richiesta di passaggio.');
+        }
+        const db = getFirebaseDb();
+        const pollRef = doc(db, 'polls', pollId);
+        const requestRef = doc(db, 'polls', pollId, 'rideRequests', passengerUid);
+        const driverRef = doc(db, 'polls', pollId, 'carDrivers', actor.uid);
+        return runTransaction(db, async (transaction) => {
+          const pollSnapshot = await transaction.get(pollRef);
+          if (!pollSnapshot.exists()) throw new Error('Sondaggio auto non trovato.');
+          const poll = mapPoll(pollSnapshot as QueryDocumentSnapshot<DocumentData>);
+          if (poll.kind !== 'carpool') throw new Error('Questo non è un sondaggio auto.');
+          if (poll.status !== 'open') throw new Error('Questo sondaggio auto è chiuso.');
+          const requestSnapshot = await transaction.get(requestRef);
+          if (!requestSnapshot.exists()) throw new Error('Richiesta di passaggio non trovata.');
+          const request = mapRideRequest(
+            requestSnapshot as QueryDocumentSnapshot<DocumentData>,
+          );
+          if (!request || !canRespondToBroadcast(request, actor.uid)) {
+            throw new Error('Questa richiesta a tutti non è più aperta.');
+          }
+          const response = accepted ? 'accepted' : 'rejected';
+          if (request.responses?.[actor.uid] === response) {
+            return {
+              changed: false,
+              version: request.version,
+              driverUid: '',
+              status: request.status,
+              mode: 'broadcast' as const,
+              responderUid: actor.uid,
+            };
+          }
+          const driverSnapshot = accepted
+            ? await transaction.get(driverRef)
+            : null;
+          const version = request.version + 1;
+          transaction.update(requestRef, {
+            responses: { ...(request.responses ?? {}), [actor.uid]: response },
+            version,
+            updatedAt: serverTimestamp(),
+          });
+          if (accepted) {
+            // Chi si offre prende la macchina: compare anche tra gli autisti.
+            transaction.set(driverRef, {
+              uid: actor.uid,
+              createdAt: driverSnapshot?.exists()
+                ? driverSnapshot.data().createdAt
+                : serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          return {
+            changed: true,
+            version,
+            driverUid: '',
+            status: request.status,
+            mode: 'broadcast' as const,
+            responderUid: actor.uid,
+          };
+        });
+      },
+
+      async chooseBroadcastDriver(pollId, passengerUid, driverUid) {
+        const actor = await currentActor();
+        if (actor.uid !== passengerUid && !isAdminEmail(actor.email)) {
+          throw new Error('Solo il passeggero può scegliere chi gli dà il passaggio.');
+        }
+        const db = getFirebaseDb();
+        const pollRef = doc(db, 'polls', pollId);
+        const requestRef = doc(db, 'polls', pollId, 'rideRequests', passengerUid);
+        return runTransaction(db, async (transaction) => {
+          const pollSnapshot = await transaction.get(pollRef);
+          if (!pollSnapshot.exists()) throw new Error('Sondaggio auto non trovato.');
+          const poll = mapPoll(pollSnapshot as QueryDocumentSnapshot<DocumentData>);
+          if (poll.kind !== 'carpool') throw new Error('Questo non è un sondaggio auto.');
+          if (poll.status !== 'open') throw new Error('Questo sondaggio auto è chiuso.');
+          const requestSnapshot = await transaction.get(requestRef);
+          if (!requestSnapshot.exists()) throw new Error('Richiesta di passaggio non trovata.');
+          const request = mapRideRequest(
+            requestSnapshot as QueryDocumentSnapshot<DocumentData>,
+          );
+          if (!request || !canChooseBroadcastDriver(request, driverUid)) {
+            throw new Error('Questo giocatore non si è offerto di darti un passaggio.');
+          }
+          const version = request.version + 1;
+          transaction.update(requestRef, {
+            driverUid,
+            status: 'accepted',
+            version,
+            updatedAt: serverTimestamp(),
+          });
+          return {
+            changed: true,
+            version,
+            driverUid,
+            status: 'accepted' as const,
+            mode: 'broadcast' as const,
+            responderUid: driverUid,
+          };
         });
       },
     },
