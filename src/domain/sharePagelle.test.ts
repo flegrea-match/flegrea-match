@@ -67,6 +67,7 @@ describe('condivisione pagelle come immagine', () => {
 
   it('non espone voti segreti durante voting o senza medie rivelate', () => {
     expect(buildPagelleShareModel(match({ status: 'voting' }), players)).toBeNull();
+    expect(buildPagelleShareModel(match({ status: 'voting', votingDeadlineAtMs: 1 }), players)?.rows).toHaveLength(3);
     expect(buildPagelleShareModel(match({ status: 'scheduled' }), players)).toBeNull();
     expect(buildPagelleShareModel(match({ finalMatchVotes: {} }), players)).toBeNull();
   });

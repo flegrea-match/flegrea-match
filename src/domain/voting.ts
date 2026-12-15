@@ -1,4 +1,8 @@
-import { VOTING_DEADLINE_MAX_HOURS, VOTING_DEADLINE_MIN_HOURS } from './constants.js';
+import {
+  DEFAULT_VOTE,
+  VOTING_DEADLINE_MAX_HOURS,
+  VOTING_DEADLINE_MIN_HOURS,
+} from './constants.js';
 import type { MatchRecord, MatchVote } from './types.js';
 
 /** Logica pura pagelle Beta 0.9: scadenza, segretezza e finalizzazione. */
@@ -34,6 +38,59 @@ export function isVotingOpen(
   nowMs: number,
 ): boolean {
   return match.status === 'voting' && !isVotingExpired(match, nowMs);
+}
+
+/**
+ * Conclusa effettiva: status completed oppure pagelle scadute.
+ * La scadenza finalizza in derivata anche prima che un client persista
+ * status=completed su Firestore; legacy senza deadline restano voting.
+ */
+export function isEffectivelyCompleted(
+  match: Pick<MatchRecord, 'status' | 'votingDeadlineAtMs'>,
+  nowMs: number = Date.now(),
+): boolean {
+  return match.status === 'completed' || isVotingExpired(match, nowMs);
+}
+
+export interface VotingCoverage {
+  explicitVoterIds: string[];
+  completeVoterIds: string[];
+  missingVoterIds: string[];
+  explicitVotes: number;
+  implicitVotes: number;
+  totalVotes: number;
+}
+
+/** Copertura esplicita: chi ha davvero votato e quanti 6 impliciti entrano. */
+export function getVotingCoverage(
+  playedPlayerIds: string[],
+  votes: MatchVote[],
+): VotingCoverage {
+  const played = [...new Set(playedPlayerIds)];
+  const explicit = submittedVoterIds(played, votes);
+  const complete = completeVoterIdsFromVotes(played, votes);
+  const validKeys = new Set<string>();
+  for (const vote of votes) {
+    if (
+      played.includes(vote.voterUid) &&
+      played.includes(vote.targetUid) &&
+      vote.voterUid !== vote.targetUid &&
+      Number.isFinite(vote.vote) &&
+      vote.vote >= 4 &&
+      vote.vote <= 10
+    ) {
+      validKeys.add(`${vote.voterUid}_${vote.targetUid}`);
+    }
+  }
+  const totalVotes = played.length * Math.max(0, played.length - 1);
+  return {
+    explicitVoterIds: explicit,
+    completeVoterIds: complete,
+    missingVoterIds: played.filter((id) => !explicit.includes(id)),
+    explicitVotes: validKeys.size,
+    implicitVotes: Math.max(0, totalVotes - validKeys.size),
+    totalVotes,
+  };
 }
 
 /**
@@ -79,29 +136,36 @@ export function formatVotingDeadline(deadlineMs: number): string {
 }
 
 /**
- * Medie finali calcolate alla chiusura admin o derivate dai voti dopo
- * la chiusura automatica completa. Durante `voting` finalMatchVotes
- * resta vuoto nel documento partita, così nessun membro può leggere
- * medie o voti altrui prima della rivelazione.
+ * Medie finali alla chiusura: voti espliciti + 6 implicito per ogni
+ * voto mancante. Durante pagelle aperte finalMatchVotes resta vuoto nel
+ * documento, così le medie non si leggono prima di chiusura/scadenza.
  */
 export function computeFinalMatchVotes(
   playedPlayerIds: string[],
   votes: MatchVote[],
 ): Record<string, number> {
-  const played = new Set(playedPlayerIds);
-  const totals = new Map<string, { sum: number; count: number }>();
+  const played = [...new Set(playedPlayerIds)];
+  if (played.length === 0) return {};
+  const explicit = new Map<string, number>();
   for (const vote of votes) {
-    if (!played.has(vote.voterUid) || !played.has(vote.targetUid)) continue;
+    if (!played.includes(vote.voterUid) || !played.includes(vote.targetUid)) continue;
     if (vote.voterUid === vote.targetUid) continue;
     if (!Number.isFinite(vote.vote) || vote.vote < 4 || vote.vote > 10) continue;
-    const current = totals.get(vote.targetUid) ?? { sum: 0, count: 0 };
-    totals.set(vote.targetUid, { sum: current.sum + vote.vote, count: current.count + 1 });
+    explicit.set(`${vote.voterUid}_${vote.targetUid}`, vote.vote);
   }
+  // Decisione Domenico: voto mancante alla chiusura = 6 implicito.
+  // Se nessuno vota, ogni giocante ha media base 6.
   return Object.fromEntries(
-    [...totals.entries()].map(([targetUid, total]) => [
-      targetUid,
-      Number((total.sum / total.count).toFixed(2)),
-    ]),
+    played.map((targetUid) => {
+      const voters = played.filter((voterUid) => voterUid !== targetUid);
+      if (voters.length === 0) return [targetUid, DEFAULT_VOTE];
+      const sum = voters.reduce(
+        (acc, voterUid) =>
+          acc + (explicit.get(`${voterUid}_${targetUid}`) ?? DEFAULT_VOTE),
+        0,
+      );
+      return [targetUid, Number((sum / voters.length).toFixed(2))];
+    }),
   );
 }
 
@@ -114,7 +178,10 @@ export function submittedVoterIds(playedPlayerIds: string[], votes: MatchVote[])
           (vote) =>
             played.has(vote.voterUid) &&
             played.has(vote.targetUid) &&
-            vote.voterUid !== vote.targetUid,
+            vote.voterUid !== vote.targetUid &&
+            Number.isFinite(vote.vote) &&
+            vote.vote >= 4 &&
+            vote.vote <= 10,
         )
         .map((vote) => vote.voterUid),
     ),

@@ -1,6 +1,7 @@
 import { getGoalkeeperMatchLine } from './goalkeeper.js';
 import { isMatchMvp } from './playerInsights.js';
 import { getPlayedPlayerIds } from './selection.js';
+import { isEffectivelyCompleted } from './voting.js';
 import type { MatchRecord, Player } from './types.js';
 
 /**
@@ -148,7 +149,7 @@ export function getPlayerMatchFantavoto(
   player: Player,
   players: readonly Player[] = [],
 ): PlayerMatchFantavoto | null {
-  if (match.status !== 'completed') return null;
+  if (!isEffectivelyCompleted(match)) return null;
   if (!getPlayedPlayerIds(match).includes(player.id)) return null;
   const baseVote = match.finalMatchVotes[player.id];
   if (typeof baseVote !== 'number' || !Number.isFinite(baseVote)) return null;

@@ -148,6 +148,13 @@ export interface MatchRecord {
    * partite: voting/completed implicano risultato inserito.
    */
   resultEntered?: boolean;
+  /** Istante primo inserimento risultato: avvia la finestra dichiarazioni 12h. */
+  resultEnteredAtMs?: number;
+  /**
+   * Chi ha confermato esplicitamente gol/autogol (e parate se portiere).
+   * Legacy: la chiave in goalsByUser vale già come dichiarazione.
+   */
+  goalDeclarationPlayerIds?: string[];
   /**
    * Gol dichiarati: chiave presente = dichiarazione fatta (anche 0),
    * chiave assente = giocante che deve ancora segnare i propri gol.
@@ -170,7 +177,7 @@ export interface MatchRecord {
   teamAssignments?: Record<string, TeamSide>;
   /** Motivo visibile dello sblocco admin somme gol non quadrate. */
   goalsOverrideReason?: string;
-  /** Medie rivelate solo a pagelle chiuse/finalizzate dall'admin. */
+  /** Medie rivelate a pagelle concluse/finalizzate automaticamente o da Admin avanzato. */
   finalMatchVotes: Record<string, number>;
   /** Scadenza pagelle scelta dall'admin (3-12 ore dall'apertura). */
   votingDeadlineAtMs?: number;
@@ -188,6 +195,11 @@ export interface MatchRecord {
    * così l'ultimo votante non può inventare le medie.
    */
   votingAutoClosed?: boolean;
+  /**
+   * Solo client: pagelle scadute già concluse in derivata, ma documento
+   * Firestore ancora voting finché il primo client persiste la chiusura.
+   */
+  votingFinalizationPending?: boolean;
   /** Versione eventi push: incrementata solo da modifiche notificabili. */
   notificationVersion?: number;
 }

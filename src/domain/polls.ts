@@ -1,6 +1,7 @@
-import type { MatchPoll, PollKind, PollOption } from './types.js';
+import { getMatchStartTime } from './matchState.js';
+import type { MatchPoll, MatchRecord, PollKind, PollOption } from './types.js';
 
-/** Sondaggio prossima partita: validazione e conteggi puri. */
+/** Sondaggi: schedule separato; doccia/auto prossima partita. */
 
 export const MIN_POLL_OPTIONS = 2;
 export const MAX_POLL_OPTIONS = 6;
@@ -201,15 +202,16 @@ export interface CanonicalPollSelection {
 }
 
 /**
- * Vista Home/Admin: solo sondaggi della partita più vicina, uno per tipo.
- * Doccia/auto senza linkedMatchId alla prossima partita non sono mostrati.
- * Lo schedule senza link resta visibile solo finché non esiste uno schedule
- * collegato alla prossima partita (caso pre-partita/legacy).
+ * Vista Home/Admin: schedule solo senza prossima partita; con partita
+ * fissata solo doccia/auto collegati, uno per tipo, chiusi in derivata
+ * dal calcio d'inizio.
  * Tra duplicati vince: collegato alla prossima, aperto, id deterministico, più recente.
  */
 export function selectCanonicalPolls(
   polls: readonly MatchPoll[],
   upcomingMatchId?: string,
+  upcomingMatch?: Pick<MatchRecord, 'id' | 'isoDate' | 'time'> | null,
+  nowMs: number = Date.now(),
 ): CanonicalPollSelection {
   const kinds: PollKind[] = ['schedule', 'yesNo', 'carpool'];
   const byKind: Partial<Record<PollKind, MatchPoll>> = {};
@@ -218,10 +220,16 @@ export function selectCanonicalPolls(
   for (const kind of kinds) {
     const candidates = polls.filter((poll) => {
       if (pollKindOf(poll) !== kind) return false;
-      if (upcomingMatchId && poll.linkedMatchId === upcomingMatchId) return true;
-      // Schedule pre-partita/legacy senza link: candidato solo di riserva.
-      return kind === 'schedule' && !poll.linkedMatchId;
-    });
+      // Schedule separato: solo finché non esiste la prossima partita.
+      if (kind === 'schedule') return !upcomingMatchId && !poll.linkedMatchId;
+      if (!upcomingMatchId || poll.linkedMatchId !== upcomingMatchId) return false;
+      // Doccia/auto scadono all'inizio: restano card chiuse, non votabili.
+      return true;
+    }).map((poll) =>
+      upcomingMatch
+        ? { ...poll, status: effectivePollStatus(poll, upcomingMatch, nowMs) }
+        : poll,
+    );
     const sorted = [...candidates].sort(
       (a, b) =>
         canonicalPollRank(b, upcomingMatchId) - canonicalPollRank(a, upcomingMatchId) ||
@@ -246,4 +254,31 @@ export function selectCanonicalPolls(
     duplicates,
     byKind,
   };
+}
+
+
+/**
+ * Doccia/auto scadono al calcio d'inizio della partita collegata.
+ * Lo schedule serve solo a scegliere la prossima partita: quando una
+ * partita futura esiste, è chiuso in derivata (separato da doccia/auto).
+ */
+export function isPollExpired(
+  poll: Pick<MatchPoll, 'kind' | 'linkedMatchId' | 'status'>,
+  upcomingMatch: Pick<MatchRecord, 'id' | 'isoDate' | 'time'> | null | undefined,
+  nowMs: number = Date.now(),
+): boolean {
+  if (poll.status === 'closed') return true;
+  const kind = pollKindOf(poll);
+  if (kind === 'schedule') return Boolean(upcomingMatch);
+  if (!upcomingMatch || poll.linkedMatchId !== upcomingMatch.id) return true;
+  const start = getMatchStartTime(upcomingMatch);
+  return Number.isFinite(start) && nowMs >= start;
+}
+
+export function effectivePollStatus(
+  poll: MatchPoll,
+  upcomingMatch: Pick<MatchRecord, 'id' | 'isoDate' | 'time'> | null | undefined,
+  nowMs: number = Date.now(),
+): MatchPoll['status'] {
+  return isPollExpired(poll, upcomingMatch, nowMs) ? 'closed' : poll.status;
 }

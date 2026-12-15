@@ -44,25 +44,33 @@ hanno identità stabile (`guest-1`..`guest-5`). Domenico
 Profilo per membri (nome/numero/ruoli, libera avatar, sospendi/riattiva,
 reset password via email), partite (giorno/ora/campo/formato sicuro,
 correzioni presenze/giocanti/gol/risultato, elimina), sondaggi e pagelle. Il pulsante «Pannello admin» in Profilo apre una schermata separata full-screen con dock Admin (Panoramica, Membri, Partite, Sondaggi, Pagelle) e freccia indietro verso Profilo; in alto a destra il pulsante «i» apre solo pagelle, MVP, fantavoto e Top/Flop.
-Creatore o Domenico segnano il risultato; solo Domenico apre, chiude
-manualmente, proroga, riapre e azzera le pagelle, stile Fantacalcio:
-scadenza 3–12 ore (slider/step 1h, scelte 3/6/9/12), voti segreti e
-modificabili fino a chiusura/scadenza. Appena ogni giocante ha votato
-tutti gli altri giocanti, le pagelle si chiudono e si rivelano
-automaticamente senza aspettare scadenza/admin, con notifica ai
-giocanti; durante l'apertura si vedono solo progresso e chi ha votato.
-Il creatore modifica la propria partita finché non è conclusa e gestisce
-il numero di esterni, ma non risultato/pagelle.
+Flusso unico con fase derivata coerente in Home, Partite, dettaglio e
+Admin: **Da giocare → In corso → Risultato da segnare → Gol da
+dichiarare → Pronta per le pagelle → Pagelle aperte → Conclusa**, con una
+sola prossima azione per ruolo e tabellino unico nel dettaglio
+(correzioni avanzate solo Admin). RSVP/formazione restano liberi fino a
+fine partita. Creatore o Domenico segnano il risultato
+(`resultEnteredAt`); ogni giocante ha 12 ore per confermare
+esplicitamente gol, autogol ed eventuali parate/rigori, anche 0. Dopo
+12 ore le dichiarazioni mancanti valgono 0 automatico e non bloccano le
+pagelle, mentre un eccesso di gol resta da correggere. Solo Domenico
+apre le pagelle 3–12 ore: slider preimpostati a 6, voti segreti e
+modificabili, copertura esplicita visibile. A chiusura ogni voto
+mancante vale 6 implicito per ciascun altro giocante (se nessuno vota,
+media base 6 per tutti). Le pagelle si finalizzano automaticamente se
+tutti votano tutti oppure alla scadenza, senza intervento admin;
+statistiche, MVP e fantavoto contano subito. Chiusura anticipata,
+proroga prima della scadenza, riapertura e reset restano correzioni
+avanzate Admin.
 Solo Antonio (`antoniopalumb34@gmail.com`) aggiunge/modifica i link
 YouTube nel dettaglio; tutti gli altri, admin incluso, li vedono soltanto.
 La sezione Partite è un elenco ordinato per data e ora decrescente;
 toccando una partita si apre il dettaglio con formazione e, scorrendo
 sotto, video YouTube e pagelle a barra scorrevole 4.0–10.0 (step 0.5, con tasti −/+ ai lati).
 Nelle card dell'elenco il titolo principale è la data, con tipologia
-5v5/8v8, ora e campo sotto. Una partita è
-automaticamente «Terminata» un'ora dopo l'inizio anche se su Firestore
-resta `scheduled`; da quel momento la formazione è in sola lettura e si
-solo l'admin può inserire il risultato per aprire le pagelle. Gli avatar
+5v5/8v8, ora, campo, fase e prossima azione. Una partita finisce un'ora
+dopo l'inizio anche se su Firestore resta `scheduled`; RSVP/formazione
+sono liberi fino a quel momento, poi si passa al tabellino. Gli avatar
 campione preinstallati sono 20 (POR: Donnarumma, Courtois, Neuer; DIF:
 Van Dijk, Sergio Ramos, Maldini; EST: Vinícius Júnior, Lamine Yamal,
 Kvaratskhelia, Neymar, João Félix; CEN: Bellingham, Fabián Ruiz,
@@ -76,17 +84,21 @@ miglior voto, serie presenze consecutive, confronto diretto tra due
 giocatori con testa a testa 5v5 solo da slot espliciti affidabili,
 sondaggi creabili da ogni membro attivo: giorno/orario 2–6 opzioni data/ora/luogo con voto
 modificabile e creazione partita dall'opzione vincente, preset doccia
-spogliatoio Sì/No e passaggi in auto. Tutti i sondaggi si riferiscono
-alla prossima partita più vicina, uno solo per tipo (id deterministico
-`next-{matchId}-{kind}`; schedule senza partita `next-schedule-unlinked`),
-con duplicati legacy nascosti ed eliminabili dall'admin, chiusura/eliminazione da creatore o admin e ricreazione dopo chiusura/eliminazione da qualsiasi membro attivo. In Home le tre icone sono un accordion esclusivo: sotto si vede solo il sondaggio/form selezionato, secondo tocco chiude, altra icona sostituisce. Per le auto non si indica il numero di
+spogliatoio Sì/No e passaggi in auto. Giorno/orario è separato e esiste
+solo finché non c’è una prossima partita; creata la partita si chiude.
+Doccia/auto sono collegati alla prossima partita e scadono al calcio
+d’inizio. Uno solo per tipo (id deterministico `next-{matchId}-{kind}`;
+schedule senza partita `next-schedule-unlinked`), con duplicati legacy
+nascosti ed eliminabili dall'admin, chiusura/eliminazione da creatore o
+admin e ricreazione dopo chiusura/eliminazione da qualsiasi membro
+attivo finché non è scaduto. In Home le tre icone sono un accordion esclusivo: sotto si vede solo il sondaggio/form selezionato, secondo tocco chiude, altra icona sostituisce. Per le auto non si indica il numero di
 posti: chi prende la macchina si segnala, gli altri gli richiedono un
 passaggio, l'autista accetta/rifiuta e entrambi possono modificare la
 scelta. In più «Richiedi passaggio a tutti» notifica i convocati della
 prossima partita: chi vuole si offre o rifiuta, il passeggero vede le
 offerte e sceglie chi gli dà il passaggio (conferma notificata). In Home le pagelle aperte non scadute compaiono in card
 prioritarie ordinate per scadenza, con risultato, campo, countdown,
-progresso/chi ha votato, CTA Vota ora/modifica voti, chiusura automatica a votazione completa e chiusura manuale admin.
+copertura esplicita/chi ha votato, CTA Vota ora/modifica voti e finalizzazione automatica a votazione completa o scadenza (mancanti = 6).
 A pagelle concluse «Condividi pagelle su WhatsApp» genera un PNG verticale
 Liquid Glass con MVP, avatar, gol/autogol, voto base, fantavoto e breakdown; fallback download + testo wa.me.
 Statistiche portiere per i **portieri fissi designati** da Domenico
@@ -100,14 +112,16 @@ occasionali non hanno sezione.
 (bonus gol massimo +3,00) + MVP +0,50 + parate clamorose dei portieri
 fissi designati +0,25 ciascuna − autogol 0,50 ciascuno. Niente bonus
 assist/clean sheet/rigore parato/parate normali: clean sheet e rigori
-parati restano statistiche dei portieri fissi designati. Ogni giocante dichiara
-propri gol e autogol (`ownGoalsByUser`); creatore/admin correggono gli
-autogol (anche esterni temporanei 5v5, `guestOwnGoalsByGuest`), l'admin anche i gol. Nelle somme gli autogol contano per gli
+parati restano statistiche dei portieri fissi designati. Ogni giocante conferma
+propri gol, autogol ed eventuali parate/rigori
+(`goalDeclarationPlayerIds`); le correzioni di tutti i gol/autogol/parate
+sono avanzate Admin (esterni temporanei 5v5 inclusi). Nelle somme gli autogol contano per gli
 avversari (5v5 Bianchi/Neri; in 8v8 un autogol Brotherhood conta per gli
 Esterni e non rompe la somma Brotherhood). La somma deve quadrare
 esattamente solo senza esterni temporanei in quella squadra: con esterni
 può essere inferiore e i gol mancanti restano attribuiti a loro senza
-bloccare le pagelle; un eccesso resta invece un errore. Fantavoto con breakdown e
+bloccare le pagelle; dopo le 12 ore anche una differenza positiva da
+dichiarazioni mancanti non blocca. Un eccesso resta invece un errore. Fantavoto con breakdown e
 colori voto (<6 rosso, 6–6,5 giallo, >6,5 verde) in pagelle concluse,
 Top 5/Flop 5 giornata, Classifiche (ordinamento Fantavoto), popup,
 Profilo e immagine/testo WhatsApp.
@@ -188,11 +202,17 @@ nuova partita a tutti tranne creatore; modifica giorno/orario/campo ai
 confermati; nuovo sondaggio/chiusura ai membri tranne il creatore (admin incluso se non creatore); richiesta
 passaggio all'autista; richiesta a tutti ai convocati della prossima
 partita; offerta/rifiuto al passeggero; conferma all'autista scelto;
-pagelle aperte
-e chiuse/rivelate solo ai giocanti. Dedupe per versione dell'evento, così
+risultato inserito ai giocanti (dichiara gol entro 12 ore), tabellino
+pronto solo all'admin (apri pagelle), pagelle aperte e
+chiuse/finalizzate solo ai giocanti. Dedupe per versione dell'evento, così
 cambi scelta successivi notificano senza doppioni/spam. Ogni membro le attiva dal
 Profilo sul proprio dispositivo; su iPhone la PWA deve essere aggiunta
 alla schermata Home e aperta dalla sua icona. Le subscription sono
 salvate su Firestore cifrate in modo ibrido AES-GCM + RSA-OAEP, così in
 database resta solo ciphertext. Stato, attore, destinatari e versione
 sono validati server-side; le regole Firestore compatte proteggono identità, admin e campi sensibili.
+Le push restano client-triggered senza backend/Blaze: scadenza
+pagelle/dichiarazioni viene finalizzata/notificata dal primo client che
+apre l'app dopo la scadenza, con dedupe server; se nessuno apre l'app,
+la derivata UI/statistiche è comunque corretta ma push e persistenza
+possono aspettare la prima apertura.

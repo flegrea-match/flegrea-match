@@ -3,14 +3,15 @@ import { getGoalkeeperMatchLine } from './goalkeeper.js';
 import { getEffectiveMatchRole } from './matchRoles.js';
 import { getMatchMvps } from './playerInsights.js';
 import { getPlayedPlayerIds } from './selection.js';
+import { isEffectivelyCompleted } from './voting.js';
 import type { MatchRecord, Player, Role } from './types.js';
 
 /**
  * Modello puro per condividere le pagelle come immagine.
  *
- * Sicurezza: il modello nasce solo da partite `completed`, cioè dopo che
- * l'admin ha finalizzato e rivelato medie/MVP. Durante `voting` i voti
- * sono segreti e questa funzione restituisce sempre null.
+ * Sicurezza: il modello nasce solo da partite concluse effettive
+ * (completed o pagelle scadute finalizzate automaticamente). Durante
+ * pagelle aperte i voti sono segreti e restituisce sempre null.
  */
 
 export const PAGELLE_IMAGE_WIDTH = 1080;
@@ -99,7 +100,7 @@ export function buildPagelleShareModel(
   match: MatchRecord,
   players: readonly Player[],
 ): PagelleShareModel | null {
-  if (match.status !== 'completed') return null;
+  if (!isEffectivelyCompleted(match)) return null;
 
   const playerById = new Map(players.map((player) => [player.id, player]));
   const mvps = getMatchMvps(match);

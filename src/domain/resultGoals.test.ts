@@ -248,3 +248,75 @@ describe('resultGoals', () => {
     expect(validateOwnGoalCount(3, 2).ok).toBe(false);
   });
 });
+
+
+describe('dichiarazioni gol: scadenza 12 ore', () => {
+  const enteredAt = 1_000_000;
+  const deadline = enteredAt + 12 * 60 * 60 * 1000;
+
+  it('prima delle 12 ore le dichiarazioni mancanti bloccano', () => {
+    const current = match({
+      guestCount: 0,
+      guestGoalsByGuest: {},
+      score: { teamA: 2, teamB: 1 },
+      goalsByUser: { a: 2, c: 1 },
+      goalDeclarationPlayerIds: ['a', 'c'],
+      resultEnteredAtMs: enteredAt,
+      teamAssignments: { a: 'teamA', b: 'teamA', c: 'teamB', d: 'teamB' },
+    });
+    const check = checkResultGoals(current, current.teamAssignments!, undefined, deadline - 1);
+    expect(check.declarationDeadlineAtMs).toBe(deadline);
+    expect(check.declarationsExpired).toBe(false);
+    expect(check.missingPlayerIds).toEqual(['b', 'd']);
+    expect(check.readyToOpenVoting).toBe(false);
+  });
+
+  it('dopo 12 ore mancanti = 0 automatico e differenza positiva non blocca', () => {
+    const current = match({
+      guestCount: 0,
+      guestGoalsByGuest: {},
+      score: { teamA: 3, teamB: 2 },
+      goalsByUser: { a: 2, c: 1 },
+      goalDeclarationPlayerIds: ['a', 'c'],
+      resultEnteredAtMs: enteredAt,
+      teamAssignments: { a: 'teamA', b: 'teamA', c: 'teamB', d: 'teamB' },
+    });
+    const check = checkResultGoals(current, current.teamAssignments!, undefined, deadline);
+    expect(check.declarationsExpired).toBe(true);
+    expect(check.missingPlayerIds).toEqual([]);
+    expect(check.missingExplicitPlayerIds).toEqual(['b', 'd']);
+    expect(check.autoZeroPlayerIds).toEqual(['b', 'd']);
+    expect(check.teams.map((team) => team.autoZeroAttributedGoals)).toEqual([1, 1]);
+    expect(check.readyToOpenVoting).toBe(true);
+  });
+
+  it('dopo 12 ore un eccesso resta bloccante', () => {
+    const current = match({
+      guestCount: 0,
+      guestGoalsByGuest: {},
+      score: { teamA: 1, teamB: 1 },
+      goalsByUser: { a: 2, c: 1 },
+      goalDeclarationPlayerIds: ['a', 'c'],
+      resultEnteredAtMs: enteredAt,
+      teamAssignments: { a: 'teamA', b: 'teamA', c: 'teamB', d: 'teamB' },
+    });
+    const check = checkResultGoals(current, current.teamAssignments!, undefined, deadline + 1);
+    expect(check.autoZeroPlayerIds).toEqual(['b', 'd']);
+    expect(check.readyToOpenVoting).toBe(false);
+    expect(check.blockers.join(' ')).toContain('eccesso di 1');
+  });
+
+  it('legacy senza resultEnteredAt non scade da solo', () => {
+    const current = match({
+      guestCount: 0,
+      guestGoalsByGuest: {},
+      goalsByUser: { a: 2, c: 1 },
+      resultEnteredAtMs: undefined,
+      teamAssignments: { a: 'teamA', b: 'teamA', c: 'teamB', d: 'teamB' },
+    });
+    const check = checkResultGoals(current, current.teamAssignments!, undefined, deadline + 999999);
+    expect(check.declarationDeadlineAtMs).toBeUndefined();
+    expect(check.declarationsExpired).toBe(false);
+    expect(check.missingPlayerIds).toEqual(['b', 'd']);
+  });
+});

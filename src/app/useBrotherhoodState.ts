@@ -14,7 +14,7 @@ import {
   type AvatarClaim,
   type AvatarPreset,
 } from '../domain/avatars';
-import { AVATAR_GRADIENTS, DEFAULT_MATCH_LOCATION, FIVE_A_SIDE_LOCATIONS } from '../domain/constants';
+import { AVATAR_GRADIENTS, DEFAULT_MATCH_LOCATION, DEFAULT_VOTE, FIVE_A_SIDE_LOCATIONS } from '../domain/constants';
 import { defaultPricePerPerson, isKnownFiveASideLocation } from '../domain/locations';
 import { canEnterResult, formatMatchDateLabel, isAdminEmail } from '../domain/matchManagement';
 import { canEditYoutubeLinks } from '../domain/youtubeLinks';
@@ -34,6 +34,7 @@ import {
 import type { AdminMatchCorrectionInput, AdminProfilePatch } from '../domain/admin';
 import { computePlayerInsights, type PlayerInsights } from '../domain/playerInsights';
 import { getOpenVotingMatches, isVotingOpen } from '../domain/voting';
+import { getMatchPhase } from '../domain/matchPhase';
 import { computePlayerStats, rankPlayers, withPlayerHistories } from '../domain/stats';
 import type {
   AppTab,
@@ -538,7 +539,7 @@ export function useBrotherhoodState() {
     (matchId: string | undefined, targets: typeof votingTargets) => {
       const overrides =
         draftVoteOverrides && draftVoteOverrides.matchId === matchId ? draftVoteOverrides.votes : {};
-      return Object.fromEntries(targets.map((player) => [player.id, overrides[player.id] ?? 7]));
+      return Object.fromEntries(targets.map((player) => [player.id, overrides[player.id] ?? DEFAULT_VOTE]));
     },
     [draftVoteOverrides],
   );
@@ -878,6 +879,47 @@ export function useBrotherhoodState() {
     }
   };
 
+  // Scadenza pagelle: già Conclusa in derivata; primo client che apre
+  // persiste la chiusura e invia push dedupe ai giocanti.
+  const finalizingExpiredRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!authUid || !profile?.isProfileCompleted || isSuspended) return;
+    const pending = matches.filter((match) => match.votingFinalizationPending);
+    for (const match of pending) {
+      if (finalizingExpiredRef.current.has(match.id)) continue;
+      finalizingExpiredRef.current.add(match.id);
+      void repositories.matches
+        .finalizeExpiredVoting(match.id)
+        .then(async (closedNow) => {
+          if (closedNow) {
+            await notifyPushBestEffort({ type: 'votingClosed', matchId: match.id });
+            triggerToast('Pagelle scadute e finalizzate automaticamente.');
+          }
+        })
+        .catch(() => {
+          finalizingExpiredRef.current.delete(match.id);
+        });
+    }
+    // notifyPushBestEffort è stabile nel comportamento (best effort).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authUid, isSuspended, matches, profile?.isProfileCompleted, triggerToast]);
+
+  // Tabellino diventato pronto per scadenza 12h senza nuove azioni:
+  // primo client non admin avvisa l'admin (dedupe server per versione).
+  const tabellinoNotifiedRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!authUid || isAdminUser || !profile?.isProfileCompleted || isSuspended) return;
+    for (const match of matches) {
+      if (match.status !== 'scheduled' || !match.resultEntered) continue;
+      if (tabellinoNotifiedRef.current.has(match.id)) continue;
+      const phase = getMatchPhase(match, friends, { uid: authUid, isAdmin: false }, now);
+      if (phase.kind !== 'readyForVoting') continue;
+      tabellinoNotifiedRef.current.add(match.id);
+      void notifyPushBestEffort({ type: 'tabellinoReady', matchId: match.id });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authUid, friends, isAdminUser, isSuspended, matches, now, profile?.isProfileCompleted]);
+
   const handleRsvpChange = async (status: RsvpStatus) => {
     if (!upcomingMatch || !authUser) return;
     try {
@@ -1164,6 +1206,16 @@ export function useBrotherhoodState() {
         createdByName: profile.name,
       });
       const notified = await notifyPushBestEffort({ type: 'newMatch', matchId });
+      // Schedule separato: fissata la partita, si chiude (derivata subito;
+      // persistenza se creatore/admin, senza push extra).
+      for (const poll of polls.filter(
+        (item) =>
+          (item.kind ?? 'schedule') === 'schedule' &&
+          item.status === 'open' &&
+          (item.createdBy === authUser.uid || isAdminUser),
+      )) {
+        await repositories.polls.closePoll(poll.id).catch(() => false);
+      }
       setNewMatchLocation(DEFAULT_MATCH_LOCATION);
       setNewMatchPricePerPerson('6');
       setScreenMode('app');
@@ -1207,13 +1259,20 @@ export function useBrotherhoodState() {
     if (!resultMatch) return false;
     setMatchSaving(true);
     try {
-      await repositories.matches.saveResult(resultMatch.id, result);
+      const { tabellinoReady, resultEnteredNow } =
+        await repositories.matches.saveResult(resultMatch.id, result);
+      if (resultEnteredNow) {
+        await notifyPushBestEffort({ type: 'resultEntered', matchId: resultMatch.id });
+      }
+      if (tabellinoReady && !isAdmin) {
+        await notifyPushBestEffort({ type: 'tabellinoReady', matchId: resultMatch.id });
+      }
       setSelectedResultMatchId(null);
       setSelectedMatchId(resultMatch.id);
       setActiveTab('matches');
       setScreenMode('matchDetail');
       triggerToast(
-        'Risultato salvato. Ora ogni giocante segna i propri gol e autogol; con esterni temporanei i gol mancanti restano attribuiti a loro.',
+        'Risultato salvato. Ogni giocante dichiara gol/autogol entro 12 ore; dopo valgono 0 automatico.',
       );
       return true;
     } catch (error) {
@@ -1237,7 +1296,10 @@ export function useBrotherhoodState() {
     if (!authUser) return false;
     setMatchSaving(true);
     try {
-      await repositories.matches.submitOwnGoals(matchId, authUser.uid, goals, ownGoals, goalkeeper);
+      const { tabellinoReady } = await repositories.matches.submitOwnGoals(matchId, authUser.uid, goals, ownGoals, goalkeeper);
+      if (tabellinoReady && !isAdmin) {
+        await notifyPushBestEffort({ type: 'tabellinoReady', matchId });
+      }
       triggerToast(goalkeeper ? 'Gol, autogol, parate clamorose e rigori parati salvati.' : 'I tuoi gol e autogol sono stati salvati.');
       return true;
     } catch (error) {
@@ -1465,9 +1527,14 @@ export function useBrotherhoodState() {
     linkedMatchId?: string,
   ): Promise<boolean> => {
     if (!authUser || !profile) return false;
-    // Tutti i sondaggi si riferiscono alla prossima partita più vicina.
-    // Solo lo schedule può nascere senza partita (serve a sceglierla).
-    const effectiveLinkedMatchId = upcomingMatch?.id ?? linkedMatchId;
+    // Schedule separato: solo senza prossima partita. Doccia/auto
+    // collegati alla prossima e scadono al calcio d'inizio.
+    if (kind === 'schedule' && upcomingMatch) {
+      triggerToast('La prossima partita è già fissata: sondaggio giorno/orario chiuso.');
+      return false;
+    }
+    const effectiveLinkedMatchId =
+      kind === 'schedule' ? undefined : (upcomingMatch?.id ?? linkedMatchId);
     if (kind !== 'schedule' && !effectiveLinkedMatchId) {
       triggerToast('Doccia e auto si riferiscono alla prossima partita: crea prima la partita.');
       return false;

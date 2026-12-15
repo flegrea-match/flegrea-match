@@ -9,11 +9,13 @@ const SECTIONS: RulesSection[] = [
   {
     title: 'Pagelle',
     items: [
+      'Dopo il risultato, ogni giocante ha 12 ore per confermare gol, autogol ed eventuali parate, anche se valgono 0; scadute le 12 ore, le dichiarazioni mancanti valgono 0 automatico e non bloccano le pagelle.',
       'Le pagelle le apre solo l’admin, con scadenza da 3 a 12 ore.',
-      'Vota solo chi ha giocato: voto base da 4.0 a 10.0, step 0.5, niente voto a sé stessi o agli esterni.',
-      'I voti sono segreti finché le pagelle sono aperte: si vede solo chi ha votato.',
+      'Vota solo chi ha giocato: gli slider partono da 6, voto base da 4.0 a 10.0, step 0.5, niente voto a sé stessi o agli esterni.',
+      'I voti sono segreti finché le pagelle sono aperte: si vede solo chi ha votato e la copertura esplicita.',
       'I voti si possono modificare fino a chiusura o scadenza.',
-      'Se tutti hanno votato, le pagelle si chiudono automaticamente; l’admin può anche terminarle manualmente in qualsiasi momento.',
+      'A chiusura, ogni voto mancante vale 6 implicito per ciascun altro giocante: se nessuno vota, tutti hanno media base 6.',
+      'Le pagelle si finalizzano automaticamente quando tutti hanno votato oppure alla scadenza, senza intervento dell’admin; medie, MVP, fantavoti e statistiche contano subito.',
     ],
   },
   {

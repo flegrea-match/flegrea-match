@@ -15,6 +15,7 @@ import { LocationChips } from '../../components/ui/LocationChips';
 import { DEFAULT_MATCH_LOCATION } from '../../domain/constants';
 import { formatMatchDateLabel } from '../../domain/matchManagement';
 import { CARPOOL_POLL_QUESTION, getPollResults, getWinningPollOption, MAX_POLL_OPTIONS, selectCanonicalPolls, SHOWER_POLL_QUESTION } from '../../domain/polls';
+import { getMatchStartTime } from '../../domain/matchState';
 import { CarpoolCard } from './CarpoolCard';
 import type { MatchPoll, PollKind } from '../../domain/types';
 
@@ -199,8 +200,12 @@ export function PollSection() {
     handleCreatePoll,
     handleDeleteDuplicatePolls,
     upcomingMatch,
+    now,
   } = useBrotherhood();
-  const canonical = selectCanonicalPolls(polls, upcomingMatch?.id);
+  const canonical = selectCanonicalPolls(polls, upcomingMatch?.id, upcomingMatch, now);
+  const upcomingStarted = Boolean(
+    upcomingMatch && now >= getMatchStartTime(upcomingMatch),
+  );
   const [confirmDeleteDuplicates, setConfirmDeleteDuplicates] = useState(false);
   // Accordion esclusivo: sotto le icone si vede solo il tipo selezionato;
   // toccare di nuovo la stessa icona chiude, un'altra sostituisce.
@@ -246,7 +251,8 @@ export function PollSection() {
   };
 
   const submit = async () => {
-    const created = await handleCreatePoll(question, options, 'schedule', upcomingMatch?.id);
+    if (upcomingMatch) return;
+    const created = await handleCreatePoll(question, options, 'schedule');
     if (created) {
       setRecreatingKind(null);
       setOptions([emptyOption(), emptyOption()]);
@@ -261,7 +267,7 @@ export function PollSection() {
           <BarChart3 className="h-4 w-4 text-emerald-300" /> Sondaggi
         </h4>
         <p className="mt-0.5 text-[12px] text-slate-400">
-          Tocca un’icona per aprire quel sondaggio, toccala di nuovo per chiuderlo. Uno per tipo, riferiti alla prossima partita.
+          Giorno/orario serve solo finché non c’è una partita fissata. Doccia e auto si riferiscono alla prossima partita e scadono al calcio d’inizio.
         </p>
       </div>
 
@@ -273,19 +279,19 @@ export function PollSection() {
                 kind: 'schedule' as PollKind,
                 icon: <CalendarPlus className="h-5 w-5 text-emerald-300" />,
                 title: 'Giorno/orario',
-                subtitle: 'Prossima partita',
+                subtitle: upcomingMatch ? 'Partita già fissata' : 'Scegli la prossima',
               },
               {
                 kind: 'yesNo' as PollKind,
                 icon: <Droplets className="h-5 w-5 text-cyan-300" />,
                 title: 'Doccia',
-                subtitle: upcomingMatch ? 'Spogliatoio Sì/No' : 'Serve la partita',
+                subtitle: upcomingStarted ? 'Scaduto a inizio partita' : upcomingMatch ? 'Spogliatoio Sì/No' : 'Serve la partita',
               },
               {
                 kind: 'carpool' as PollKind,
                 icon: <Car className="h-5 w-5 text-amber-300" />,
                 title: 'Auto',
-                subtitle: upcomingMatch ? 'Richiedi passaggio' : 'Serve la partita',
+                subtitle: upcomingStarted ? 'Scaduto a inizio partita' : upcomingMatch ? 'Richiedi passaggio' : 'Serve la partita',
               },
             ]
           ).map((action) => {
@@ -323,7 +329,7 @@ export function PollSection() {
         </div>
       )}
 
-      {selectedPollKind === 'schedule' && (!canonical.byKind.schedule || recreatingKind === 'schedule') && (
+      {selectedPollKind === 'schedule' && !upcomingMatch && (!canonical.byKind.schedule || recreatingKind === 'schedule') && (
         <div id="poll-accordion-panel" className="liquid-glass rounded-[28px] p-4">
           <label className="block text-[12px] font-semibold text-slate-300" htmlFor="poll-question">
             Domanda
@@ -413,16 +419,26 @@ export function PollSection() {
         </div>
       )}
 
-      {selectedPollKind && !(selectedPollKind === 'schedule' && (!canonical.byKind.schedule || recreatingKind === 'schedule')) && (
+      {selectedPollKind && !(selectedPollKind === 'schedule' && !upcomingMatch && (!canonical.byKind.schedule || recreatingKind === 'schedule')) && (
         <div id="poll-accordion-panel" className="space-y-3">
           {(() => {
             const existing = canonical.byKind[selectedPollKind];
             const recreating = recreatingKind === selectedPollKind;
+            if (selectedPollKind === 'schedule' && upcomingMatch) {
+              return (
+                <div className="liquid-glass rounded-[28px] p-4">
+                  <h5 className="text-sm font-bold text-white">Giorno/orario chiuso</h5>
+                  <p className="mt-1 text-[12px] leading-relaxed text-slate-400">
+                    La prossima partita è già fissata: il sondaggio giorno/orario è separato e si riapre solo quando non ci sarà una partita in programma. Per questa partita usa Doccia e Auto.
+                  </p>
+                </div>
+              );
+            }
             if (existing && !recreating) {
               return (
                 <>
                   <PollCard poll={existing} />
-                  {existing.status !== 'open' && (
+                  {existing.status !== 'open' && !upcomingStarted && (
                     <button
                       type="button"
                       disabled={pollSaving}
@@ -436,15 +452,17 @@ export function PollSection() {
               );
             }
             if (selectedPollKind === 'schedule') return null;
-            const needsMatch = !upcomingMatch;
+            const needsMatch = !upcomingMatch || upcomingStarted;
             return (
               <div className="liquid-glass rounded-[28px] p-4">
                 <h5 className="text-sm font-bold text-white">
                   {selectedPollKind === 'yesNo' ? 'Doccia spogliatoio Sì/No' : 'Chi viene in auto?'}
                 </h5>
                 <p className="mt-1 text-[12px] leading-relaxed text-slate-400">
-                  {needsMatch
-                    ? 'Serve prima la prossima partita: questo sondaggio si riferisce a quella.'
+                  {upcomingStarted
+                    ? 'Partita iniziata: doccia e auto sono scaduti al calcio d’inizio e non si possono ricreare per questa partita.'
+                    : needsMatch
+                      ? 'Serve prima la prossima partita: questo sondaggio si riferisce a quella.'
                     : selectedPollKind === 'yesNo'
                       ? `Sondaggio Sì/No per la partita di ${upcomingMatch.dateLabel.toLowerCase()} alle ${upcomingMatch.time} a ${upcomingMatch.location}.`
                       : `Passaggi per la partita di ${upcomingMatch.dateLabel.toLowerCase()} alle ${upcomingMatch.time} a ${upcomingMatch.location}: chi prende l’auto si segnala, gli altri richiedono un passaggio.`}

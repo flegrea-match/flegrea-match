@@ -1,3 +1,4 @@
+import { GOAL_DECLARATION_WINDOW_MS } from './constants.js';
 import { assignPitchSlots, guestIdForIndex } from './matchRoles.js';
 import { getPlayedPlayerIds, uniqueIds } from './selection.js';
 import type { MatchRecord, MatchScore, Player, TeamSide } from './types.js';
@@ -14,6 +15,8 @@ import type { MatchRecord, MatchScore, Player, TeamSide } from './types.js';
  * mancanti possono restare non attribuiti a un nome: sono considerati
  * segnati dagli esterni e non bloccano le pagelle. Senza esterni la
  * somma deve invece coincidere esattamente con il risultato.
+ * Dopo 12 ore dal risultato le dichiarazioni mancanti valgono 0
+ * automatico e non bloccano le pagelle; l'eccesso blocca sempre.
  * Gli autogol contano per la squadra avversaria.
  * In 8v8 si sommano solo i gol Brotherhood: un autogol Brotherhood
  * conta per gli Esterni e non rompe la somma Brotherhood.
@@ -32,6 +35,8 @@ export interface TeamGoalCheck {
   hasTemporaryGuests: boolean;
   /** Gol mancanti attribuibili agli esterni temporanei di questa squadra. */
   guestAttributedGoals: number;
+  /** Gol mancanti non bloccanti dopo scadenza dichiarazioni 12h. */
+  autoZeroAttributedGoals: number;
   /** true se somma esatta oppure differenza coperta dagli esterni. */
   balanced: boolean;
 }
@@ -39,8 +44,17 @@ export interface TeamGoalCheck {
 export interface ResultGoalsCheck {
   resultEntered: boolean;
   playedPlayerIds: string[];
-  /** Giocanti che non hanno ancora dichiarato i propri gol. */
+  /** Giocanti che bloccano ancora: vuoti dopo scadenza 12h (zero automatico). */
   missingPlayerIds: string[];
+  /** Chi ha confermato esplicitamente la dichiarazione. */
+  declaredPlayerIds: string[];
+  /** Chi non ha dichiarato esplicitamente (anche dopo scadenza). */
+  missingExplicitPlayerIds: string[];
+  /** Dichiarazioni mancanti diventate 0 automatico dopo 12h. */
+  autoZeroPlayerIds: string[];
+  /** Scadenza dichiarazioni; undefined per legacy senza timestamp. */
+  declarationDeadlineAtMs?: number;
+  declarationsExpired: boolean;
   /** Esterni temporanei senza gol assegnati: informazione, non blocco. */
   missingGuestIds: string[];
   teams: TeamGoalCheck[];
@@ -65,6 +79,8 @@ type ResultMatchSource = Pick<
   | 'guestOwnGoalsByGuest'
   | 'teamAssignments'
   | 'resultEntered'
+  | 'resultEnteredAtMs'
+  | 'goalDeclarationPlayerIds'
 >;
 
 export function teamLabels(mode: MatchRecord['mode']): Record<TeamSide, string> {
@@ -76,6 +92,16 @@ export function teamLabels(mode: MatchRecord['mode']): Record<TeamSide, string> 
 /** Legacy voting/completed: il risultato era già stato inserito. */
 export function isResultEntered(match: Pick<MatchRecord, 'status' | 'resultEntered'>): boolean {
   return match.resultEntered === true || match.status !== 'scheduled';
+}
+
+/** Scadenza dichiarazioni: 12h dal primo inserimento risultato. */
+export function goalDeclarationDeadlineAtMs(
+  match: Pick<MatchRecord, 'resultEnteredAtMs'>,
+): number | undefined {
+  return typeof match.resultEnteredAtMs === 'number' &&
+    Number.isFinite(match.resultEnteredAtMs)
+    ? match.resultEnteredAtMs + GOAL_DECLARATION_WINDOW_MS
+    : undefined;
 }
 
 export function guestIdsForMatch(match: Pick<MatchRecord, 'mode' | 'guestCount'>): string[] {
@@ -141,15 +167,29 @@ export function checkResultGoals(
   match: ResultMatchSource,
   teamAssignments: Record<string, TeamSide>,
   playerName: (playerId: string) => string = () => 'Un giocante',
+  nowMs: number = Date.now(),
 ): ResultGoalsCheck {
   const playedPlayerIds = uniqueIds(getPlayedPlayerIds(match));
   const guestIds = guestIdsForMatch(match);
   const resultEntered = isResultEntered(match);
   const labels = teamLabels(match.mode);
 
-  const missingPlayerIds = playedPlayerIds.filter(
-    (id) => !(id in (match.goalsByUser ?? {})),
+  const declaredSet = new Set([
+    ...(match.goalDeclarationPlayerIds ?? []),
+    // Legacy: chiave gol presente = dichiarazione già fatta.
+    ...Object.keys(match.goalsByUser ?? {}),
+  ]);
+  const declaredPlayerIds = playedPlayerIds.filter((id) => declaredSet.has(id));
+  const missingExplicitPlayerIds = playedPlayerIds.filter(
+    (id) => !declaredSet.has(id),
   );
+  const declarationDeadlineAtMs = goalDeclarationDeadlineAtMs(match);
+  const declarationsExpired =
+    resultEntered &&
+    declarationDeadlineAtMs !== undefined &&
+    declarationDeadlineAtMs <= nowMs;
+  const autoZeroPlayerIds = declarationsExpired ? missingExplicitPlayerIds : [];
+  const missingPlayerIds = declarationsExpired ? [] : missingExplicitPlayerIds;
   const missingGuestIds = guestIds.filter(
     (id) => !(id in (match.guestGoalsByGuest ?? {})),
   );
@@ -180,6 +220,12 @@ export function checkResultGoals(
       guestIds.some((guestId) => (teamAssignments[guestId] ?? 'teamA') === side);
     const guestAttributedGoals =
       hasTemporaryGuests && difference > 0 ? difference : 0;
+    // Dopo 12h le dichiarazioni mancanti valgono 0 e non bloccano:
+    // eventuale differenza positiva resta non attribuita, eccesso blocca.
+    const autoZeroAttributedGoals =
+      declarationsExpired && difference > 0 && guestAttributedGoals === 0
+        ? difference
+        : 0;
     return {
       side,
       label: labels[side],
@@ -188,7 +234,9 @@ export function checkResultGoals(
       difference,
       hasTemporaryGuests,
       guestAttributedGoals,
-      balanced: difference === 0 || guestAttributedGoals > 0,
+      autoZeroAttributedGoals,
+      balanced:
+        difference === 0 || guestAttributedGoals > 0 || autoZeroAttributedGoals > 0,
     };
   });
 
@@ -206,7 +254,7 @@ export function checkResultGoals(
   }
   if (resultEntered) {
     for (const team of teams) {
-      if (team.difference > 0 && team.guestAttributedGoals === 0) {
+      if (team.difference > 0 && !team.balanced) {
         blockers.push(
           `${team.label}: dichiarati ${team.declared}/${team.expected} gol, ne mancano ${team.difference}.`,
         );
@@ -222,6 +270,11 @@ export function checkResultGoals(
     resultEntered,
     playedPlayerIds,
     missingPlayerIds,
+    declaredPlayerIds,
+    missingExplicitPlayerIds,
+    autoZeroPlayerIds,
+    declarationDeadlineAtMs,
+    declarationsExpired,
     missingGuestIds,
     teams,
     readyToOpenVoting:

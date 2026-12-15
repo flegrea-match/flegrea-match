@@ -61,6 +61,7 @@ describe('MVP partita', () => {
       getMatchMvps(match({ finalMatchVotes: { a: 7, b: 7, c: 10 }, goalsByUser: { a: 1, b: 0 } })),
     ).toEqual([{ playerId: 'a', vote: 7, goals: 1 }]);
     expect(getMatchMvps(match({ status: 'voting' }))).toEqual([]);
+    expect(getMatchMvps(match({ status: 'voting', votingDeadlineAtMs: 1 })).map((mvp) => mvp.playerId)).toEqual(['a', 'b']);
   });
 });
 

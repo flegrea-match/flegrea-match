@@ -2,9 +2,8 @@ import { useState } from 'react';
 import { Check, Flame, Minus, Pencil, Plus, Snowflake, Star, Trophy } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
-import { VOTE_MAX, VOTE_MIN, VOTE_STEP } from '../../domain/constants';
-import { canManageVoting } from '../../domain/matchManagement';
-import { formatVotingCountdown, formatVotingDeadline, isVotingExpired, isVotingOpen } from '../../domain/voting';
+import { DEFAULT_VOTE, VOTE_MAX, VOTE_MIN, VOTE_STEP } from '../../domain/constants';
+import { formatVotingCountdown, formatVotingDeadline, getVotingCoverage, isEffectivelyCompleted, isVotingOpen } from '../../domain/voting';
 import { getDerivedMatchState } from '../../domain/matchState';
 import { getEffectiveMatchRole } from '../../domain/matchRoles';
 import { getGoalkeeperMatchLine } from '../../domain/goalkeeper';
@@ -112,14 +111,12 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
     selectedMatchHasVoted,
     selectedMatchVotingProgress,
     handleConfirmAllRatings,
-    handleCloseVoting,
   } = useBrotherhood();
 
   const [editingVotes, setEditingVotes] = useState(false);
   const derived = getDerivedMatchState(match, now);
-  const isAdmin = canManageVoting(authUser?.email);
   const votingOpen = isVotingOpen(match, now);
-  const votingExpired = isVotingExpired(match, now);
+  const effectivelyCompleted = isEffectivelyCompleted(match, now);
   const playerById = new Map(friends.map((player) => [player.id, player]));
   const playedPlayers = getPlayedPlayerIds(match)
     .map((id) => playerById.get(id))
@@ -128,8 +125,16 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
   const votedPlayers = playedPlayers.filter((player) =>
     (match.votedPlayerIds ?? []).includes(player.id),
   );
+  const coverage = getVotingCoverage(
+    playedPlayers.map((player) => player.id),
+    selectedMatchVotes,
+  );
+  const explicitVoterCount = Math.max(
+    selectedMatchVotingProgress.submitted,
+    coverage.explicitVoterIds.length,
+  );
   const mvpIds = new Set(getMatchMvps(match).map((mvp) => mvp.playerId));
-  const topFlop = match.status === 'completed'
+  const topFlop = effectivelyCompleted
     ? getMatchTopFlopFantavoto(match, friends)
     : { top: [], flop: [] };
 
@@ -141,33 +146,33 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
             <Star className="h-4 w-4 text-amber-300" /> Voti e pagelle
           </h3>
           <p className="mt-0.5 text-[12px] text-slate-400">
-            Voti segreti fino a chiusura: si vedono solo progresso e chi ha votato. Se tutti votano tutti, le pagelle si chiudono subito da sole. Scorri da 4.0 a 10.0.
+            Slider preimpostati a 6, voti segreti fino a chiusura. Se tutti votano tutti o scade il tempo, le pagelle si finalizzano da sole; i voti mancanti valgono 6 implicito.
           </p>
         </div>
-        {match.status === 'voting' && (
+        {votingOpen && (
           <span className="shrink-0 rounded-full border border-amber-300/30 bg-amber-400/15 px-2.5 py-1 text-[11px] font-bold text-amber-200">
-            {selectedMatchVotingProgress.submitted}/{selectedMatchVotingProgress.total} voti dati
+            {explicitVoterCount}/{selectedMatchVotingProgress.total} votanti espliciti
           </span>
         )}
       </div>
 
-      {match.status === 'voting' && (
+      {votingOpen && (
         <div className="liquid-glass-subtle space-y-2 rounded-[24px] p-4">
           <p className="text-xs font-bold text-amber-200">
-            {votingExpired
-              ? 'Scadenza raggiunta: voti chiusi, in attesa che l’admin finalizzi e riveli medie/MVP.'
-              : match.votingDeadlineAtMs
-                ? `${formatVotingCountdown(match.votingDeadlineAtMs, now)} • scadenza ${formatVotingDeadline(match.votingDeadlineAtMs)}`
-                : 'Pagelle aperte: chiusura automatica a votazione completa o manuale dell’admin.'}
+            {match.votingDeadlineAtMs
+              ? `${formatVotingCountdown(match.votingDeadlineAtMs, now)} • scadenza ${formatVotingDeadline(match.votingDeadlineAtMs)} • finalizzazione automatica`
+              : 'Pagelle aperte senza scadenza salvata: si chiudono da sole se tutti votano tutti.'}
+          </p>
+          <p className="text-[12px] text-slate-300">
+            Copertura esplicita: {explicitVoterCount}/{playedPlayers.length} votanti
+            {coverage.totalVotes > 0
+              ? ` • ${coverage.explicitVotes}/${coverage.totalVotes} voti dati`
+              : ''}
+            . Alla chiusura i voti mancanti valgono 6 implicito.
           </p>
           <p className="text-[12px] text-slate-300">
             Hanno votato: {votedPlayers.length > 0 ? votedPlayers.map((player) => player.name).join(', ') : 'ancora nessuno'}.
           </p>
-          {isAdmin && (
-            <button type="button" disabled={matchSaving} onClick={() => void handleCloseVoting(match.id)} className="w-full rounded-2xl border border-amber-300/40 bg-amber-400/20 py-2.5 text-xs font-extrabold text-amber-100 disabled:opacity-50">
-              Termina pagelle ora e rivela medie/MVP (admin)
-            </button>
-          )}
         </div>
       )}
 
@@ -181,25 +186,24 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
         <div className="liquid-glass rounded-[24px] border-amber-300/30 p-4">
           <h4 className="text-sm font-bold text-white">Partita terminata</h4>
           <p className="mt-1 text-xs leading-relaxed text-slate-300">
-            Prima creatore o admin segnano il risultato e ogni giocante
-            dichiara i propri gol. Solo Domenico admin aprirà le pagelle
-            quando dichiarazioni e somme gol saranno a posto.
+            Prima creatore o admin segnano il risultato. Ogni giocante ha
+            poi 12 ore per confermare gol, autogol ed eventuali parate,
+            anche 0; dopo, le dichiarazioni mancanti valgono 0 automatico.
+            L’admin apre le pagelle quando il tabellino è pronto.
           </p>
         </div>
       )}
 
-      {match.status === 'voting' && !selectedMatchCanVote && !selectedMatchHasVoted && (
+      {votingOpen && !selectedMatchCanVote && !selectedMatchHasVoted && (
         <div className="liquid-glass rounded-[24px] p-5 text-center">
-          <h4 className="text-sm font-bold text-white">{votingExpired ? 'Pagelle scadute' : 'Pagelle non disponibili per te'}</h4>
+          <h4 className="text-sm font-bold text-white">Pagelle non disponibili per te</h4>
           <p className="mt-1 text-xs text-slate-300">
-            {votingExpired
-              ? 'La scadenza è passata: i voti sono chiusi finché l’admin finalizza.'
-              : 'Non hai giocato questa partita, quindi non puoi votare.'}
+            Non hai giocato questa partita, quindi non puoi votare.
           </p>
         </div>
       )}
 
-      {match.status === 'voting' && selectedMatchHasVoted && !editingVotes && (
+      {votingOpen && selectedMatchHasVoted && !editingVotes && (
         <div className="space-y-2">
           <div className="flex items-center justify-center gap-1.5 rounded-2xl border border-emerald-400/30 bg-emerald-500/15 px-3 py-2.5 text-xs font-semibold text-emerald-200">
             <Check className="h-4 w-4" /> Voti inviati in segreto. Medie visibili a chiusura.
@@ -220,47 +224,25 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
             </div>
           )}
 {votingOpen && (
-            <button type="button" onClick={() => { setSelectedMatchDraftVotes(Object.fromEntries(selectedMatchVotingTargets.map((player) => [player.id, myVotes.find((vote) => vote.targetUid === player.id)?.vote ?? 7]))); setEditingVotes(true); }} className="flex w-full items-center justify-center gap-2 rounded-2xl border border-white/15 bg-white/10 py-2.5 text-xs font-bold text-white">
+            <button type="button" onClick={() => { setSelectedMatchDraftVotes(Object.fromEntries(selectedMatchVotingTargets.map((player) => [player.id, myVotes.find((vote) => vote.targetUid === player.id)?.vote ?? DEFAULT_VOTE]))); setEditingVotes(true); }} className="flex w-full items-center justify-center gap-2 rounded-2xl border border-white/15 bg-white/10 py-2.5 text-xs font-bold text-white">
               <Pencil className="h-4 w-4" /> Modifica i miei voti prima della scadenza
             </button>
-          )}
-          {isAdmin && (
-          <button
-            type="button"
-            disabled={matchSaving}
-            onClick={() => void handleCloseVoting(match.id)}
-            className="w-full rounded-2xl border border-white/15 bg-white/10 py-2.5 text-xs font-semibold text-white disabled:opacity-50"
-          >
-            Termina pagelle ora (admin)
-          </button>
           )}
         </div>
       )}
 
-      {match.status === 'voting' &&
+      {votingOpen &&
         selectedMatchCanVote &&
         selectedMatchVotingTargets.length === 0 && (
           <div className="liquid-glass rounded-[24px] p-5 text-center">
             <h4 className="text-sm font-bold text-white">Nessun compagno da votare</h4>
             <p className="mt-1 text-xs text-slate-300">
-              Risulti l’unico membro registrato che ha giocato: la chiusura spetta all’admin.
+              Risulti l’unico membro registrato che ha giocato: alla scadenza la media base sarà 6 e le pagelle si finalizzeranno da sole.
             </p>
-{isAdmin ? (
-            <button
-              type="button"
-              disabled={matchSaving}
-              onClick={() => void handleCloseVoting(match.id)}
-              className="liquid-btn-emerald mt-4 rounded-2xl px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50"
-            >
-              Termina pagelle ora (admin)
-            </button>
-            ) : (
-              <p className="mt-3 text-[12px] text-slate-400">La chiusura è gestita solo dall’admin Domenico.</p>
-            )}
           </div>
         )}
 
-      {match.status === 'voting' &&
+      {votingOpen &&
         selectedMatchCanVote &&
         (!selectedMatchHasVoted || editingVotes) &&
         selectedMatchVotingTargets.map((player) => (
@@ -268,7 +250,7 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
             key={player.id}
             match={match}
             player={player}
-            value={selectedMatchDraftVotes[player.id] ?? 7}
+            value={selectedMatchDraftVotes[player.id] ?? DEFAULT_VOTE}
             onChange={(value) =>
               setSelectedMatchDraftVotes({
                 ...selectedMatchDraftVotes,
@@ -278,7 +260,7 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
           />
         ))}
 
-      {match.status === 'voting' &&
+      {votingOpen &&
         selectedMatchCanVote &&
         (!selectedMatchHasVoted || editingVotes) &&
         selectedMatchVotingTargets.length > 0 && (
@@ -293,10 +275,10 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
           </button>
         )}
 
-      {match.status === 'completed' && (
+      {effectivelyCompleted && (
         <div className="space-y-2">
           <p className="px-1 text-[12px] leading-relaxed text-slate-400">
-            Pagelle chiuse{match.votingAutoClosed ? ' automaticamente perché tutti hanno votato tutti' : ''}: fantavoto = voto base + gol +0,25 ciascuno
+            Pagelle concluse{match.votingAutoClosed ? ' automaticamente' : ''}: copertura esplicita {explicitVoterCount}/{playedPlayers.length} votanti, voti mancanti = 6 implicito. Fantavoto = voto base + gol +0,25 ciascuno
             (bonus gol max +3,00) + MVP +0,50 + parate clamorose dei
             portiere fisso +0,25 ciascuna − autogol 0,50 ciascuno.
           </p>

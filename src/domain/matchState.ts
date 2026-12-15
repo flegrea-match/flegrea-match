@@ -29,7 +29,7 @@ export interface DerivedMatchState {
 }
 
 type MatchTimeSource = Pick<MatchRecord, 'isoDate' | 'time'>;
-type MatchStateSource = Pick<MatchRecord, 'isoDate' | 'time' | 'status'>;
+type MatchStateSource = Pick<MatchRecord, 'isoDate' | 'time' | 'status' | 'votingDeadlineAtMs'>;
 
 export function getMatchStartTime(match: MatchTimeSource): number {
   const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(match.isoDate);
@@ -60,9 +60,17 @@ export function getDerivedMatchState(
     return { kind: 'completed', label: 'Conclusa', isEnded: true, startTime, endTime };
   }
   if (match.status === 'voting') {
+    // Scadenza pagelle = finalizzazione automatica in derivata, anche
+    // se Firestore è ancora voting finché un client persiste la chiusura.
+    if (
+      typeof match.votingDeadlineAtMs === 'number' &&
+      match.votingDeadlineAtMs <= nowMs
+    ) {
+      return { kind: 'completed', label: 'Conclusa', isEnded: true, startTime, endTime };
+    }
     return {
       kind: 'voting',
-      label: 'Terminata · Pagelle aperte',
+      label: 'Pagelle aperte',
       isEnded: true,
       startTime,
       endTime,

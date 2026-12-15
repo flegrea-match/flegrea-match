@@ -11,7 +11,8 @@ import {
   type PushEventInput,
   type PushNotificationContent,
 } from '../src/domain/push.js';
-import type { MatchPoll, MatchRecord } from '../src/domain/types.js';
+import { checkResultGoals } from '../src/domain/resultGoals.js';
+import type { MatchPoll, MatchRecord, TeamSide } from '../src/domain/types.js';
 import { decryptPushSubscriptionCiphertext } from '../src/infrastructure/push/subscriptionDecryption.js';
 
 /**
@@ -96,7 +97,9 @@ function parseEvent(body: unknown): PushEventInput {
     type === 'newMatch' ||
     type === 'matchUpdated' ||
     type === 'votingOpen' ||
-    type === 'votingClosed'
+    type === 'votingClosed' ||
+    type === 'resultEntered' ||
+    type === 'tabellinoReady'
   ) {
     if (typeof data.matchId !== 'string' || !ID_PATTERN.test(data.matchId)) {
       throw new HttpError(400, 'Evento notifiche non valido.');
@@ -237,6 +240,29 @@ function mapFields(
   return map?.fields ?? {};
 }
 
+function numberMapField(
+  fields: Record<string, FirestoreValue> | undefined,
+  name: string,
+): Record<string, number> {
+  return Object.fromEntries(
+    Object.entries(mapFields(fields, name)).flatMap(([key, value]) => {
+      const raw = value.integerValue ?? value.doubleValue;
+      const parsed = typeof raw === 'string' || typeof raw === 'number' ? Number(raw) : NaN;
+      return Number.isFinite(parsed) ? [[key, parsed]] : [];
+    }),
+  );
+}
+
+function timestampFieldMs(
+  fields: Record<string, FirestoreValue> | undefined,
+  name: string,
+): number | undefined {
+  const raw = fields?.[name]?.timestampValue;
+  if (typeof raw !== 'string') return undefined;
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
 function mapMatch(matchId: string, document: FirestoreDocument): MatchRecord {
   const fields = document.fields;
   const attendance = mapFields(fields, 'attendance');
@@ -267,7 +293,21 @@ function mapMatch(matchId: string, document: FirestoreDocument): MatchRecord {
       teamA: numberField(score, 'teamA'),
       teamB: numberField(score, 'teamB'),
     },
-    goalsByUser: {},
+    resultEntered: fields?.resultEntered?.booleanValue === true,
+    resultEnteredAtMs: timestampFieldMs(fields, 'resultEnteredAt'),
+    goalDeclarationPlayerIds: stringArrayField(fields, 'goalDeclarationPlayerIds'),
+    goalsByUser: numberMapField(fields, 'goalsByUser'),
+    ownGoalsByUser: numberMapField(fields, 'ownGoalsByUser'),
+    guestGoalsByGuest: numberMapField(fields, 'guestGoalsByGuest'),
+    guestOwnGoalsByGuest: numberMapField(fields, 'guestOwnGoalsByGuest'),
+    teamAssignments: Object.fromEntries(
+      Object.entries(mapFields(fields, 'teamAssignments')).flatMap(([key, value]) =>
+        value.stringValue === 'teamA' || value.stringValue === 'teamB'
+          ? [[key, value.stringValue as TeamSide]]
+          : [],
+      ),
+    ),
+    votingDeadlineAtMs: timestampFieldMs(fields, 'votingDeadlineAt'),
     finalMatchVotes: {},
     notificationVersion: Math.max(0, Math.floor(numberField(fields, 'notificationVersion'))),
   };
@@ -375,6 +415,14 @@ async function claimNotificationEvent(
   return true;
 }
 
+async function readAdminUid(idToken: string): Promise<string | undefined> {
+  const documents = await listDocuments(idToken, '/users');
+  const admin = documents.find(
+    (document) => stringField(document.fields, 'email').toLowerCase() === ADMIN_EMAIL,
+  );
+  return admin?.name.split('/').pop();
+}
+
 async function prepareMatchEvent(
   event: Extract<PushEventInput, { matchId: string }>,
   caller: { uid: string; email: string; idToken: string },
@@ -405,19 +453,53 @@ async function prepareMatchEvent(
     if (!isAdmin(caller.email) || match.status !== 'voting' || version < 1) {
       throw new HttpError(403, 'Evento pagelle aperte non autorizzato.');
     }
+  } else if (event.type === 'resultEntered') {
+    if (
+      !match.resultEntered ||
+      match.status !== 'scheduled' ||
+      version < 1 ||
+      (match.createdBy !== caller.uid && !isAdmin(caller.email))
+    ) {
+      throw new HttpError(403, 'Evento risultato inserito non autorizzato.');
+    }
+  } else if (event.type === 'tabellinoReady') {
+    const check = checkResultGoals(match, match.teamAssignments ?? {});
+    const played = match.playedPlayerIds ?? [];
+    if (
+      !check.readyToOpenVoting ||
+      match.status !== 'scheduled' ||
+      version < 1 ||
+      !(
+        isAdmin(caller.email) ||
+        match.createdBy === caller.uid ||
+        played.includes(caller.uid)
+      )
+    ) {
+      throw new HttpError(403, 'Evento tabellino pronto non autorizzato.');
+    }
   } else if (
     match.status !== 'completed' ||
     version < 1 ||
     !(
       isAdmin(caller.email) ||
-      (match.votingAutoClosed && (match.completeVoterIds ?? []).includes(caller.uid))
+      (match.votingAutoClosed &&
+        ((match.completeVoterIds ?? []).includes(caller.uid) ||
+          (match.playedPlayerIds ?? []).includes(caller.uid) ||
+          (typeof match.votingDeadlineAtMs === 'number' &&
+            match.votingDeadlineAtMs <= Date.now())))
     )
   ) {
     throw new HttpError(403, 'Evento pagelle chiuse non autorizzato.');
   }
   const notification = buildPushNotification(event.type, match);
   return {
-    recipients: selectPushRecipients(subscriptions, event.type, match, caller.uid),
+    recipients: selectPushRecipients(
+      subscriptions,
+      event.type,
+      match,
+      caller.uid,
+      event.type === 'tabellinoReady' ? await readAdminUid(caller.idToken) : undefined,
+    ),
     notification: {
       ...notification,
       url: `${notification.url}&matchId=${encodeURIComponent(match.id)}`,

@@ -83,11 +83,17 @@ describe('stato derivato partita', () => {
     expect(state.isEnded).toBe(true);
   });
 
-  it('voting è Terminata con pagelle aperte e completed è Conclusa', () => {
+  it('voting è Pagelle aperte, voting scaduto/completed è Conclusa, legacy senza deadline resta aperta', () => {
     const start = getMatchStartTime(match());
     expect(getDerivedMatchState(match({ status: 'voting' }), start).label).toBe(
-      'Terminata · Pagelle aperte',
+      'Pagelle aperte',
     );
+    expect(
+      getDerivedMatchState(
+        match({ status: 'voting', votingDeadlineAtMs: start }),
+        start,
+      ).label,
+    ).toBe('Conclusa');
     expect(getDerivedMatchState(match({ status: 'completed' }), start).label).toBe('Conclusa');
   });
 });

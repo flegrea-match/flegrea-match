@@ -17,6 +17,7 @@ import {
   getSelectedPlayerIds,
   getWaitlistPlayerIds,
 } from '../../domain/selection';
+import { getMatchPhase } from '../../domain/matchPhase';
 import type { MatchRecord } from '../../domain/types';
 
 const STATE_BADGE: Record<DerivedMatchStateKind, string> = {
@@ -28,14 +29,15 @@ const STATE_BADGE: Record<DerivedMatchStateKind, string> = {
 };
 
 function MatchListCard({ match, now }: { match: MatchRecord; now: number }) {
-  const { openMatchDetail } = useBrotherhood();
+  const { openMatchDetail, friends, authUser, isAdmin } = useBrotherhood();
   const state = getDerivedMatchState(match, now);
+  const phase = getMatchPhase(match, friends, { uid: authUser?.uid, isAdmin }, now);
   const capacity = getMemberCapacity(match.mode, match.guestCount);
   const selectedCount = getSelectedPlayerIds(match).length;
   const waitlistCount = getWaitlistPlayerIds(match).length;
   const title = match.mode === '5v5' ? 'Bianchi vs Neri' : 'Brotherhood vs Esterni';
   const scoreLabel =
-    match.status === 'scheduled'
+    match.status === 'scheduled' && !match.resultEntered
       ? null
       : match.mode === '5v5'
         ? `Bianchi ${match.score.teamA} - ${match.score.teamB} Neri`
@@ -45,7 +47,7 @@ function MatchListCard({ match, now }: { match: MatchRecord; now: number }) {
     <button
       type="button"
       onClick={() => openMatchDetail(match.id)}
-      aria-label={`Apri partita ${match.mode} del ${match.dateLabel}, ${state.label}`}
+      aria-label={`Apri partita ${match.mode} del ${match.dateLabel}, ${phase.label}`}
       className="liquid-glass w-full rounded-[28px] p-4 text-left transition active:scale-[0.99]"
     >
       <div className="flex items-start justify-between gap-3">
@@ -83,7 +85,7 @@ function MatchListCard({ match, now }: { match: MatchRecord; now: number }) {
 
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
         <span className={`rounded-full border px-2.5 py-1 text-[11px] font-bold ${STATE_BADGE[state.kind]}`}>
-          {state.label}
+          {phase.label}
         </span>
         <span className="rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-1 text-[11px] font-semibold text-slate-300">
           {selectedCount}/{capacity} convocati
@@ -91,6 +93,9 @@ function MatchListCard({ match, now }: { match: MatchRecord; now: number }) {
           {match.mode === '5v5' && match.guestCount > 0
             ? ` • ${match.guestCount} ${match.guestCount === 1 ? 'esterno' : 'esterni'}`
             : ''}
+        </span>
+        <span className="rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-1 text-[11px] font-semibold text-slate-300">
+          {phase.nextActionLabel}
         </span>
         {scoreLabel && (
           <span className="rounded-full border border-emerald-300/30 bg-emerald-400/10 px-2.5 py-1 text-[11px] font-bold text-emerald-200">

@@ -10,6 +10,8 @@ export type PushNotificationType =
   | 'matchUpdated'
   | 'votingOpen'
   | 'votingClosed'
+  | 'resultEntered'
+  | 'tabellinoReady'
   | 'newPoll'
   | 'pollClosed'
   | 'rideRequested'
@@ -20,7 +22,13 @@ export type PushNotificationType =
 
 export type PushEventInput =
   | {
-      type: 'newMatch' | 'matchUpdated' | 'votingOpen' | 'votingClosed';
+      type:
+        | 'newMatch'
+        | 'matchUpdated'
+        | 'votingOpen'
+        | 'votingClosed'
+        | 'resultEntered'
+        | 'tabellinoReady';
       matchId: string;
     }
   | { type: 'newPoll' | 'pollClosed'; pollId: string }
@@ -62,9 +70,16 @@ export function getVotingPlayerIds(
 
 export function selectPushRecipients<T extends PushSubscriptionOwner>(
   subscriptions: T[],
-  type: 'newMatch' | 'matchUpdated' | 'votingOpen' | 'votingClosed',
+  type:
+    | 'newMatch'
+    | 'matchUpdated'
+    | 'votingOpen'
+    | 'votingClosed'
+    | 'resultEntered'
+    | 'tabellinoReady',
   match: Pick<MatchRecord, 'createdBy' | 'attendance' | 'playedPlayerIds' | 'selectedPlayerIds'>,
   callerUid: string,
+  adminUid?: string,
 ): T[] {
   if (type === 'newMatch') {
     return subscriptions.filter((subscription) => subscription.uid !== match.createdBy);
@@ -74,6 +89,14 @@ export function selectPushRecipients<T extends PushSubscriptionOwner>(
     return subscriptions.filter(
       (subscription) => subscription.uid !== callerUid && confirmed.has(subscription.uid),
     );
+  }
+  if (type === 'tabellinoReady') {
+    return adminUid
+      ? subscriptions.filter(
+          (subscription) =>
+            subscription.uid === adminUid && subscription.uid !== callerUid,
+        )
+      : [];
   }
   const votingPlayers = new Set(getVotingPlayerIds(match));
   return subscriptions.filter(
@@ -106,7 +129,13 @@ function scoreText(match: MatchRecord): string {
 }
 
 export function buildPushNotification(
-  type: 'newMatch' | 'matchUpdated' | 'votingOpen' | 'votingClosed',
+  type:
+    | 'newMatch'
+    | 'matchUpdated'
+    | 'votingOpen'
+    | 'votingClosed'
+    | 'resultEntered'
+    | 'tabellinoReady',
   match: MatchRecord,
 ): PushNotificationContent {
   if (type === 'newMatch') {
@@ -125,10 +154,26 @@ export function buildPushNotification(
       tag: `flegrea-match-updated-${match.id}`,
     };
   }
+  if (type === 'resultEntered') {
+    return {
+      title: 'Risultato inserito',
+      body: `${scoreText(match)}. Dichiara i tuoi gol e autogol entro 12 ore: dopo valgono 0 automatico.`,
+      url: '/?view=matches',
+      tag: `flegrea-match-result-${match.id}`,
+    };
+  }
+  if (type === 'tabellinoReady') {
+    return {
+      title: 'Tabellino pronto',
+      body: `${scoreText(match)}. Dichiarazioni e somme sono a posto: apri le pagelle.`,
+      url: '/?view=matches',
+      tag: `flegrea-match-tabellino-${match.id}`,
+    };
+  }
   if (type === 'votingClosed') {
     return {
       title: 'Pagelle chiuse',
-      body: `${scoreText(match)}. Medie e MVP della partita di ${match.dateLabel.toLowerCase()} sono stati rivelati.`,
+      body: `${scoreText(match)}. Pagelle finalizzate: medie, MVP e fantavoti rivelati. I voti mancanti valgono 6.`,
       url: '/?view=pagelle',
       tag: `flegrea-match-voting-closed-${match.id}`,
     };

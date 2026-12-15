@@ -18,8 +18,8 @@ import { useBrotherhood } from '../../app/useBrotherhood';
 import { AddToCalendarButtons } from '../../components/ui/AddToCalendarButtons';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
 import { PollSection } from '../polls/PollSection';
-import { ResultGoalsSection } from '../matches/ResultGoalsSection';
 import { getDerivedMatchState } from '../../domain/matchState';
+import { getMatchPhase } from '../../domain/matchPhase';
 import { canEnterResult } from '../../domain/matchManagement';
 import { formatVotingCountdown, formatVotingDeadline } from '../../domain/voting';
 import { getPlayedPlayerIds } from '../../domain/selection';
@@ -74,8 +74,6 @@ export function HomeScreen() {
     openMatchDetail,
     handleRsvpChange,
     handleGuestCountChange,
-    handleCloseVoting,
-    openResultEntry,
     coreConfirmed,
     memberCapacity,
     selectedPlayerIds,
@@ -144,22 +142,28 @@ export function HomeScreen() {
         </div>
       )}
 
-      {pendingResultMatches.map((match) => (
-        <div key={`result-goals-${match.id}`} className="space-y-2">
+      {pendingResultMatches.map((match) => {
+        const phase = getMatchPhase(match, friends, { uid: authUser?.uid, isAdmin }, now);
+        return (
           <button
+            key={`result-goals-${match.id}`}
             type="button"
             onClick={() => openMatchDetail(match.id)}
-            className="flex w-full items-center justify-between px-1 text-left text-xs font-bold text-slate-300"
+            className="liquid-glass w-full rounded-[28px] border border-emerald-300/25 p-4 text-left active:scale-[0.99]"
           >
-            <span>{match.dateLabel} • {match.location}</span>
-            <span className="text-emerald-300">Dettaglio partita</span>
+            <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-300">
+              {phase.label}
+            </span>
+            <span className="mt-1 block text-sm font-extrabold text-white">
+              {match.dateLabel} • {match.location}
+            </span>
+            <span className="mt-1 flex items-center justify-between gap-3 text-xs font-semibold text-slate-300">
+              <span>{phase.nextActionLabel}</span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-emerald-300" />
+            </span>
           </button>
-          <ResultGoalsSection
-            key={`${match.id}-${JSON.stringify(match.goalsByUser)}-${JSON.stringify(match.ownGoalsByUser ?? {})}-${JSON.stringify(match.guestGoalsByGuest ?? {})}-${JSON.stringify(match.guestOwnGoalsByGuest ?? {})}-${JSON.stringify(match.savesByUser ?? {})}-${JSON.stringify(match.penaltySavesByUser ?? {})}`}
-            match={match}
-          />
-        </div>
-      ))}
+        );
+      })}
 
       {openVotingMatches.length > 0 && (
         <section className="space-y-3" aria-label="Pagelle aperte">
@@ -212,7 +216,7 @@ export function HomeScreen() {
                       </p>
                     ) : (
                       <p className="mt-1 text-[12px] font-semibold text-amber-200">
-                        Chiusura manuale dell’admin
+                        Si chiudono da sole se tutti votano tutti
                       </p>
                     )}
                   </div>
@@ -232,10 +236,10 @@ export function HomeScreen() {
                 </div>
                 <p className="relative mt-1.5 text-[11px] text-slate-300">
                   {votedIds.length
-                    ? `Hanno votato: ${votedIds
+                    ? `Copertura esplicita ${votedIds.length}/${playedIds.length}. Hanno votato: ${votedIds
                         .map((id) => playerById.get(id)?.name ?? 'Membro')
                         .join(', ')}`
-                    : 'Ancora nessuno ha votato. Voti segreti fino a chiusura.'}
+                    : 'Copertura esplicita 0 votanti. A scadenza i voti mancanti valgono 6 e le pagelle si finalizzano da sole.'}
                 </p>
 
                 <div className="relative mt-3 space-y-2">
@@ -264,15 +268,6 @@ export function HomeScreen() {
                     >
                       <Star className="h-4 w-4 fill-slate-950" /> Vota ora
                       <ChevronRight className="h-4 w-4" />
-                    </button>
-                  )}
-                  {isAdmin && (
-                    <button
-                      type="button"
-                      onClick={() => void handleCloseVoting(match.id)}
-                      className="w-full rounded-2xl border border-white/15 bg-white/10 px-3 py-2.5 text-xs font-bold text-white active:scale-[0.98]"
-                    >
-                      Termina pagelle ora (admin)
                     </button>
                   )}
                 </div>
@@ -358,6 +353,11 @@ export function HomeScreen() {
             )}
           </div>
           <p className="text-[11px] leading-tight text-slate-400 mt-0.5">Creata da {upcomingMatch.createdByName}</p>
+          <p className="mt-1.5 inline-flex rounded-full border border-emerald-300/25 bg-emerald-400/10 px-2.5 py-1 text-[11px] font-bold text-emerald-200">
+            {getMatchPhase(upcomingMatch, friends, { uid: authUser?.uid, isAdmin }, now).label}
+            {' · '}
+            {getMatchPhase(upcomingMatch, friends, { uid: authUser?.uid, isAdmin }, now).nextActionLabel}
+          </p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <span className={`px-2.5 py-0.5 rounded-full border text-[12px] font-bold ${mySelectionStatus.kind === 'selected' ? 'bg-emerald-400/15 border-emerald-300/40 text-emerald-200' : mySelectionStatus.kind === 'waitlist' ? 'bg-amber-400/15 border-amber-300/40 text-amber-200' : 'bg-white/10 border-white/15 text-slate-300'}`}>
               {mySelectionStatus.kind === 'selected'
@@ -475,15 +475,6 @@ export function HomeScreen() {
               )}
             </div>
             <div className="flex items-center gap-3 shrink-0">
-{canManageUpcoming && (
-              <button
-                type="button"
-                onClick={() => openResultEntry(upcomingMatch.id)}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-amber-300"
-              >
-                <ClipboardList className="w-3.5 h-3.5" /> Risultato
-              </button>
-              )}
               <button
                 type="button"
 onClick={() => openMatchDetail(upcomingMatch.id)}

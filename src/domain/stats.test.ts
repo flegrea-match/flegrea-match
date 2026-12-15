@@ -120,18 +120,19 @@ const completedMatch: MatchRecord = {
 };
 
 describe('buildPlayerHistory', () => {
-  it('deriva presenze, gol e voto solo dalle partite completate', () => {
+  it('deriva presenze, gol e voto da completate e voting scadute finalizzate in derivata', () => {
     const history = buildPlayerHistory(
       'player-1',
       [
         completedMatch,
-        { ...completedMatch, id: 'match-2', status: 'voting' },
+        { ...completedMatch, id: 'match-2', status: 'voting', votingDeadlineAtMs: 1 },
+        { ...completedMatch, id: 'match-open', status: 'voting' },
         { ...completedMatch, id: 'match-3', attendance: { in: [], maybe: [], out: ['player-1'] } },
       ],
       player,
       [player],
     );
-    expect(history).toHaveLength(1);
+    expect(history).toHaveLength(2);
     expect(history[0]).toMatchObject({ goals: 2, ownGoals: 1, matchVote: 7.6, fantavoto: 8.1 });
   });
 
