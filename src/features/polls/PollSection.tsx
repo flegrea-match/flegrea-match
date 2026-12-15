@@ -3,10 +3,10 @@ import {
   BarChart3,
   Car,
   CalendarPlus,
+  Droplets,
   Check,
   Lock,
   MapPin,
-  Plus,
   Trash2,
   X,
 } from 'lucide-react';
@@ -235,29 +235,48 @@ export function PollSection() {
 
   return (
     <section className="space-y-3" aria-label="Sondaggi Brotherhood">
-      <div className="flex items-center justify-between gap-3 px-1">
-        <div>
-          <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-300">
-            <BarChart3 className="h-4 w-4 text-emerald-300" /> Sondaggi
-          </h4>
-          <p className="mt-0.5 text-[12px] text-slate-400">
-            Giorno/orario, doccia Sì/No e passaggi in auto: scelte modificabili, risultati con nomi.
-          </p>
-        </div>
-        {isAdmin && !showForm && (
-          <div className="flex shrink-0 flex-col items-end gap-1.5">
-            <button type="button" onClick={() => setShowForm(true)} className="liquid-btn-emerald inline-flex items-center gap-1 rounded-full px-3 py-2 text-xs font-bold text-white active:scale-95">
-              <Plus className="h-3.5 w-3.5" /> Giorno/orario
-            </button>
-            <button type="button" disabled={pollSaving} onClick={() => void createShowerPoll()} className="inline-flex items-center gap-1 rounded-full border border-cyan-300/35 bg-cyan-400/15 px-3 py-1.5 text-[11px] font-bold text-cyan-100 active:scale-95 disabled:opacity-50">
-              Doccia spogliatoio Sì/No
-            </button>
-            <button type="button" disabled={pollSaving} onClick={() => void createCarpoolPoll()} className="inline-flex items-center gap-1 rounded-full border border-amber-300/35 bg-amber-400/15 px-3 py-1.5 text-[11px] font-bold text-amber-100 active:scale-95 disabled:opacity-50">
-              <Car className="h-3.5 w-3.5" /> Chi viene in auto?
-            </button>
-          </div>
-        )}
+      <div className="px-1">
+        <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-300">
+          <BarChart3 className="h-4 w-4 text-emerald-300" /> Sondaggi
+        </h4>
+        <p className="mt-0.5 text-[12px] text-slate-400">
+          Scelte modificabili, risultati con nomi.
+        </p>
       </div>
+
+      {isAdmin && !showForm && (
+        <div className="grid grid-cols-3 gap-2" role="group" aria-label="Crea sondaggio">
+          <button
+            type="button"
+            onClick={() => setShowForm(true)}
+            className="liquid-glass flex min-h-[76px] flex-col items-center justify-center gap-1 rounded-[22px] px-2 py-3 text-center text-white transition active:scale-[0.98]"
+          >
+            <CalendarPlus className="h-5 w-5 text-emerald-300" />
+            <span className="text-xs font-extrabold leading-tight">Giorno/orario</span>
+            <span className="text-[10px] font-semibold leading-tight text-slate-400">Prossima partita</span>
+          </button>
+          <button
+            type="button"
+            disabled={pollSaving}
+            onClick={() => void createShowerPoll()}
+            className="liquid-glass flex min-h-[76px] flex-col items-center justify-center gap-1 rounded-[22px] px-2 py-3 text-center text-white transition active:scale-[0.98] disabled:opacity-50"
+          >
+            <Droplets className="h-5 w-5 text-cyan-300" />
+            <span className="text-xs font-extrabold leading-tight">Doccia</span>
+            <span className="text-[10px] font-semibold leading-tight text-slate-400">Spogliatoio Sì/No</span>
+          </button>
+          <button
+            type="button"
+            disabled={pollSaving}
+            onClick={() => void createCarpoolPoll()}
+            className="liquid-glass flex min-h-[76px] flex-col items-center justify-center gap-1 rounded-[22px] px-2 py-3 text-center text-white transition active:scale-[0.98] disabled:opacity-50"
+          >
+            <Car className="h-5 w-5 text-amber-300" />
+            <span className="text-xs font-extrabold leading-tight">Auto</span>
+            <span className="text-[10px] font-semibold leading-tight text-slate-400">Richiedi passaggio</span>
+          </button>
+        </div>
+      )}
 
       {isAdmin && showForm && (
         <div className="liquid-glass rounded-[28px] p-4">

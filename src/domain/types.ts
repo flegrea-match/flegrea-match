@@ -11,7 +11,7 @@ export type MatchStatus = 'scheduled' | 'voting' | 'completed';
 export type RsvpStatus = 'in' | 'maybe' | 'out';
 export type ScreenMode = 'auth' | 'onboarding' | 'app' | 'matchDetail' | 'createMatch' | 'result' | 'suspended';
 export type AppTab = 'home' | 'matches' | 'stats' | 'profile';
-export type StatSortKey = 'mediaVoto' | 'gol' | 'presenze';
+export type StatSortKey = 'mediaVoto' | 'mediaFantavoto' | 'gol' | 'presenze';
 
 export interface AuthUser {
   uid: string;
@@ -30,6 +30,12 @@ export interface UserProfile {
   isProfileCompleted: boolean;
   /** Blocco accesso impostato solo dall'admin; assente = attivo. */
   suspended?: boolean;
+  /**
+   * Unico portiere fisso Brotherhood, scelto solo dall'admin Domenico.
+   * Solo lui ha statistiche portiere, dichiarazione parate/rigori e
+   * badge Muro; tutti i membri possono vedere le sue statistiche.
+   */
+  isFixedGoalkeeper?: boolean;
 }
 
 export interface PlayerMatchHistory {
@@ -37,8 +43,11 @@ export interface PlayerMatchHistory {
   isoDate: string;
   label: string;
   goals: number;
+  ownGoals: number;
   /** Media dei voti ricevuti; null se la partita è chiusa senza pagelle. */
   matchVote: number | null;
+  /** Fantavoto con bonus cappati; null senza media voto rivelata. */
+  fantavoto: number | null;
 }
 
 /** Membro del gruppo, con storico derivato dalle partite completate. */
@@ -50,12 +59,27 @@ export interface Player extends UserProfile {
   history: PlayerMatchHistory[];
 }
 
+export interface GoalkeeperStats {
+  appearancesAsGoalkeeper: number;
+  cleanSheets: number;
+  goalsConceded: number;
+  goalsConcededPerMatch: number;
+  saves: number;
+  penaltySaves: number;
+  muroCount: number;
+}
+
 export interface PlayerStats {
   presenze: number;
   gol: number;
+  autogol: number;
   mediaVoto: number;
+  /** Media fantavoto: base + gol cappati + MVP + parate clamorose portiere - autogol. */
+  mediaFantavoto: number;
   /** MVP vinti nel periodo (pari merito = MVP condivisi). */
   mvpCount: number;
+  /** Solo portiere fisso; null per tutti gli altri membri. */
+  goalkeeper: GoalkeeperStats | null;
   matches: PlayerMatchHistory[];
 }
 
@@ -73,6 +97,9 @@ export interface MatchScore {
   teamA: number;
   teamB: number;
 }
+
+/** Squadra nel risultato: 5v5 Bianchi/Neri, 8v8 Brotherhood/Esterni. */
+export type TeamSide = 'teamA' | 'teamB';
 
 export interface MatchRecord {
   id: string;
@@ -115,7 +142,34 @@ export interface MatchRecord {
   /** Link YouTube canonici gestiti solo da Antonio; assenti nelle vecchie partite. */
   youtubeLinks?: string[];
   score: MatchScore;
+  /**
+   * true quando creatore/admin hanno segnato il risultato (score da
+   * solo non basta: 0-0 è un risultato valido). Assente nelle vecchie
+   * partite: voting/completed implicano risultato inserito.
+   */
+  resultEntered?: boolean;
+  /**
+   * Gol dichiarati: chiave presente = dichiarazione fatta (anche 0),
+   * chiave assente = giocante che deve ancora segnare i propri gol.
+   */
   goalsByUser: Record<string, number>;
+  /** Autogol dichiarati dai giocanti: contano per gli avversari, malus FV -0,50 ciascuno. */
+  ownGoalsByUser?: Record<string, number>;
+  /** Gol esterni temporanei 5v5 (guest-1..guest-5), assegnati da creatore/admin. */
+  guestGoalsByGuest?: Record<string, number>;
+  /** Autogol esterni temporanei 5v5, assegnati da creatore/admin: contano per gli avversari. */
+  guestOwnGoalsByGuest?: Record<string, number>;
+  /** Parate clamorose dichiarate dal solo portiere fisso (chiave = suo uid). */
+  savesByUser?: Record<string, number>;
+  /** Rigori parati del solo portiere fisso: statistica separata, nessun bonus fantavoto. */
+  penaltySavesByUser?: Record<string, number>;
+  /**
+   * Squadra congelata all'inserimento risultato per giocanti ed
+   * esterni temporanei: le somme gol seguono queste squadre.
+   */
+  teamAssignments?: Record<string, TeamSide>;
+  /** Motivo visibile dello sblocco admin somme gol non quadrate. */
+  goalsOverrideReason?: string;
   /** Medie rivelate solo a pagelle chiuse/finalizzate dall'admin. */
   finalMatchVotes: Record<string, number>;
   /** Scadenza pagelle scelta dall'admin (3-12 ore dall'apertura). */
@@ -149,10 +203,23 @@ export interface EditMatchInput {
 
 export interface MatchResultInput {
   score: MatchScore;
-  goalsByUser: Record<string, number>;
   playedPlayerIds: string[];
-  /** Ore di apertura pagelle scelte dall'admin: intero 3-12. */
-  votingDurationHours: number;
+  /** Squadre Bianchi/Neri (o Brotherhood) congelate al risultato. */
+  teamAssignments: Record<string, TeamSide>;
+  /** Gol esterni temporanei 5v5 assegnati da creatore/admin. */
+  guestGoalsByGuest?: Record<string, number>;
+  guestOwnGoalsByGuest?: Record<string, number>;
+  /** Creatore/admin: correzione autogol di tutti i giocanti. */
+  ownGoalsByUser?: Record<string, number>;
+  /** Creatore/admin: correzione parate del solo portiere fisso. */
+  savesByUser?: Record<string, number>;
+  /** Creatore/admin: correzione rigori parati del solo portiere fisso. */
+  penaltySavesByUser?: Record<string, number>;
+  /**
+   * Solo admin: gol corretti di tutti i giocanti. Se assente, le
+   * dichiarazioni esistenti dei giocanti restano intatte.
+   */
+  goalsByUser?: Record<string, number>;
 }
 
 export interface MatchVote {

@@ -1,4 +1,4 @@
-import type { MatchPoll, PollOption } from './types.js';
+import type { MatchPoll, PollKind, PollOption } from './types.js';
 
 /** Sondaggio prossima partita: validazione e conteggi puri. */
 
@@ -116,5 +116,41 @@ export function validateYesNoPollInput(questionInput: string): ValidatedPoll {
         { id: 'option-2', isoDate: '', time: '', location: '', label: 'No' },
       ],
     },
+  };
+}
+
+
+/**
+ * Payload Firestore esatto per createPoll, senza timestamp sentinel.
+ * Ogni opzione ha sempre label (vuota per giorno/orario): niente campi
+ * undefined/null e nessuna chiave extra rispetto a validPoll nelle regole.
+ */
+export function buildPollDocumentData(input: {
+  groupId: string;
+  question: string;
+  createdBy: string;
+  createdByName: string;
+  kind: PollKind;
+  linkedMatchId?: string;
+  options: PollOption[];
+}) {
+  const linkedMatchId = input.linkedMatchId?.trim();
+  return {
+    groupId: input.groupId,
+    question: input.question.trim().replace(/\s+/g, ' ').slice(0, 120),
+    createdBy: input.createdBy,
+    createdByName: input.createdByName.trim().replace(/\s+/g, ' ').slice(0, 60) || 'Admin',
+    status: 'open' as const,
+    kind: input.kind,
+    ...(linkedMatchId ? { linkedMatchId } : {}),
+    options: input.options.map((option) => ({
+      id: option.id,
+      isoDate: option.isoDate,
+      time: option.time,
+      location: option.location,
+      label: option.label ?? '',
+    })),
+    votes: {} as Record<string, string>,
+    notificationVersion: 0,
   };
 }

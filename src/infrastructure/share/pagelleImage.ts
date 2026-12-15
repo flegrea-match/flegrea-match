@@ -3,6 +3,7 @@ import {
   type PagelleShareModel,
   type PagelleShareRow,
 } from '../../domain/sharePagelle';
+import { voteCanvasColors } from '../../domain/voteColor';
 
 /**
  * Rendering Canvas dell'immagine pagelle, senza dipendenze aggiuntive.
@@ -185,8 +186,9 @@ export async function renderPagellePng(model: PagelleShareModel): Promise<Blob> 
   ctx.font = `900 42px ${FONT}`;
   ctx.fillText(fit(ctx, model.scoreLine, 800), model.width / 2, 452);
 
-  fillRounded(ctx, 112, 488, model.width - 224, 58, 29, 'rgba(245,158,11,0.18)', 'rgba(251,191,36,0.48)');
-  ctx.fillStyle = '#fde68a';
+  const mvpColors = voteCanvasColors(model.mvpFantavoto ?? model.mvpVote);
+  fillRounded(ctx, 112, 488, model.width - 224, 58, 29, mvpColors.background, mvpColors.border);
+  ctx.fillStyle = mvpColors.text;
   ctx.font = `900 32px ${FONT}`;
   ctx.fillText(fit(ctx, `🏆 ${model.mvpLine}`, 810), model.width / 2, 527);
 
@@ -218,14 +220,15 @@ export async function renderPagellePng(model: PagelleShareModel): Promise<Blob> 
     ctx.fillText(fit(ctx, row.name, 500), 272, y + 48);
     ctx.fillStyle = '#cbd5e1';
     ctx.font = `650 29px ${FONT}`;
-    const details = `${row.role} • ${row.goals} ${row.goals === 1 ? 'gol' : 'gol'}${row.isMvp ? ' • 🏆 MVP' : ''}`;
+    const details = `${row.role} • voto ${row.vote === null ? '—' : row.vote.toFixed(1)} • ${row.goals} gol${row.ownGoals ? ` • ${row.ownGoals} autogol` : ''}${row.isMvp ? ' • 🏆 MVP' : ''}${row.isMuro ? ' • 🧱 Muro' : ''}${row.goalkeeperLine ? ` • ${row.goalkeeperLine}` : ''}`;
     ctx.fillText(fit(ctx, details, 520), 272, y + 86);
 
-    fillRounded(ctx, model.width - 238, y + 20, 132, 60, 30, 'rgba(245,158,11,0.20)', 'rgba(251,191,36,0.50)');
+    const rowVoteColors = voteCanvasColors(row.fantavoto);
+    fillRounded(ctx, model.width - 262, y + 20, 156, 60, 30, rowVoteColors.background, rowVoteColors.border);
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#fcd34d';
-    ctx.font = `900 42px ${FONT}`;
-    ctx.fillText(row.vote === null ? '—' : row.vote.toFixed(1), model.width - 172, y + 63);
+    ctx.fillStyle = rowVoteColors.text;
+    ctx.font = `900 36px ${FONT}`;
+    ctx.fillText(row.fantavoto === null ? 'FV —' : `FV ${row.fantavoto.toFixed(2).replace('.', ',')}`, model.width - 184, y + 61);
   });
 
   const footerY = model.height - 92;

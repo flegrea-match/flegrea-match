@@ -1,8 +1,9 @@
 import { getMemberCapacity, uniqueIds } from './selection.js';
-import type { MatchMode, MatchRecord, MatchScore, Role } from './types.js';
+import type { MatchMode, MatchRecord, MatchScore, Role, TeamSide } from './types.js';
+import { guestIdsForMatch } from './resultGoals.js';
 import { ROLES } from './constants.js';
 
-/** Validazioni pure per la sezione Admin Beta 0.8. */
+/** Validazioni pure per la sezione Admin Beta 0.9. */
 
 export interface AdminProfilePatch {
   name: string;
@@ -35,6 +36,16 @@ export interface AdminMatchCorrectionInput {
   attendanceIn: string[];
   playedPlayerIds: string[];
   goalsByUser: Record<string, number>;
+  ownGoalsByUser?: Record<string, number>;
+  /** Gol esterni temporanei 5v5 corretti dall'admin. */
+  guestGoalsByGuest?: Record<string, number>;
+  guestOwnGoalsByGuest?: Record<string, number>;
+  /** Parate clamorose del solo portiere fisso corrette dall'admin. */
+  savesByUser?: Record<string, number>;
+  /** Rigori parati del solo portiere fisso corretti dall'admin. */
+  penaltySavesByUser?: Record<string, number>;
+  /** Squadre congelate: se presenti, le somme gol devono quadrare. */
+  teamAssignments?: Record<string, TeamSide>;
   score: MatchScore;
 }
 
@@ -43,6 +54,12 @@ export interface AdminMatchCorrection {
   selectedPlayerIds: string[];
   playedPlayerIds: string[];
   goalsByUser: Record<string, number>;
+  ownGoalsByUser: Record<string, number>;
+  guestGoalsByGuest: Record<string, number>;
+  guestOwnGoalsByGuest: Record<string, number>;
+  savesByUser: Record<string, number>;
+  penaltySavesByUser: Record<string, number>;
+  teamAssignments: Record<string, TeamSide>;
   score: MatchScore;
 }
 
@@ -84,6 +101,83 @@ export function validateAdminMatchCorrection(
     }
     goalsByUser[playerId] = goals;
   }
+  const ownGoalsByUser: Record<string, number> = {};
+  for (const playerId of playedPlayerIds) {
+    const ownGoals = input.ownGoalsByUser?.[playerId] ?? 0;
+    if (!Number.isInteger(ownGoals) || ownGoals < 0 || ownGoals > 99) {
+      return { ok: false, error: 'Gli autogol di ogni giocatore devono essere tra 0 e 99.' };
+    }
+    ownGoalsByUser[playerId] = ownGoals;
+  }
+  const guestGoalsByGuest: Record<string, number> = {};
+  for (const guestId of guestIdsForMatch(match)) {
+    const goals = input.guestGoalsByGuest?.[guestId] ?? 0;
+    if (!Number.isInteger(goals) || goals < 0 || goals > 99) {
+      return { ok: false, error: 'I gol degli esterni devono essere tra 0 e 99.' };
+    }
+    guestGoalsByGuest[guestId] = goals;
+  }
+  const guestOwnGoalsByGuest: Record<string, number> = {};
+  for (const guestId of guestIdsForMatch(match)) {
+    const ownGoals = input.guestOwnGoalsByGuest?.[guestId] ?? 0;
+    if (!Number.isInteger(ownGoals) || ownGoals < 0 || ownGoals > 99) {
+      return { ok: false, error: 'Gli autogol degli esterni devono essere tra 0 e 99.' };
+    }
+    guestOwnGoalsByGuest[guestId] = ownGoals;
+  }
+  const savesByUser: Record<string, number> = {};
+  const penaltySavesByUser: Record<string, number> = {};
+  for (const [label, source, target] of [
+    ['parate', input.savesByUser, savesByUser],
+    ['rigori parati', input.penaltySavesByUser, penaltySavesByUser],
+  ] as const) {
+    for (const [playerId, value] of Object.entries(source ?? {})) {
+      if (!playedPlayerIds.includes(playerId) || !Number.isInteger(value) || value < 0 || value > 99) {
+        return { ok: false, error: `Le ${label} devono essere tra 0 e 99 e solo per chi ha giocato.` };
+      }
+      target[playerId] = value;
+    }
+    if (Object.keys(target).length > 1) {
+      return { ok: false, error: `Le ${label} valgono solo per il portiere fisso.` };
+    }
+  }
+  const teamAssignments: Record<string, TeamSide> = {};
+  for (const id of [...playedPlayerIds, ...Object.keys(guestGoalsByGuest)]) {
+    const side = input.teamAssignments?.[id];
+    teamAssignments[id] = side === 'teamB' && match.mode === '5v5' ? 'teamB' : 'teamA';
+  }
+  for (const [id, ownGoals] of Object.entries({ ...ownGoalsByUser, ...guestOwnGoalsByGuest })) {
+    const side = teamAssignments[id] ?? 'teamA';
+    const opponentSide: TeamSide = side === 'teamA' ? 'teamB' : 'teamA';
+    if (ownGoals > input.score[opponentSide]) {
+      return { ok: false, error: 'Gli autogol non possono superare i gol avversari.' };
+    }
+  }
+  // Con squadre note la correzione admin deve far quadrare le somme:
+  // statistiche e pagelle non devono mai partire da gol incoerenti.
+  if (input.teamAssignments) {
+    const declared: Record<TeamSide, number> = { teamA: 0, teamB: 0 };
+    for (const [id, goals] of Object.entries({ ...goalsByUser, ...guestGoalsByGuest })) {
+      declared[teamAssignments[id] ?? 'teamA'] += goals;
+    }
+    // Autogol a favore degli avversari; in 8v8 vanno agli Esterni
+    // (teamB) e non devono rompere la somma Brotherhood (teamA).
+    for (const [id, ownGoals] of Object.entries({ ...ownGoalsByUser, ...guestOwnGoalsByGuest })) {
+      const side = teamAssignments[id] ?? 'teamA';
+      declared[side === 'teamA' ? 'teamB' : 'teamA'] += ownGoals;
+    }
+    const sides: TeamSide[] = match.mode === '8v8' ? ['teamA'] : ['teamA', 'teamB'];
+    for (const side of sides) {
+      if (declared[side] !== input.score[side]) {
+        const label =
+          match.mode === '8v8' ? 'Brotherhood' : side === 'teamA' ? 'Bianchi' : 'Neri';
+        return {
+          ok: false,
+          error: `${label}: somma gol ${declared[side]} diversa dal risultato ${input.score[side]}. Correggi gol o risultato.`,
+        };
+      }
+    }
+  }
   return {
     ok: true,
     value: {
@@ -91,6 +185,12 @@ export function validateAdminMatchCorrection(
       selectedPlayerIds: attendanceIn.slice(0, capacity),
       playedPlayerIds,
       goalsByUser,
+      ownGoalsByUser,
+      guestGoalsByGuest,
+      guestOwnGoalsByGuest,
+      savesByUser,
+      penaltySavesByUser,
+      teamAssignments,
       score: input.score,
     },
   };

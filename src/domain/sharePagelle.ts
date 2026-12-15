@@ -1,3 +1,5 @@
+import { fantavotoBreakdownText, formatFantavoto, getPlayerMatchFantavoto } from './fantavoto.js';
+import { getGoalkeeperMatchLine } from './goalkeeper.js';
 import { getEffectiveMatchRole } from './matchRoles.js';
 import { getMatchMvps } from './playerInsights.js';
 import { getPlayedPlayerIds } from './selection.js';
@@ -26,8 +28,13 @@ export interface PagelleShareRow {
   color: string;
   role: Role;
   goals: number;
+  ownGoals: number;
   vote: number | null;
+  fantavoto: number | null;
+  breakdownText: string | null;
   isMvp: boolean;
+  isMuro: boolean;
+  goalkeeperLine: string | null;
 }
 
 export interface PagelleShareModel {
@@ -37,6 +44,8 @@ export interface PagelleShareModel {
   locationLine: string;
   scoreLine: string;
   mvpLine: string;
+  mvpVote: number | null;
+  mvpFantavoto: number | null;
   rows: PagelleShareRow[];
   shareText: string;
   whatsappUrl: string;
@@ -100,6 +109,8 @@ export function buildPagelleShareModel(
     .filter((player): player is Player => Boolean(player))
     .map((player) => {
       const rawVote = match.finalMatchVotes[player.id];
+      const goalkeeperLine = getGoalkeeperMatchLine(match, player, [...players]);
+      const fantavoto = getPlayerMatchFantavoto(match, player, players);
       return {
         playerId: player.id,
         rank: 0,
@@ -109,14 +120,23 @@ export function buildPagelleShareModel(
         color: player.color,
         role: getEffectiveMatchRole(match, player),
         goals: match.goalsByUser[player.id] ?? 0,
+        ownGoals: match.ownGoalsByUser?.[player.id] ?? 0,
         vote: typeof rawVote === 'number' && Number.isFinite(rawVote) ? rawVote : null,
+        fantavoto: fantavoto?.fantavoto ?? null,
+        breakdownText: fantavoto ? fantavotoBreakdownText(fantavoto) : null,
         isMvp: mvpIds.has(player.id),
+        isMuro: Boolean(goalkeeperLine?.isMuro),
+        goalkeeperLine: goalkeeperLine
+          ? `${goalkeeperLine.cleanSheet ? 'clean sheet' : `${goalkeeperLine.goalsConceded} subiti`} • ${goalkeeperLine.saves} parate clamorose • ${goalkeeperLine.penaltySaves} rigori parati`
+          : null,
       } satisfies PagelleShareRow;
     })
     .sort(
       (a, b) =>
+        (b.fantavoto ?? -1) - (a.fantavoto ?? -1) ||
         (b.vote ?? -1) - (a.vote ?? -1) ||
         b.goals - a.goals ||
+        a.ownGoals - b.ownGoals ||
         a.name.localeCompare(b.name, 'it'),
     )
     .map((row, index) => ({ ...row, rank: index + 1 }));
@@ -127,8 +147,9 @@ export function buildPagelleShareModel(
   const mvpNames = mvps
     .map((mvp) => playerById.get(mvp.playerId)?.name)
     .filter((name): name is string => Boolean(name));
+  const mvpRow = rows.find((row) => row.playerId === mvps[0]?.playerId);
   const mvpLine = mvpNames.length
-    ? `${mvpNames.length > 1 ? 'MVP condivisi' : 'MVP'}: ${mvpNames.join(' • ')} (${formatVote(mvps[0]?.vote ?? null)})`
+    ? `${mvpNames.length > 1 ? 'MVP condivisi' : 'MVP'}: ${mvpNames.join(' • ')} (voto ${formatVote(mvps[0]?.vote ?? null)} • FV ${formatFantavoto(mvpRow?.fantavoto)})`
     : 'MVP: —';
   const dateLine = `${match.dateLabel} • ore ${match.time}`;
   const locationLine = match.location;
@@ -141,7 +162,7 @@ export function buildPagelleShareModel(
     '',
     ...rows.map(
       (row) =>
-        `${row.rank}. ${row.name} — ${formatVote(row.vote)}${row.goals ? ` • ${row.goals} gol` : ''}${row.isMvp ? ' • MVP' : ''}`,
+        `${row.rank}. ${row.name} — FV ${formatFantavoto(row.fantavoto)} (voto ${formatVote(row.vote)})${row.goals ? ` • ${row.goals} gol` : ''}${row.ownGoals ? ` • ${row.ownGoals} autogol` : ''}${row.isMvp ? ' • MVP' : ''}${row.isMuro ? ' • 🧱 Muro' : ''}${row.goalkeeperLine ? ` • ${row.goalkeeperLine}` : ''}${row.breakdownText ? `\n   ${row.breakdownText}` : ''}`,
     ),
   ].join('\n');
   const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(match.isoDate) ? match.isoDate : 'partita';
@@ -153,6 +174,8 @@ export function buildPagelleShareModel(
     locationLine,
     scoreLine: resultLine,
     mvpLine,
+    mvpVote: mvps[0]?.vote ?? null,
+    mvpFantavoto: mvpRow?.fantavoto ?? null,
     rows,
     shareText,
     whatsappUrl: `https://wa.me/?text=${encodeURIComponent(shareText)}`,

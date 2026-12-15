@@ -17,9 +17,9 @@ const player: Player = {
   color: 'from-emerald-400 to-teal-600',
   isProfileCompleted: true,
   history: [
-    { matchId: 'm1', isoDate: '2026-12-11', label: '11 Dic • 5v5', goals: 2, matchVote: 7.6 },
-    { matchId: 'm2', isoDate: '2026-12-04', label: '04 Dic • 5v5', goals: 1, matchVote: 7.2 },
-    { matchId: 'm3', isoDate: '2026-11-27', label: '27 Nov • 8v8 Ext', goals: 1, matchVote: 7.8 },
+    { matchId: 'm1', isoDate: '2026-12-11', label: '11 Dic • 5v5', goals: 2, ownGoals: 0, matchVote: 7.6, fantavoto: 7.6 },
+    { matchId: 'm2', isoDate: '2026-12-04', label: '04 Dic • 5v5', goals: 1, ownGoals: 0, matchVote: 7.2, fantavoto: 7.2 },
+    { matchId: 'm3', isoDate: '2026-11-27', label: '27 Nov • 8v8 Ext', goals: 1, ownGoals: 0, matchVote: 7.8, fantavoto: 7.8 },
   ],
 };
 
@@ -52,7 +52,7 @@ describe('rankPlayers', () => {
       uid: 'player-2',
       name: 'Giocatore Due',
       history: [
-        { matchId: 'm1', isoDate: '2026-12-11', label: '11 Dic • 5v5', goals: 0, matchVote: 8.0 },
+        { matchId: 'm1', isoDate: '2026-12-11', label: '11 Dic • 5v5', goals: 0, ownGoals: 0, matchVote: 8.0, fantavoto: 8.0 },
       ],
     };
     expect(rankPlayers([player, other], 'mediaVoto')[0].name).toBe('Giocatore Due');
@@ -69,14 +69,14 @@ describe('rankPlayers', () => {
       history,
     });
     const a = mk('a', 'Alfa', [
-      { matchId: 'm1', isoDate: '2026-12-11', label: 'x', goals: 1, matchVote: 8 },
+      { matchId: 'm1', isoDate: '2026-12-11', label: 'x', goals: 1, ownGoals: 0, matchVote: 8, fantavoto: 8 },
     ]);
     const b = mk('b', 'Beta', [
-      { matchId: 'm1', isoDate: '2026-12-11', label: 'x', goals: 3, matchVote: 8 },
+      { matchId: 'm1', isoDate: '2026-12-11', label: 'x', goals: 3, ownGoals: 0, matchVote: 8, fantavoto: 8 },
     ]);
     const c = mk('c', 'Gamma', [
-      { matchId: 'm1', isoDate: '2026-12-11', label: 'x', goals: 0, matchVote: 6 },
-      { matchId: 'm2', isoDate: '2026-12-04', label: 'y', goals: 0, matchVote: 6 },
+      { matchId: 'm1', isoDate: '2026-12-11', label: 'x', goals: 0, ownGoals: 0, matchVote: 6, fantavoto: 6 },
+      { matchId: 'm2', isoDate: '2026-12-04', label: 'y', goals: 0, ownGoals: 0, matchVote: 6, fantavoto: 6 },
     ]);
     // A parità di media voto vince chi ha più gol; presenze decrescenti.
     expect(rankPlayers([a, b, c], 'mediaVoto').map((p) => p.name)).toEqual([
@@ -115,18 +115,24 @@ const completedMatch: MatchRecord = {
   guestCount: 0,
   score: { teamA: 3, teamB: 2 },
   goalsByUser: { 'player-1': 2 },
+  ownGoalsByUser: { 'player-1': 1 },
   finalMatchVotes: { 'player-1': 7.6 },
 };
 
 describe('buildPlayerHistory', () => {
   it('deriva presenze, gol e voto solo dalle partite completate', () => {
-    const history = buildPlayerHistory('player-1', [
-      completedMatch,
-      { ...completedMatch, id: 'match-2', status: 'voting' },
-      { ...completedMatch, id: 'match-3', attendance: { in: [], maybe: [], out: ['player-1'] } },
-    ]);
+    const history = buildPlayerHistory(
+      'player-1',
+      [
+        completedMatch,
+        { ...completedMatch, id: 'match-2', status: 'voting' },
+        { ...completedMatch, id: 'match-3', attendance: { in: [], maybe: [], out: ['player-1'] } },
+      ],
+      player,
+      [player],
+    );
     expect(history).toHaveLength(1);
-    expect(history[0]).toMatchObject({ goals: 2, matchVote: 7.6 });
+    expect(history[0]).toMatchObject({ goals: 2, ownGoals: 1, matchVote: 7.6, fantavoto: 8.1 });
   });
 
   it('esclude dalle statistiche chi era confermato ma non ha giocato', () => {

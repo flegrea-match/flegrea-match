@@ -26,6 +26,9 @@ import { MatchVotingSection } from '../voting/MatchVotingSection';
 import { MatchManagementSection } from './MatchManagementSection';
 import { MatchPitch } from './MatchPitch';
 import { MatchVideoSection } from './MatchVideoSection';
+import { ResultGoalsSection } from './ResultGoalsSection';
+import { canEnterResult } from '../../domain/matchManagement';
+import { voteColorClass } from '../../domain/voteColor';
 
 export function MatchDetailScreen() {
   const {
@@ -139,7 +142,7 @@ export function MatchDetailScreen() {
             </span>
           </div>
 
-          {match.status !== 'scheduled' && (
+          {(match.status !== 'scheduled' || match.resultEntered) && (
             <div className="mt-4 grid grid-cols-[1fr_auto_1fr] items-center gap-3 rounded-2xl border border-white/10 bg-black/25 px-4 py-3 text-center">
               <div>
                 <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
@@ -173,7 +176,7 @@ export function MatchDetailScreen() {
                 </p>
                 <p className="truncate text-sm font-bold text-white">
                   {mvps.map((mvp) => playerById.get(mvp.playerId)?.name ?? 'Membro').join(' • ')}
-                  <span className="ml-2 text-amber-300">{mvps[0].vote.toFixed(2)}</span>
+                  <span className={`ml-2 ${voteColorClass(mvps[0].vote)}`}>{mvps[0].vote.toFixed(2)}</span>
                 </p>
                 <p className="text-[11px] text-amber-100/70">
                   Media più alta; a parità spareggiano i gol, poi MVP condiviso.
@@ -182,13 +185,13 @@ export function MatchDetailScreen() {
             </div>
           )}
 
-          {isAdmin && match.status === 'scheduled' && state.isEnded && (
+          {canEnterResult(match, authUser?.uid, authUser?.email) && match.status === 'scheduled' && state.isEnded && !match.resultEntered && (
             <button
               type="button"
               onClick={() => openResultEntry(match.id)}
               className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl border border-amber-300/30 bg-amber-400/15 py-3 text-xs font-bold text-amber-100 active:scale-[0.98]"
             >
-              <ClipboardList className="h-4 w-4" /> Inserisci risultato e marcatori
+              <ClipboardList className="h-4 w-4" /> Segna risultato{isAdmin && match.createdBy !== authUser?.uid ? ' (admin)' : ''}
             </button>
           )}
         </section>
@@ -201,7 +204,9 @@ export function MatchDetailScreen() {
               </h3>
               <p className="text-[12px] text-slate-400">
                 {state.isEnded
-                  ? 'Partita terminata: formazione in sola lettura.'
+                  ? isAdmin && match.status === 'scheduled'
+                    ? 'Partita terminata: solo tu admin puoi ancora correggere squadre e slot.'
+                    : 'Partita terminata: formazione in sola lettura.'
                   : 'Tutti i membri possono formare le squadre: tocca un giocatore o un esterno, poi uno slot libero.'}
               </p>
             </div>
@@ -215,7 +220,7 @@ export function MatchDetailScreen() {
             players={pitchPlayers}
             currentUserId={authUser?.uid}
             canManageFormation
-            editable={!state.isEnded && match.status === 'scheduled'}
+            editable={match.status === 'scheduled' && (!state.isEnded || isAdmin)}
             slotSaving={slotSavingMatchId === match.id}
             onMovePlayer={(playerId, playerName, slotId, slotLabel) =>
               handleMatchSlotChange(match.id, playerId, slotId, slotLabel, playerName)
@@ -289,6 +294,7 @@ export function MatchDetailScreen() {
 
         <MatchVideoSection match={match} />
 
+        <ResultGoalsSection key={`${match.id}-${JSON.stringify(match.goalsByUser)}-${JSON.stringify(match.ownGoalsByUser ?? {})}-${JSON.stringify(match.guestGoalsByGuest ?? {})}-${JSON.stringify(match.guestOwnGoalsByGuest ?? {})}-${JSON.stringify(match.savesByUser ?? {})}-${JSON.stringify(match.penaltySavesByUser ?? {})}`} match={match} />
         <MatchVotingSection match={match} />
       </main>
     </div>

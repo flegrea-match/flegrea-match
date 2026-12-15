@@ -32,9 +32,94 @@ describe('validazioni Admin', () => {
         selectedPlayerIds: ['a', 'b', 'c'],
         playedPlayerIds: ['a', 'b'],
         goalsByUser: { a: 2, b: 1 },
+        ownGoalsByUser: { a: 0, b: 0 },
+        guestGoalsByGuest: { 'guest-1': 0, 'guest-2': 0 },
+        guestOwnGoalsByGuest: { 'guest-1': 0, 'guest-2': 0 },
+        savesByUser: {},
+        penaltySavesByUser: {},
+        teamAssignments: { a: 'teamA', b: 'teamA', 'guest-1': 'teamA', 'guest-2': 'teamA' },
         score: { teamA: 3, teamB: 2 },
       },
     });
+    expect(
+      validateAdminMatchCorrection(
+        { mode: '5v5', guestCount: 2 },
+        {
+          attendanceIn: ['a', 'b'],
+          playedPlayerIds: ['a', 'b'],
+          goalsByUser: { a: 2, b: 0 },
+          guestGoalsByGuest: { 'guest-1': 0, 'guest-2': 1 },
+          teamAssignments: { a: 'teamA', b: 'teamB', 'guest-1': 'teamA', 'guest-2': 'teamB' },
+          score: { teamA: 3, teamB: 2 },
+        },
+      ).ok,
+    ).toBe(false);
+    expect(
+      validateAdminMatchCorrection(
+        { mode: '5v5', guestCount: 2 },
+        {
+          attendanceIn: ['a', 'b'],
+          playedPlayerIds: ['a', 'b'],
+          goalsByUser: { a: 2, b: 1 },
+          guestGoalsByGuest: { 'guest-1': 1, 'guest-2': 1 },
+          teamAssignments: { a: 'teamA', b: 'teamB', 'guest-1': 'teamA', 'guest-2': 'teamB' },
+          score: { teamA: 3, teamB: 2 },
+        },
+      ).ok,
+    ).toBe(true);
+    expect(
+      validateAdminMatchCorrection(
+        { mode: '5v5', guestCount: 0 },
+        {
+          attendanceIn: ['a', 'b'],
+          playedPlayerIds: ['a', 'b'],
+          goalsByUser: { a: 0, b: 0 },
+          savesByUser: { a: 4, b: 2 },
+          score: { teamA: 0, teamB: 0 },
+        },
+      ).ok,
+    ).toBe(false);
+    // Autogol Bianchi conta per i Neri: 2-1 quadra, 2-0 no.
+    expect(
+      validateAdminMatchCorrection(
+        { mode: '5v5', guestCount: 0 },
+        {
+          attendanceIn: ['a', 'b'],
+          playedPlayerIds: ['a', 'b'],
+          goalsByUser: { a: 1, b: 1 },
+          ownGoalsByUser: { a: 0, b: 1 },
+          teamAssignments: { a: 'teamA', b: 'teamA' },
+          score: { teamA: 2, teamB: 1 },
+        },
+      ).ok,
+    ).toBe(true);
+    expect(
+      validateAdminMatchCorrection(
+        { mode: '5v5', guestCount: 0 },
+        {
+          attendanceIn: ['a', 'b'],
+          playedPlayerIds: ['a', 'b'],
+          goalsByUser: { a: 1, b: 1 },
+          ownGoalsByUser: { a: 0, b: 1 },
+          teamAssignments: { a: 'teamA', b: 'teamA' },
+          score: { teamA: 2, teamB: 0 },
+        },
+      ).ok,
+    ).toBe(false);
+    // 8v8: autogol Brotherhood va agli Esterni, somma Brotherhood intatta.
+    expect(
+      validateAdminMatchCorrection(
+        { mode: '8v8', guestCount: 0 },
+        {
+          attendanceIn: ['a', 'b'],
+          playedPlayerIds: ['a', 'b'],
+          goalsByUser: { a: 2, b: 0 },
+          ownGoalsByUser: { a: 1, b: 0 },
+          teamAssignments: { a: 'teamA', b: 'teamA' },
+          score: { teamA: 2, teamB: 1 },
+        },
+      ).ok,
+    ).toBe(true);
     expect(
       validateAdminMatchCorrection(
         { mode: '8v8', guestCount: 0 },

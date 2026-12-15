@@ -1,14 +1,41 @@
 import { useMemo, useState } from 'react';
-import { ShieldCheck, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  BarChart3,
+  CalendarDays,
+  ClipboardList,
+  ExternalLink,
+  Search,
+  ShieldCheck,
+  Star,
+  Trash2,
+  Users,
+} from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
 import { ROLES } from '../../domain/constants';
 import { canAdminChangeMatchFormat, nextMatchMode } from '../../domain/admin';
 import { getDerivedMatchState } from '../../domain/matchState';
-import type { MatchRecord, Role, UserProfile } from '../../domain/types';
+import {
+  checkResultGoals,
+  deriveTeamAssignments,
+  guestIdsForMatch,
+} from '../../domain/resultGoals';
+import { isFixedGoalkeeperInGoal } from '../../domain/goalkeeper';
+import { getPlayedPlayerIds } from '../../domain/selection';
+import { isVotingExpired } from '../../domain/voting';
+import type { MatchRecord, Player, Role, UserProfile } from '../../domain/types';
 import { PollSection } from '../polls/PollSection';
+import { ResultGoalsSection } from '../matches/ResultGoalsSection';
 
-type AdminTab = 'members' | 'matches' | 'polls';
+type AdminTab = 'overview' | 'members' | 'matches' | 'polls' | 'pagelle';
+type MemberFilter = 'all' | 'active' | 'suspended' | 'incomplete';
+type MatchFilter = 'all' | 'todo' | 'upcoming' | 'pagelle' | 'completed';
+
+const FIREBASE_AUTH_URL =
+  'https://console.firebase.google.com/project/flegrea-match-b66cb/authentication/users';
+const FIREBASE_RULES_URL =
+  'https://console.firebase.google.com/project/flegrea-match-b66cb/firestore/databases/-default-/security/rules';
 
 function MemberCard({ profile }: { profile: UserProfile }) {
   const {
@@ -17,6 +44,7 @@ function MemberCard({ profile }: { profile: UserProfile }) {
     handleAdminUpdateProfile,
     handleAdminFreeAvatar,
     handleAdminSetSuspended,
+    handleAdminSetFixedGoalkeeper,
     handleAdminSendPasswordReset,
   } = useBrotherhood();
   const [name, setName] = useState(profile.name);
@@ -41,6 +69,7 @@ function MemberCard({ profile }: { profile: UserProfile }) {
             {profile.isProfileCompleted ? 'Profilo completato' : 'Onboarding da completare'}
             {profile.suspended ? ' • SOSPESO' : ' • attivo'}
             {profile.avatarUrl ? ' • avatar campione' : ' • iniziale'}
+            {profile.isFixedGoalkeeper ? ' • PORTIERE FISSO' : ''}
           </p>
         </div>
       </div>
@@ -58,6 +87,19 @@ function MemberCard({ profile }: { profile: UserProfile }) {
         ))}
       </div>
       <button type="button" disabled={adminSaving} onClick={() => void handleAdminUpdateProfile(profile.uid, { name, jerseyNumber: Number(jerseyNumber), favoriteRoles: roles })} className="liquid-btn-emerald w-full rounded-2xl py-2.5 text-xs font-bold text-white disabled:opacity-50">Salva nome, numero e ruoli</button>
+      <button
+        type="button"
+        disabled={adminSaving || !profile.isProfileCompleted}
+        aria-pressed={Boolean(profile.isFixedGoalkeeper)}
+        onClick={() => setConfirm(profile.isFixedGoalkeeper ? 'removeGoalkeeper' : 'setGoalkeeper')}
+        className={`w-full rounded-2xl border py-2.5 text-xs font-extrabold disabled:opacity-40 ${profile.isFixedGoalkeeper ? 'border-cyan-300/60 bg-cyan-400/20 text-cyan-100' : 'border-white/15 bg-white/10 text-white'}`}
+      >
+        {profile.isFixedGoalkeeper ? 'Portiere fisso attivo · rimuovi' : 'Imposta come portiere fisso'}
+      </button>
+      <p className="text-[11px] leading-relaxed text-slate-400">
+        Un solo portiere fisso alla volta: solo lui dichiara parate clamorose/rigori e ha
+        statistiche/badge Muro, visibili a tutti. Impostando lui, il precedente viene rimosso.
+      </p>
       <div className="grid grid-cols-2 gap-2">
         <button type="button" disabled={adminSaving || !profile.avatarUrl} onClick={() => setConfirm('avatar')} className="rounded-2xl border border-white/15 bg-white/10 py-2.5 text-xs font-bold text-white disabled:opacity-40">Libera avatar</button>
         <button type="button" disabled={adminSaving || !profile.email} onClick={() => setConfirm('reset')} className="rounded-2xl border border-white/15 bg-white/10 py-2.5 text-xs font-bold text-white disabled:opacity-40">Reset password</button>
@@ -74,6 +116,8 @@ function MemberCard({ profile }: { profile: UserProfile }) {
             {confirm === 'reset' && `Inviare email di reset password a ${profile.email}?`}
             {confirm === 'suspend' && `Sospendere ${profile.name}? Non potrà usare l’app finché non lo riattivi.`}
             {confirm === 'activate' && `Riattivare ${profile.name}?`}
+            {confirm === 'setGoalkeeper' && `Impostare ${profile.name} come unico portiere fisso? Il precedente verrà rimosso.`}
+            {confirm === 'removeGoalkeeper' && `Rimuovere ${profile.name} da portiere fisso? Statistiche e badge Muro non saranno più mostrati.`}
           </p>
           <div className="grid grid-cols-2 gap-2">
             <button type="button" onClick={() => setConfirm(null)} className="rounded-2xl border border-white/15 bg-white/10 py-2 text-xs font-bold text-white">Annulla</button>
@@ -84,6 +128,8 @@ function MemberCard({ profile }: { profile: UserProfile }) {
               if (action === 'reset') void handleAdminSendPasswordReset(profile.email);
               if (action === 'suspend') void handleAdminSetSuspended(profile.uid, true);
               if (action === 'activate') void handleAdminSetSuspended(profile.uid, false);
+              if (action === 'setGoalkeeper') void handleAdminSetFixedGoalkeeper(profile.uid);
+              if (action === 'removeGoalkeeper') void handleAdminSetFixedGoalkeeper(null);
             }} className="rounded-2xl bg-amber-400 py-2 text-xs font-extrabold text-slate-950 disabled:opacity-50">Conferma</button>
           </div>
         </div>
@@ -95,6 +141,7 @@ function MemberCard({ profile }: { profile: UserProfile }) {
 function MatchAdminCard({ match }: { match: MatchRecord }) {
   const {
     allProfiles,
+    friends,
     now,
     adminSaving,
     matchSaving,
@@ -107,6 +154,8 @@ function MatchAdminCard({ match }: { match: MatchRecord }) {
     handleAdminCorrectMatch,
     handleAdminReopenVoting,
     handleAdminResetVotes,
+    handleAdminSetAttendance,
+    handleAdminAddGuestSubstitute,
   } = useBrotherhood();
   const [editingDetails, setEditingDetails] = useState(false);
   const [isoDate, setIsoDate] = useState(match.isoDate);
@@ -117,13 +166,23 @@ function MatchAdminCard({ match }: { match: MatchRecord }) {
   const [attendanceIn, setAttendanceIn] = useState<string[]>(match.attendance.in);
   const [playedIds, setPlayedIds] = useState<string[]>(match.playedPlayerIds ?? []);
   const [goals, setGoals] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(match.goalsByUser).map(([id, value]) => [id, String(value)])));
+  const [ownGoals, setOwnGoals] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(match.ownGoalsByUser ?? {}).map(([id, value]) => [id, String(value)])));
+  const [guestGoals, setGuestGoals] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(match.guestGoalsByGuest ?? {}).map(([id, value]) => [id, String(value)])));
+  const [guestOwnGoals, setGuestOwnGoals] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(match.guestOwnGoalsByGuest ?? {}).map(([id, value]) => [id, String(value)])));
+  const [goalkeeperSaves, setGoalkeeperSaves] = useState(() => String(Object.values(match.savesByUser ?? {})[0] ?? 0));
+  const [goalkeeperPenaltySaves, setGoalkeeperPenaltySaves] = useState(() => String(Object.values(match.penaltySavesByUser ?? {})[0] ?? 0));
   const [teamA, setTeamA] = useState(String(match.score.teamA));
   const [teamB, setTeamB] = useState(String(match.score.teamB));
   const [duration, setDuration] = useState(6);
   const [confirm, setConfirm] = useState<string | null>(null);
+  const [forfaitPlayerId, setForfaitPlayerId] = useState('');
   const state = getDerivedMatchState(match, now);
   const members = useMemo(() => allProfiles.filter((profile) => profile.isProfileCompleted), [allProfiles]);
   const busy = adminSaving || matchSaving;
+  const fixedGoalkeeper = friends.find((player) => player.isFixedGoalkeeper && playedIds.includes(player.id));
+  const fixedGoalkeeperInGoal = Boolean(
+    fixedGoalkeeper && isFixedGoalkeeperInGoal(match, fixedGoalkeeper, friends),
+  );
 
   const toggleAttendance = (uid: string) => {
     setAttendanceIn((current) => current.includes(uid) ? current.filter((id) => id !== uid) : [...current, uid]);
@@ -142,9 +201,59 @@ function MatchAdminCard({ match }: { match: MatchRecord }) {
       <div className="grid grid-cols-2 gap-2">
         <button type="button" onClick={() => openMatchDetail(match.id)} className="rounded-2xl border border-emerald-300/30 bg-emerald-400/15 py-2.5 text-xs font-bold text-emerald-100">Apri dettaglio</button>
         <button type="button" onClick={() => setEditingDetails((value) => !value)} className="rounded-2xl border border-white/15 bg-white/10 py-2.5 text-xs font-bold text-white">Giorno/ora/campo</button>
-        <button type="button" onClick={() => openResultEntry(match.id)} className="rounded-2xl border border-amber-300/35 bg-amber-400/15 py-2.5 text-xs font-bold text-amber-100">Risultato e pagelle</button>
+        <button type="button" onClick={() => openResultEntry(match.id)} className="rounded-2xl border border-amber-300/35 bg-amber-400/15 py-2.5 text-xs font-bold text-amber-100">Segna risultato</button>
         <button type="button" onClick={() => setEditingCorrection((value) => !value)} className="rounded-2xl border border-white/15 bg-white/10 py-2.5 text-xs font-bold text-white">Correggi presenze/gol</button>
       </div>
+      {match.status === 'scheduled' && (
+        <div className="space-y-2 rounded-2xl border border-rose-400/25 bg-rose-500/[0.07] p-3">
+          <p className="text-xs font-extrabold text-rose-100">
+            Forfait ultimo minuto / presenze
+          </p>
+          <p className="text-[11px] leading-relaxed text-slate-400">
+            Segna assente un confermato: esce dai convocati e il primo in
+            lista d’attesa sale automaticamente. Poi aggiungi un esterno
+            sostituto e sposta squadre/slot dal dettaglio partita.
+          </p>
+          <select
+            value={forfaitPlayerId}
+            onChange={(event) => setForfaitPlayerId(event.target.value)}
+            className="liquid-input w-full rounded-2xl px-3 py-2.5 text-xs font-bold text-white"
+            aria-label="Giocatore in forfait"
+          >
+            <option value="">Scegli giocatore confermato…</option>
+            {match.attendance.in.map((uid) => (
+              <option key={uid} value={uid}>
+                {members.find((member) => member.uid === uid)?.name ?? uid}
+              </option>
+            ))}
+          </select>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={busy || !forfaitPlayerId}
+              onClick={() => setConfirm('forfait')}
+              className="rounded-2xl border border-rose-400/40 bg-rose-500/15 py-2.5 text-xs font-extrabold text-rose-100 disabled:opacity-45"
+            >
+              Segna forfait/assente
+            </button>
+            <button
+              type="button"
+              disabled={busy || match.mode !== '5v5' || match.guestCount >= 5}
+              onClick={() => void handleAdminAddGuestSubstitute(match.id)}
+              className="rounded-2xl border border-emerald-300/35 bg-emerald-400/15 py-2.5 text-xs font-extrabold text-emerald-100 disabled:opacity-45"
+            >
+              + Esterno sostituto ({match.guestCount}/5)
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => openMatchDetail(match.id)}
+            className="w-full rounded-2xl border border-white/15 bg-white/10 py-2.5 text-xs font-bold text-white"
+          >
+            Correggi squadre/slot in formazione
+          </button>
+        </div>
+      )}
       {canAdminChangeMatchFormat(match, state.isEnded) && (
         <button type="button" disabled={busy} onClick={() => setConfirm('format')} className="w-full rounded-2xl border border-sky-300/35 bg-sky-400/15 py-2.5 text-xs font-bold text-sky-100 disabled:opacity-50">
           Cambia formato in {nextMatchMode(match.mode)} (solo prima della partita)
@@ -174,11 +283,27 @@ function MatchAdminCard({ match }: { match: MatchRecord }) {
                 <span className="min-w-0 flex-1 truncate text-xs font-bold text-white">{member.name}</span>
                 <label className="flex items-center gap-1 text-[11px] text-slate-300"><input type="checkbox" checked={attendanceIn.includes(member.uid)} onChange={() => toggleAttendance(member.uid)} /> Confermato</label>
                 <label className="flex items-center gap-1 text-[11px] text-slate-300"><input type="checkbox" disabled={!attendanceIn.includes(member.uid)} checked={playedIds.includes(member.uid)} onChange={() => togglePlayed(member.uid)} /> Giocato</label>
-                <input aria-label={`Gol ${member.name}`} type="number" min={0} max={99} disabled={!playedIds.includes(member.uid)} value={goals[member.uid] ?? '0'} onChange={(e) => setGoals((current) => ({ ...current, [member.uid]: e.target.value }))} className="liquid-input w-14 px-2 py-1.5 text-center text-xs text-white disabled:opacity-40" />
+                <label className="flex items-center gap-1 text-[10px] font-bold text-slate-400">Gol<input aria-label={`Gol ${member.name}`} type="number" min={0} max={99} disabled={!playedIds.includes(member.uid)} value={goals[member.uid] ?? '0'} onChange={(e) => setGoals((current) => ({ ...current, [member.uid]: e.target.value }))} className="liquid-input w-12 px-2 py-1.5 text-center text-xs text-white disabled:opacity-40" /></label>
+                <label className="flex items-center gap-1 text-[10px] font-bold text-slate-400">Autogol<input aria-label={`Autogol ${member.name}`} type="number" min={0} max={99} disabled={!playedIds.includes(member.uid)} value={ownGoals[member.uid] ?? '0'} onChange={(e) => setOwnGoals((current) => ({ ...current, [member.uid]: e.target.value }))} className="liquid-input w-12 px-2 py-1.5 text-center text-xs text-white disabled:opacity-40" /></label>
               </div>
             ))}
           </div>
-          <button type="button" disabled={busy} onClick={() => void handleAdminCorrectMatch(match.id, { attendanceIn, playedPlayerIds: playedIds, goalsByUser: Object.fromEntries(playedIds.map((id) => [id, Number(goals[id] ?? 0)])), score: { teamA: Number(teamA), teamB: Number(teamB) } }).then((ok) => { if (ok) setEditingCorrection(false); })} className="liquid-btn-emerald w-full rounded-2xl py-2.5 text-xs font-bold text-white disabled:opacity-50">Salva correzione admin</button>
+          {guestIdsForMatch(match).map((guestId) => (
+            <label key={guestId} className="flex items-center gap-2 rounded-xl bg-white/[0.04] px-2.5 py-2 text-xs font-bold text-white">
+              <span className="min-w-0 flex-1">Esterno {guestId.replace('guest-', '')} (gol)</span>
+              <label className="flex items-center gap-1 text-[10px] font-bold text-slate-400">Gol<input aria-label={`Gol esterno ${guestId.replace('guest-', '')}`} type="number" min={0} max={99} value={guestGoals[guestId] ?? '0'} onChange={(e) => setGuestGoals((current) => ({ ...current, [guestId]: e.target.value }))} className="liquid-input w-12 px-2 py-1.5 text-center text-xs text-white" /></label>
+              <label className="flex items-center gap-1 text-[10px] font-bold text-slate-400">Autogol<input aria-label={`Autogol esterno ${guestId.replace('guest-', '')}`} type="number" min={0} max={99} value={guestOwnGoals[guestId] ?? '0'} onChange={(e) => setGuestOwnGoals((current) => ({ ...current, [guestId]: e.target.value }))} className="liquid-input w-12 px-2 py-1.5 text-center text-xs text-white" /></label>
+            </label>
+          ))}
+          {fixedGoalkeeper && fixedGoalkeeperInGoal && (
+            <div className="grid grid-cols-2 gap-2 rounded-xl border border-cyan-300/25 bg-cyan-400/[0.07] p-2.5">
+              <p className="col-span-2 text-[11px] font-bold text-cyan-100">Portiere fisso {fixedGoalkeeper.name}: correzione admin</p>
+              <label className="text-[11px] font-bold text-slate-300">Parate clamorose<input aria-label={`Parate clamorose ${fixedGoalkeeper.name}`} type="number" min={0} max={99} value={goalkeeperSaves} onChange={(e) => setGoalkeeperSaves(e.target.value)} className="liquid-input mt-1 w-full px-2 py-1.5 text-center text-xs text-white" /></label>
+              <label className="text-[11px] font-bold text-slate-300">Rigori parati<input aria-label={`Rigori parati ${fixedGoalkeeper.name}`} type="number" min={0} max={99} value={goalkeeperPenaltySaves} onChange={(e) => setGoalkeeperPenaltySaves(e.target.value)} className="liquid-input mt-1 w-full px-2 py-1.5 text-center text-xs text-white" /></label>
+            </div>
+          )}
+          <p className="text-[11px] leading-relaxed text-slate-400">La correzione admin deve far quadrare somma gol per squadra (autogol per gli avversari) e risultato, altrimenti non viene salvata.</p>
+          <button type="button" disabled={busy} onClick={() => void handleAdminCorrectMatch(match.id, { attendanceIn, playedPlayerIds: playedIds, goalsByUser: Object.fromEntries(playedIds.map((id) => [id, Number(goals[id] ?? 0)])), ownGoalsByUser: Object.fromEntries(playedIds.map((id) => [id, Number(ownGoals[id] ?? 0)])), guestGoalsByGuest: Object.fromEntries(guestIdsForMatch(match).map((id) => [id, Number(guestGoals[id] ?? 0)])), guestOwnGoalsByGuest: Object.fromEntries(guestIdsForMatch(match).map((id) => [id, Number(guestOwnGoals[id] ?? 0)])), savesByUser: fixedGoalkeeper && fixedGoalkeeperInGoal ? { [fixedGoalkeeper.id]: Number(goalkeeperSaves || 0) } : {}, penaltySavesByUser: fixedGoalkeeper && fixedGoalkeeperInGoal ? { [fixedGoalkeeper.id]: Number(goalkeeperPenaltySaves || 0) } : {}, teamAssignments: deriveTeamAssignments(match, playedIds.map((id) => friends.find((player) => player.id === id)).filter((player): player is Player => Boolean(player))), score: { teamA: Number(teamA), teamB: Number(teamB) } }).then((ok) => { if (ok) setEditingCorrection(false); })} className="liquid-btn-emerald w-full rounded-2xl py-2.5 text-xs font-bold text-white disabled:opacity-50">Salva correzione admin</button>
         </div>
       )}
       {match.status !== 'scheduled' && (
@@ -198,6 +323,7 @@ function MatchAdminCard({ match }: { match: MatchRecord }) {
       {confirm && (
         <div className="space-y-2 rounded-2xl border border-rose-400/40 bg-rose-500/15 p-3" role="alert">
           <p className="text-xs font-bold text-rose-100">
+            {confirm === 'forfait' && `Segnare forfait/assente ${members.find((member) => member.uid === forfaitPlayerId)?.name ?? 'il giocatore'}? Uscirà dai convocati e salirà la lista d’attesa.`}
             {confirm === 'delete' && 'Eliminare definitivamente partita, voti e pagelle?'}
             {confirm === 'resetVotes' && `Azzerare tutti i voti e riaprire le pagelle per ${duration} ore?`}
             {confirm === 'format' && `Cambiare formato in ${nextMatchMode(match.mode)}? Slot ed esterni verranno azzerati.`}
@@ -206,6 +332,7 @@ function MatchAdminCard({ match }: { match: MatchRecord }) {
             <button type="button" onClick={() => setConfirm(null)} className="rounded-2xl border border-white/15 bg-white/10 py-2 text-xs font-bold text-white">Annulla</button>
             <button type="button" disabled={busy} onClick={() => {
               const action = confirm; setConfirm(null);
+              if (action === 'forfait' && forfaitPlayerId) void handleAdminSetAttendance(match.id, forfaitPlayerId, 'out');
               if (action === 'delete') void handleDeleteMatch(match.id);
               if (action === 'resetVotes') void handleAdminResetVotes(match.id, duration);
               if (action === 'format') void handleAdminUpdateMatchFormat(match.id, nextMatchMode(match.mode));
@@ -217,36 +344,598 @@ function MatchAdminCard({ match }: { match: MatchRecord }) {
   );
 }
 
-export function AdminSection() {
-  const { isAdmin, allProfiles, sortedMatches } = useBrotherhood();
-  const [tab, setTab] = useState<AdminTab>('members');
-  if (!isAdmin) return null;
+function matchCheck(match: MatchRecord, friends: Player[]) {
+  const playedPlayers = getPlayedPlayerIds(match)
+    .map((id) => friends.find((player) => player.id === id))
+    .filter((player): player is Player => Boolean(player));
+  return checkResultGoals(
+    match,
+    deriveTeamAssignments(match, playedPlayers),
+    (id) => friends.find((player) => player.id === id)?.name ?? 'Giocante',
+  );
+}
+
+function StatCard({
+  label,
+  value,
+  tone = 'text-white',
+  onClick,
+}: {
+  label: string;
+  value: number;
+  tone?: string;
+  onClick: () => void;
+}) {
   return (
-    <section className="liquid-glass rounded-[32px] p-5 space-y-4" aria-label="Sezione Admin">
+    <button
+      type="button"
+      onClick={onClick}
+      className="rounded-[22px] border border-white/10 bg-white/[0.04] p-3 text-left active:scale-[0.98]"
+    >
+      <span className={`block text-xl font-extrabold ${tone}`}>{value}</span>
+      <span className="mt-0.5 block text-[11px] font-semibold leading-tight text-slate-400">
+        {label}
+      </span>
+    </button>
+  );
+}
+
+function PagelleAdminCard({ match }: { match: MatchRecord }) {
+  const {
+    friends,
+    now,
+    matchSaving,
+    adminSaving,
+    openMatchDetail,
+    handleCloseVoting,
+    handleAdminReopenVoting,
+    handleAdminResetVotes,
+    handleAdminExtendVoting,
+    handleAdminDeleteVoterVotes,
+  } = useBrotherhood();
+  const [duration, setDuration] = useState(6);
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const busy = matchSaving || adminSaving;
+  const check = matchCheck(match, friends);
+  const playedIds = getPlayedPlayerIds(match);
+  const votedIds = (match.votedPlayerIds ?? []).filter((id) => playedIds.includes(id));
+  const missingVoters = playedIds.filter((id) => !votedIds.includes(id));
+  const nameOf = (id: string) => friends.find((player) => player.id === id)?.name ?? 'Giocante';
+  const expired = isVotingExpired(match, now);
+
+  return (
+    <article className="space-y-3 rounded-[24px] border border-white/10 bg-white/[0.04] p-4">
       <div>
-        <h3 className="flex items-center gap-2 text-base font-bold text-white"><ShieldCheck className="h-5 w-5 text-amber-300" /> Admin Domenico</h3>
-        <p className="mt-1 text-xs leading-relaxed text-slate-400">
-          Gestisci membri, partite, pagelle e sondaggi. Creazione/eliminazione account Auth e cambio password altrui restano in Firebase Console: dal client non sono sicuri senza backend Admin SDK/Blaze.
+        <p className="text-sm font-bold text-white">
+          {match.dateLabel} • {match.time} • {match.mode}
         </p>
+        <p className="text-[12px] text-slate-400">
+          {match.location} • {match.score.teamA}-{match.score.teamB} •{' '}
+          {match.status === 'scheduled'
+            ? check.readyToOpenVoting
+              ? 'pronta ad aprire pagelle'
+              : 'risultato/gol da completare'
+            : match.status === 'voting'
+              ? expired
+                ? 'scadenza raggiunta, da finalizzare'
+                : `pagelle aperte, votati ${votedIds.length}/${playedIds.length}`
+              : 'pagelle chiuse'}
+        </p>
+        {match.goalsOverrideReason && (
+          <p className="mt-1 rounded-xl border border-amber-300/30 bg-amber-400/10 px-2.5 py-1.5 text-[11px] font-semibold text-amber-100">
+            Sblocco somme admin: {match.goalsOverrideReason}
+          </p>
+        )}
       </div>
-      <div className="grid grid-cols-3 gap-2">
-        {([['members', 'Membri'], ['matches', 'Partite'], ['polls', 'Sondaggi']] as const).map(([value, label]) => (
-          <button key={value} type="button" onClick={() => setTab(value)} className={`rounded-2xl border py-2.5 text-xs font-extrabold ${tab === value ? 'border-amber-300/60 bg-amber-400/25 text-amber-100' : 'border-white/10 bg-white/[0.04] text-slate-300'}`}>{label}</button>
+
+      {match.status === 'scheduled' && (
+        <ResultGoalsSection
+          key={`${match.id}-${JSON.stringify(match.goalsByUser)}-${JSON.stringify(match.ownGoalsByUser ?? {})}-${JSON.stringify(match.guestGoalsByGuest ?? {})}-${JSON.stringify(match.guestOwnGoalsByGuest ?? {})}-${JSON.stringify(match.savesByUser ?? {})}-${JSON.stringify(match.penaltySavesByUser ?? {})}`}
+          match={match}
+        />
+      )}
+
+      {match.status === 'voting' && (
+        <div className="space-y-2 rounded-2xl border border-amber-300/25 bg-amber-400/[0.07] p-3">
+          <p className="text-xs font-bold text-amber-100">
+            Mancano i voti di:{' '}
+            {missingVoters.length ? missingVoters.map(nameOf).join(', ') : 'nessuno, tutti hanno votato'}.
+          </p>
+          <div className="grid grid-cols-3 gap-1.5">
+            {[1, 3, 6].map((hours) => (
+              <button
+                key={hours}
+                type="button"
+                disabled={busy}
+                onClick={() => void handleAdminExtendVoting(match.id, hours)}
+                className="rounded-xl border border-amber-300/35 bg-amber-400/15 py-2 text-[11px] font-extrabold text-amber-100 disabled:opacity-50"
+              >
+                Proroga +{hours}h
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setConfirm('closePartial')}
+            className="w-full rounded-2xl bg-amber-400 py-2.5 text-xs font-extrabold text-slate-950 disabled:opacity-50"
+          >
+            Chiudi/finalizza ora{missingVoters.length ? ' con voti parziali' : ''}
+          </button>
+          {votedIds.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+                Azzera voti di un singolo giocatore
+              </p>
+              {votedIds.map((voterId) => (
+                <button
+                  key={voterId}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setConfirm(`deleteVotes:${voterId}`)}
+                  className="flex w-full items-center justify-between rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-100 disabled:opacity-50"
+                >
+                  <span>{nameOf(voterId)}</span>
+                  <span>Azzera i suoi voti</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {match.status !== 'scheduled' && (
+        <div className="space-y-2 rounded-2xl bg-black/25 p-3">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-bold text-white">Riapertura pagelle</p>
+            <span className="rounded-full bg-amber-400/20 px-2.5 py-1 text-[11px] font-extrabold text-amber-200">
+              {duration}h
+            </span>
+          </div>
+          <input
+            type="range"
+            min={3}
+            max={12}
+            step={1}
+            value={duration}
+            onChange={(event) => setDuration(Number(event.target.value))}
+            className="vote-slider w-full"
+            aria-label={`Durata riapertura pagelle ${duration} ore`}
+          />
+          {match.status === 'completed' && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleAdminReopenVoting(match.id, duration)}
+              className="w-full rounded-2xl border border-amber-300/40 bg-amber-400/15 py-2.5 text-xs font-extrabold text-amber-100 disabled:opacity-50"
+            >
+              Riapri pagelle per {duration} ore
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setConfirm('resetAll')}
+            className="w-full rounded-2xl border border-rose-400/40 bg-rose-500/15 py-2.5 text-xs font-extrabold text-rose-100 disabled:opacity-50"
+          >
+            Azzera tutti i voti e riapri {duration}h
+          </button>
+        </div>
+      )}
+
+      <button
+        type="button"
+        onClick={() => openMatchDetail(match.id)}
+        className="w-full rounded-2xl border border-emerald-300/30 bg-emerald-400/15 py-2.5 text-xs font-bold text-emerald-100"
+      >
+        Apri dettaglio partita
+      </button>
+
+      {confirm && (
+        <div className="space-y-2 rounded-2xl border border-rose-400/40 bg-rose-500/15 p-3" role="alert">
+          <p className="text-xs font-bold text-rose-100">
+            {confirm === 'closePartial' &&
+              `Chiudere ora le pagelle${missingVoters.length ? ` con voti parziali (mancano ${missingVoters.map(nameOf).join(', ')})` : ''}? Medie e MVP verranno rivelati.`}
+            {confirm === 'resetAll' &&
+              `Azzerare tutti i voti e riaprire le pagelle per ${duration} ore?`}
+            {confirm.startsWith('deleteVotes:') &&
+              `Azzerare solo i voti dati da ${nameOf(confirm.split(':')[1])}? Potrà votare di nuovo finché le pagelle sono aperte.`}
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirm(null)}
+              className="rounded-2xl border border-white/15 bg-white/10 py-2 text-xs font-bold text-white"
+            >
+              Annulla
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                const action = confirm;
+                setConfirm(null);
+                if (action === 'closePartial') void handleCloseVoting(match.id);
+                if (action === 'resetAll') void handleAdminResetVotes(match.id, duration);
+                if (action.startsWith('deleteVotes:')) {
+                  void handleAdminDeleteVoterVotes(match.id, action.split(':')[1]);
+                }
+              }}
+              className="rounded-2xl bg-rose-500 py-2 text-xs font-extrabold text-white disabled:opacity-50"
+            >
+              Conferma
+            </button>
+          </div>
+        </div>
+      )}
+    </article>
+  );
+}
+
+export function AdminSection() {
+  const {
+    isAdmin,
+    allProfiles,
+    friends,
+    sortedMatches,
+    polls,
+    now,
+    dataError,
+    openMatchDetail,
+  } = useBrotherhood();
+  const [tab, setTab] = useState<AdminTab>('overview');
+  const [memberQuery, setMemberQuery] = useState('');
+  const [memberFilter, setMemberFilter] = useState<MemberFilter>('all');
+  const [matchQuery, setMatchQuery] = useState('');
+  const [matchFilter, setMatchFilter] = useState<MatchFilter>('all');
+  if (!isAdmin) return null;
+
+  const endedScheduled = sortedMatches.filter(
+    (match) => match.status === 'scheduled' && getDerivedMatchState(match, now).isEnded,
+  );
+  const resultMissing = endedScheduled.filter((match) => !match.resultEntered);
+  const goalsTodo = endedScheduled.filter(
+    (match) => match.resultEntered && !matchCheck(match, friends).readyToOpenVoting,
+  );
+  const readyToOpen = endedScheduled.filter(
+    (match) => matchCheck(match, friends).readyToOpenVoting,
+  );
+  const votingOpen = sortedMatches.filter((match) => match.status === 'voting');
+  const votingExpired = votingOpen.filter((match) => isVotingExpired(match, now));
+  const activePolls = polls.filter((poll) => poll.status === 'open');
+  const suspended = allProfiles.filter((profile) => profile.suspended);
+  const incomplete = allProfiles.filter((profile) => !profile.isProfileCompleted);
+  const upcoming = sortedMatches
+    .filter(
+      (match) => match.status === 'scheduled' && !getDerivedMatchState(match, now).isEnded,
+    )
+    .sort((a, b) => `${a.isoDate}T${a.time}`.localeCompare(`${b.isoDate}T${b.time}`))
+    .slice(0, 3);
+  const urgentMatches = [
+    ...resultMissing,
+    ...goalsTodo,
+    ...readyToOpen,
+    ...votingExpired,
+  ].filter(
+    (match, index, list) => list.findIndex((item) => item.id === match.id) === index,
+  );
+
+  const filteredMembers = allProfiles.filter((profile) => {
+    const query = memberQuery.trim().toLowerCase();
+    const matchesQuery =
+      !query ||
+      profile.name.toLowerCase().includes(query) ||
+      profile.email.toLowerCase().includes(query) ||
+      String(profile.jerseyNumber).includes(query);
+    const matchesFilter =
+      memberFilter === 'all' ||
+      (memberFilter === 'active' && !profile.suspended && profile.isProfileCompleted) ||
+      (memberFilter === 'suspended' && profile.suspended) ||
+      (memberFilter === 'incomplete' && !profile.isProfileCompleted);
+    return matchesQuery && matchesFilter;
+  });
+
+  const filteredMatches = sortedMatches.filter((match) => {
+    const query = matchQuery.trim().toLowerCase();
+    const matchesQuery =
+      !query ||
+      `${match.dateLabel} ${match.time} ${match.location} ${match.mode} ${match.createdByName}`
+        .toLowerCase()
+        .includes(query);
+    const ended = getDerivedMatchState(match, now).isEnded;
+    const matchesFilter =
+      matchFilter === 'all' ||
+      (matchFilter === 'todo' && match.status === 'scheduled' && ended) ||
+      (matchFilter === 'upcoming' && match.status === 'scheduled' && !ended) ||
+      (matchFilter === 'pagelle' && match.status !== 'scheduled') ||
+      (matchFilter === 'completed' && match.status === 'completed');
+    return matchesQuery && matchesFilter;
+  });
+
+  const pagelleMatches = sortedMatches.filter(
+    (match) =>
+      match.status !== 'scheduled' ||
+      getDerivedMatchState(match, now).isEnded,
+  );
+
+  const tabs: Array<{ id: AdminTab; label: string; badge?: number }> = [
+    { id: 'overview', label: 'Panoramica', badge: urgentMatches.length },
+    { id: 'members', label: 'Membri', badge: suspended.length + incomplete.length },
+    { id: 'matches', label: 'Partite', badge: endedScheduled.length },
+    { id: 'polls', label: 'Sondaggi', badge: activePolls.length },
+    { id: 'pagelle', label: 'Pagelle', badge: votingOpen.length + readyToOpen.length },
+  ];
+
+  return (
+    <section
+      className="liquid-glass space-y-4 rounded-[32px] p-4 text-left"
+      aria-label="Pannello admin Domenico"
+    >
+      <header>
+        <h3 className="flex items-center gap-2 text-base font-extrabold text-white">
+          <ShieldCheck className="h-5 w-5 text-amber-300" /> Pannello admin
+        </h3>
+        <p className="mt-1 text-xs leading-relaxed text-slate-400">
+          Solo Domenico. Risolvi qui forfait, tabellini e pagelle a metà
+          senza Firebase Console; account Auth e password altrui restano
+          nei collegamenti sotto.
+        </p>
+        <p
+          className={`mt-2 rounded-2xl border px-3 py-2 text-[11px] font-semibold leading-relaxed ${
+            dataError
+              ? 'border-rose-400/40 bg-rose-500/15 text-rose-100'
+              : 'border-emerald-300/30 bg-emerald-400/10 text-emerald-100'
+          }`}
+        >
+          {dataError
+            ? `Permessi/dati: errore rilevato (${dataError}). Controlla regole Firestore pubblicate.`
+            : 'Permessi: accesso admin attivo e dati caricati. Se un’azione dà “missing permission”, le regole Firestore pubblicate non sono aggiornate.'}
+        </p>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <a
+            href={FIREBASE_AUTH_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="flex items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 px-3 py-2.5 text-[11px] font-extrabold text-white"
+          >
+            Account Auth <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+          <a
+            href={FIREBASE_RULES_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="flex items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 px-3 py-2.5 text-[11px] font-extrabold text-white"
+          >
+            Regole Firestore <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+        </div>
+      </header>
+
+      <nav
+        className="grid grid-cols-5 gap-1 rounded-[24px] border border-white/10 bg-black/25 p-1"
+        aria-label="Sezioni pannello admin"
+      >
+        {tabs.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setTab(item.id)}
+            aria-pressed={tab === item.id}
+            className={`relative rounded-[18px] px-1 py-2.5 text-[11px] font-extrabold leading-tight ${
+              tab === item.id
+                ? 'bg-amber-400/25 text-amber-100 shadow-inner'
+                : 'text-slate-400'
+            }`}
+          >
+            {item.label}
+            {Boolean(item.badge) && (
+              <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-extrabold text-white">
+                {item.badge}
+              </span>
+            )}
+          </button>
         ))}
-      </div>
+      </nav>
+
+      {tab === 'overview' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-3 gap-2">
+            <StatCard label="Risultato mancante" value={resultMissing.length} tone="text-rose-300" onClick={() => setTab('pagelle')} />
+            <StatCard label="Gol da quadrare" value={goalsTodo.length} tone="text-amber-300" onClick={() => setTab('pagelle')} />
+            <StatCard label="Pagelle da aprire" value={readyToOpen.length} tone="text-emerald-300" onClick={() => setTab('pagelle')} />
+            <StatCard label="Pagelle aperte" value={votingOpen.length} tone="text-amber-200" onClick={() => setTab('pagelle')} />
+            <StatCard label="Sondaggi attivi" value={activePolls.length} onClick={() => setTab('polls')} />
+            <StatCard label="Membri / sospesi" value={allProfiles.length} onClick={() => setTab('members')} />
+          </div>
+          <p className="-mt-2 text-[11px] text-slate-400">
+            Sospesi: {suspended.length} • profili incompleti: {incomplete.length} •
+            pagelle scadute da finalizzare: {votingExpired.length}
+          </p>
+
+          <div className="space-y-2">
+            <h4 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-300">
+              <AlertTriangle className="h-4 w-4 text-amber-300" /> Azioni urgenti
+            </h4>
+            {urgentMatches.length === 0 ? (
+              <p className="rounded-2xl border border-emerald-300/25 bg-emerald-400/10 px-3 py-2.5 text-xs font-semibold text-emerald-100">
+                Nessun collo di bottiglia: risultati, gol e pagelle sono in ordine.
+              </p>
+            ) : (
+              urgentMatches.map((match) => {
+                const check = matchCheck(match, friends);
+                const reason =
+                  match.status === 'voting'
+                    ? 'Pagelle scadute: finalizza o proroga.'
+                    : !match.resultEntered
+                      ? 'Risultato mancante.'
+                      : check.readyToOpenVoting
+                        ? 'Gol quadrano: puoi aprire le pagelle.'
+                        : check.blockers.join(' ');
+                return (
+                  <button
+                    key={match.id}
+                    type="button"
+                    onClick={() => setTab('pagelle')}
+                    className="w-full rounded-[22px] border border-amber-300/25 bg-amber-400/[0.07] p-3 text-left active:scale-[0.99]"
+                  >
+                    <span className="block text-xs font-extrabold text-white">
+                      {match.dateLabel} • {match.time} • {match.location}
+                    </span>
+                    <span className="mt-0.5 block text-[11px] leading-relaxed text-amber-100/85">
+                      {reason}
+                    </span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <h4 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-300">
+              <CalendarDays className="h-4 w-4 text-emerald-300" /> Prossime partite
+            </h4>
+            {upcoming.length === 0 ? (
+              <p className="text-xs text-slate-400">Nessuna partita in programma.</p>
+            ) : (
+              upcoming.map((match) => (
+                <button
+                  key={match.id}
+                  type="button"
+                  onClick={() => openMatchDetail(match.id)}
+                  className="flex w-full items-center justify-between gap-3 rounded-[22px] border border-white/10 bg-white/[0.04] p-3 text-left"
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate text-xs font-extrabold text-white">
+                      {match.dateLabel} • {match.time}
+                    </span>
+                    <span className="block truncate text-[11px] text-slate-400">
+                      {match.location} • {match.mode} • confermati {match.attendance.in.length}
+                    </span>
+                  </span>
+                  <ClipboardList className="h-4 w-4 shrink-0 text-emerald-300" />
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
       {tab === 'members' && (
         <div className="space-y-3">
-          {allProfiles.length === 0 && <p className="text-xs text-slate-300">Nessun profilo caricato.</p>}
-          {allProfiles.map((profile) => <MemberCard key={`${profile.uid}-${profile.name}-${profile.jerseyNumber}-${profile.favoriteRoles.join('-')}-${profile.suspended ? 's' : 'a'}`} profile={profile} />)}
+          <label className="flex items-center gap-2 rounded-2xl border border-white/10 bg-black/25 px-3 py-2.5">
+            <Search className="h-4 w-4 shrink-0 text-slate-400" />
+            <input
+              value={memberQuery}
+              onChange={(event) => setMemberQuery(event.target.value)}
+              placeholder="Cerca nome, email o numero"
+              className="min-w-0 flex-1 bg-transparent text-xs font-semibold text-white outline-none placeholder:text-slate-500"
+            />
+          </label>
+          <div className="grid grid-cols-4 gap-1.5">
+            {([
+              ['all', 'Tutti'],
+              ['active', 'Attivi'],
+              ['suspended', 'Sospesi'],
+              ['incomplete', 'Incompleti'],
+            ] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setMemberFilter(value)}
+                className={`rounded-xl border py-2 text-[11px] font-extrabold ${
+                  memberFilter === value
+                    ? 'border-amber-300/60 bg-amber-400/25 text-amber-100'
+                    : 'border-white/10 text-slate-300'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <p className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
+            <Users className="h-3.5 w-3.5" /> {filteredMembers.length} membri mostrati
+          </p>
+          {filteredMembers.length === 0 && (
+            <p className="text-xs text-slate-300">Nessun membro con questi filtri.</p>
+          )}
+          {filteredMembers.map((profile) => (
+            <MemberCard
+              key={`${profile.uid}-${profile.name}-${profile.jerseyNumber}-${profile.favoriteRoles.join('-')}-${profile.suspended ? 's' : 'a'}-${profile.isFixedGoalkeeper ? 'gk' : 'no-gk'}`}
+              profile={profile}
+            />
+          ))}
         </div>
       )}
+
       {tab === 'matches' && (
         <div className="space-y-3">
-          {sortedMatches.length === 0 && <p className="text-xs text-slate-300">Nessuna partita.</p>}
-          {sortedMatches.map((match) => <MatchAdminCard key={`${match.id}-${match.status}-${match.isoDate}-${match.time}-${match.location}-${match.mode}`} match={match} />)}
+          <label className="flex items-center gap-2 rounded-2xl border border-white/10 bg-black/25 px-3 py-2.5">
+            <Search className="h-4 w-4 shrink-0 text-slate-400" />
+            <input
+              value={matchQuery}
+              onChange={(event) => setMatchQuery(event.target.value)}
+              placeholder="Cerca data, campo, formato o creatore"
+              className="min-w-0 flex-1 bg-transparent text-xs font-semibold text-white outline-none placeholder:text-slate-500"
+            />
+          </label>
+          <div className="grid grid-cols-5 gap-1.5">
+            {([
+              ['all', 'Tutte'],
+              ['todo', 'Da chiudere'],
+              ['upcoming', 'Prossime'],
+              ['pagelle', 'Pagelle'],
+              ['completed', 'Concluse'],
+            ] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setMatchFilter(value)}
+                className={`rounded-xl border px-1 py-2 text-[10px] font-extrabold leading-tight ${
+                  matchFilter === value
+                    ? 'border-amber-300/60 bg-amber-400/25 text-amber-100'
+                    : 'border-white/10 text-slate-300'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {filteredMatches.length === 0 && (
+            <p className="text-xs text-slate-300">Nessuna partita con questi filtri.</p>
+          )}
+          {filteredMatches.map((match) => (
+            <MatchAdminCard
+              key={`${match.id}-${match.status}-${match.isoDate}-${match.time}-${match.location}-${match.mode}-${match.guestCount}-${match.attendance.in.join(',')}`}
+              match={match}
+            />
+          ))}
         </div>
       )}
-      {tab === 'polls' && <PollSection />}
+
+      {tab === 'polls' && (
+        <div className="space-y-3">
+          <p className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
+            <BarChart3 className="h-3.5 w-3.5" /> {activePolls.length} sondaggi attivi su {polls.length}
+          </p>
+          <PollSection />
+        </div>
+      )}
+
+      {tab === 'pagelle' && (
+        <div className="space-y-3">
+          <p className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
+            <Star className="h-3.5 w-3.5 text-amber-300" />
+            Apri solo a somme quadrate, oppure sblocca con motivo visibile.
+            Proroga, chiudi parziale, riapri e azzera singoli voti da qui.
+          </p>
+          {pagelleMatches.length === 0 && (
+            <p className="text-xs text-slate-300">Nessuna partita terminata o con pagelle.</p>
+          )}
+          {pagelleMatches.map((match) => (
+            <PagelleAdminCard key={`${match.id}-${match.status}`} match={match} />
+          ))}
+        </div>
+      )}
     </section>
   );
 }

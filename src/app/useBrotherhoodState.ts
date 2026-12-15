@@ -16,7 +16,7 @@ import {
 } from '../domain/avatars';
 import { AVATAR_GRADIENTS, DEFAULT_MATCH_LOCATION, FIVE_A_SIDE_LOCATIONS } from '../domain/constants';
 import { defaultPricePerPerson, isKnownFiveASideLocation } from '../domain/locations';
-import { formatMatchDateLabel, isAdminEmail } from '../domain/matchManagement';
+import { canEnterResult, formatMatchDateLabel, isAdminEmail } from '../domain/matchManagement';
 import { canEditYoutubeLinks } from '../domain/youtubeLinks';
 import {
   canVoteInMatch,
@@ -902,6 +902,10 @@ export function useBrotherhoodState() {
     setSlotSavingMatchId(matchId);
     try {
       await repositories.matches.setMatchSlot(matchId, playerId, slotId);
+      const correctedMatch = matches.find((match) => match.id === matchId);
+      if (isAdmin && correctedMatch?.resultEntered) {
+        await notifyPushBestEffort({ type: 'matchUpdated', matchId });
+      }
       triggerToast(
         playerId === authUser.uid
           ? `Ti sei spostato nello slot ${slotLabel}.`
@@ -931,6 +935,10 @@ export function useBrotherhoodState() {
     setSlotSavingMatchId(matchId);
     try {
       await repositories.matches.setGuestSlot(matchId, guestId, slotId);
+      const correctedMatch = matches.find((match) => match.id === matchId);
+      if (isAdmin && correctedMatch?.resultEntered) {
+        await notifyPushBestEffort({ type: 'matchUpdated', matchId });
+      }
       triggerToast(`Esterno ${guestIndex} spostato nello slot ${slotLabel}.`);
       return true;
     } catch (error) {
@@ -989,6 +997,10 @@ export function useBrotherhoodState() {
   };
 
   const handleDeleteMatch = async (matchId: string): Promise<boolean> => {
+    if (!isAdminUser) {
+      triggerToast('Solo l’admin Domenico può eliminare una partita.');
+      return false;
+    }
     setMatchSaving(true);
     try {
       await repositories.matches.deleteMatch(matchId);
@@ -1146,13 +1158,16 @@ export function useBrotherhoodState() {
   };
 
   const openResultEntry = (matchId?: string) => {
-    if (!isAdmin) {
-      triggerToast('Solo l’admin Domenico può inserire il risultato e aprire le pagelle.');
+    const targetId = matchId ?? resultCandidate?.id ?? null;
+    const target = matches.find((match) => match.id === targetId) ?? resultCandidate;
+    if (!target || !canEnterResult(target, authUser?.uid, authUser?.email)) {
+      triggerToast(
+        'Solo chi ha creato la partita o l’admin Domenico può segnare il risultato.',
+      );
       return;
     }
-    const targetId = matchId ?? resultCandidate?.id ?? null;
-    setSelectedResultMatchId(targetId);
-    if (targetId) setSelectedMatchId(targetId);
+    setSelectedResultMatchId(target.id);
+    setSelectedMatchId(target.id);
     setScreenMode('result');
   };
 
@@ -1165,27 +1180,256 @@ export function useBrotherhoodState() {
     }
   };
 
-  const handleSaveResult = async (result: MatchResultInput) => {
-    if (!resultMatch) return;
+  const handleSaveResult = async (result: MatchResultInput): Promise<boolean> => {
+    if (!resultMatch) return false;
     setMatchSaving(true);
     try {
       await repositories.matches.saveResult(resultMatch.id, result);
-      const notified = await notifyPushBestEffort({ type: 'votingOpen', matchId: resultMatch.id });
       setSelectedResultMatchId(null);
       setSelectedMatchId(resultMatch.id);
       setActiveTab('matches');
       setScreenMode('matchDetail');
       triggerToast(
-        notified
-          ? 'Risultato salvato: pagelle aperte!'
-          : 'Risultato salvato, ma notifiche pagelle non inviate.',
+        'Risultato salvato. Ora ogni giocante segna i propri gol e autogol; l’admin aprirà le pagelle quando le somme quadrano.',
       );
+      return true;
     } catch (error) {
       triggerToast(
         error instanceof Error && error.message
           ? error.message
-          : 'Risultato non salvato. Controlla la connessione e riprova.',
+          : 'Risultato non salvato. Riprova.',
       );
+      return false;
+    } finally {
+      setMatchSaving(false);
+    }
+  };
+
+  const handleSubmitOwnGoals = async (
+    matchId: string,
+    goals: number,
+    ownGoals: number,
+    goalkeeper?: { saves: number; penaltySaves: number },
+  ): Promise<boolean> => {
+    if (!authUser) return false;
+    setMatchSaving(true);
+    try {
+      await repositories.matches.submitOwnGoals(matchId, authUser.uid, goals, ownGoals, goalkeeper);
+      triggerToast(goalkeeper ? 'Gol, autogol, parate clamorose e rigori parati salvati.' : 'I tuoi gol e autogol sono stati salvati.');
+      return true;
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Gol/autogol non salvati. Riprova.',
+      );
+      return false;
+    } finally {
+      setMatchSaving(false);
+    }
+  };
+
+  const handleAdminCorrectGoals = async (
+    matchId: string,
+    goalsByUser: Record<string, number>,
+    guestGoalsByGuest: Record<string, number>,
+    ownGoalsByUser: Record<string, number>,
+    guestOwnGoalsByGuest: Record<string, number>,
+    goalkeeper?: {
+      savesByUser: Record<string, number>;
+      penaltySavesByUser: Record<string, number>;
+    },
+  ): Promise<boolean> => {
+    setMatchSaving(true);
+    try {
+      if (!isAdmin) {
+        triggerToast('Solo l’admin Domenico può correggere i gol di tutti.');
+        return false;
+      }
+      await repositories.matches.adminCorrectGoals(
+        matchId,
+        goalsByUser,
+        guestGoalsByGuest,
+        ownGoalsByUser,
+        guestOwnGoalsByGuest,
+        goalkeeper,
+      );
+      triggerToast('Gol, autogol e dati portiere corretti dall’admin.');
+      return true;
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Correzione gol non riuscita. Riprova.',
+      );
+      return false;
+    } finally {
+      setMatchSaving(false);
+    }
+  };
+
+  const handleCorrectOwnGoals = async (
+    matchId: string,
+    ownGoalsByUser: Record<string, number>,
+    guestOwnGoalsByGuest: Record<string, number>,
+  ): Promise<boolean> => {
+    setMatchSaving(true);
+    try {
+      await repositories.matches.correctOwnGoals(matchId, ownGoalsByUser, guestOwnGoalsByGuest);
+      triggerToast('Autogol corretti.');
+      return true;
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Correzione autogol non riuscita. Riprova.',
+      );
+      return false;
+    } finally {
+      setMatchSaving(false);
+    }
+  };
+
+  const handleOpenVoting = async (
+    matchId: string,
+    votingDurationHours: number,
+    goalsOverrideReason?: string,
+  ): Promise<boolean> => {
+    if (!isAdmin) {
+      triggerToast('Solo l’admin Domenico può aprire le pagelle.');
+      return false;
+    }
+    setMatchSaving(true);
+    try {
+      await repositories.matches.openVoting(matchId, votingDurationHours, goalsOverrideReason);
+      const notified = await notifyPushBestEffort({ type: 'votingOpen', matchId });
+      setSelectedMatchId(matchId);
+      setActiveTab('matches');
+      setScreenMode('matchDetail');
+      triggerToast(
+        notified
+          ? 'Pagelle aperte!'
+          : 'Pagelle aperte, ma notifiche non inviate.',
+      );
+      return true;
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Apertura pagelle non riuscita. Riprova.',
+      );
+      return false;
+    } finally {
+      setMatchSaving(false);
+    }
+  };
+
+  const handleAdminSetAttendance = async (
+    matchId: string,
+    playerId: string,
+    status: RsvpStatus,
+  ): Promise<boolean> => {
+    if (!isAdmin) {
+      triggerToast('Solo l’admin Domenico può segnare forfait e presenze altrui.');
+      return false;
+    }
+    setMatchSaving(true);
+    try {
+      await repositories.matches.adminSetAttendance(matchId, playerId, status);
+      await notifyPushBestEffort({ type: 'matchUpdated', matchId });
+      triggerToast(
+        status === 'out'
+          ? 'Forfait/assenza segnata: lista d’attesa promossa automaticamente.'
+          : 'Presenza corretta dall’admin.',
+      );
+      return true;
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Presenza non corretta. Riprova.',
+      );
+      return false;
+    } finally {
+      setMatchSaving(false);
+    }
+  };
+
+  const handleAdminAddGuestSubstitute = async (matchId: string): Promise<boolean> => {
+    const match = matches.find((item) => item.id === matchId);
+    if (!isAdmin || !match) {
+      triggerToast('Solo l’admin Domenico può aggiungere un esterno sostituto.');
+      return false;
+    }
+    if (match.mode !== '5v5' || match.guestCount >= 5) {
+      triggerToast('Esterno sostituto non aggiungibile in questa partita.');
+      return false;
+    }
+    setMatchSaving(true);
+    try {
+      await repositories.matches.setGuestCount(matchId, match.guestCount + 1);
+      await notifyPushBestEffort({ type: 'matchUpdated', matchId });
+      triggerToast('Esterno sostituto aggiunto: spostalo nello slot libero dalla formazione.');
+      return true;
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Esterno non aggiunto. Riprova.',
+      );
+      return false;
+    } finally {
+      setMatchSaving(false);
+    }
+  };
+
+  const handleAdminExtendVoting = async (
+    matchId: string,
+    extraHours: number,
+  ): Promise<boolean> => {
+    if (!isAdmin) {
+      triggerToast('Solo l’admin Domenico può prorogare le pagelle.');
+      return false;
+    }
+    setMatchSaving(true);
+    try {
+      await repositories.matches.adminExtendVoting(matchId, extraHours);
+      await notifyPushBestEffort({ type: 'votingOpen', matchId });
+      triggerToast(`Pagelle prorogate di ${extraHours} ore.`);
+      return true;
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Proroga non riuscita. Riprova.',
+      );
+      return false;
+    } finally {
+      setMatchSaving(false);
+    }
+  };
+
+  const handleAdminDeleteVoterVotes = async (
+    matchId: string,
+    voterUid: string,
+  ): Promise<boolean> => {
+    if (!isAdmin) {
+      triggerToast('Solo l’admin Domenico può azzerare i voti di un giocatore.');
+      return false;
+    }
+    setMatchSaving(true);
+    try {
+      await repositories.matches.adminDeleteVoterVotes(matchId, voterUid);
+      await notifyPushBestEffort({ type: 'votingOpen', matchId });
+      triggerToast('Voti del giocatore azzerati: può votare di nuovo.');
+      return true;
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Azzeramento voti non riuscito. Riprova.',
+      );
+      return false;
     } finally {
       setMatchSaving(false);
     }
@@ -1396,6 +1640,11 @@ export function useBrotherhoodState() {
       () => repositories.profiles.adminSetSuspended(uid, suspended),
       suspended ? 'Membro sospeso: accesso all’app bloccato.' : 'Membro riattivato.',
     );
+  const handleAdminSetFixedGoalkeeper = (uid: string | null) =>
+    runAdminAction(
+      () => repositories.profiles.adminSetFixedGoalkeeper(uid),
+      uid ? 'Portiere fisso aggiornato.' : 'Portiere fisso rimosso.',
+    );
   const handleAdminSendPasswordReset = (emailAddress: string) =>
     runAdminAction(
       () => repositories.auth.sendPasswordReset(emailAddress),
@@ -1441,9 +1690,9 @@ export function useBrotherhoodState() {
   const myStats = useMemo(
     () =>
       currentPlayer
-        ? computePlayerStats(currentPlayer, '', '', matches)
-        : { presenze: 0, gol: 0, mediaVoto: 0, mvpCount: 0, matches: [] },
-    [currentPlayer, matches],
+        ? computePlayerStats(currentPlayer, '', '', matches, friends)
+        : { presenze: 0, gol: 0, autogol: 0, mediaVoto: 0, mediaFantavoto: 0, mvpCount: 0, goalkeeper: null, matches: [] },
+    [currentPlayer, friends, matches],
   );
   const selectedPlayer = useMemo(
     () => rankedFriends.find((player) => player.id === selectedPlayerId) ?? null,
@@ -1578,9 +1827,18 @@ export function useBrotherhoodState() {
     openResultEntry,
     closeResultEntry,
     handleSaveResult,
+    handleSubmitOwnGoals,
+    handleAdminCorrectGoals,
+    handleCorrectOwnGoals,
+    handleOpenVoting,
+    handleAdminSetAttendance,
+    handleAdminAddGuestSubstitute,
+    handleAdminExtendVoting,
+    handleAdminDeleteVoterVotes,
     handleAdminUpdateProfile,
     handleAdminFreeAvatar,
     handleAdminSetSuspended,
+    handleAdminSetFixedGoalkeeper,
     handleAdminSendPasswordReset,
     handleAdminUpdateMatchFormat,
     handleAdminCorrectMatch,

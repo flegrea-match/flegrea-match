@@ -2,12 +2,34 @@ import { useMemo, useState } from 'react';
 import { ArrowLeft, Check, ClipboardList } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
-import { canManageVoting } from '../../domain/matchManagement';
+import { isFixedGoalkeeperInGoal } from '../../domain/goalkeeper';
+import { canEnterResult } from '../../domain/matchManagement';
 import { getEffectiveMatchRole } from '../../domain/matchRoles';
+import {
+  deriveTeamAssignments,
+  guestIdsForMatch,
+  teamLabels,
+} from '../../domain/resultGoals';
 import { getMemberCapacity, getSelectedPlayerIds } from '../../domain/selection';
 
+/**
+ * Risultato finale: lo segna il creatore della partita, oppure
+ * Domenico admin. Qui si confermano giocanti, squadre e gol degli
+ * esterni temporanei; gol/autogol dei membri li dichiara ognuno per sé
+ * (creatore/admin correggono gli autogol, l'admin anche i gol). Le pagelle le apre solo l'admin
+ * dal dettaglio quando le somme quadrano.
+ */
 export function ResultScreen() {
-  const { authUser, setScreenMode, closeResultEntry, friends, resultMatch, matchSaving, handleSaveResult } = useBrotherhood();
+  const {
+    authUser,
+    isAdmin,
+    setScreenMode,
+    closeResultEntry,
+    friends,
+    resultMatch,
+    matchSaving,
+    handleSaveResult,
+  } = useBrotherhood();
   const [teamA, setTeamA] = useState(() => String(resultMatch?.score.teamA ?? 0));
   const [teamB, setTeamB] = useState(() => String(resultMatch?.score.teamB ?? 0));
   const [playedIds, setPlayedIds] = useState<string[]>(() =>
@@ -17,34 +39,57 @@ export function ResultScreen() {
         : getSelectedPlayerIds(resultMatch)
       : [],
   );
-  const [votingDurationHours, setVotingDurationHours] = useState(6);
-  const [goals, setGoals] = useState<Record<string, string>>(() =>
+  const [adminGoals, setAdminGoals] = useState<Record<string, string>>(() =>
     Object.fromEntries(
-      friends.map((player) => [player.id, String(resultMatch?.goalsByUser[player.id] ?? 0)]),
+      Object.entries(resultMatch?.goalsByUser ?? {}).map(([id, value]) => [
+        id,
+        String(value),
+      ]),
+    ),
+  );
+  const [ownGoals, setOwnGoals] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      Object.entries(resultMatch?.ownGoalsByUser ?? {}).map(([id, value]) => [id, String(value)]),
+    ),
+  );
+  const [goalkeeperSaves, setGoalkeeperSaves] = useState(() =>
+    String(Object.values(resultMatch?.savesByUser ?? {})[0] ?? 0),
+  );
+  const [goalkeeperPenaltySaves, setGoalkeeperPenaltySaves] = useState(() =>
+    String(Object.values(resultMatch?.penaltySavesByUser ?? {})[0] ?? 0),
+  );
+  const [guestGoals, setGuestGoals] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      Object.entries(resultMatch?.guestGoalsByGuest ?? {}).map(([id, value]) => [
+        id,
+        String(value),
+      ]),
     ),
   );
 
+  const [guestOwnGoals, setGuestOwnGoals] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      Object.entries(resultMatch?.guestOwnGoalsByGuest ?? {}).map(([id, value]) => [id, String(value)]),
+    ),
+  );
   const labels = useMemo(
-    () =>
-      resultMatch?.mode === '8v8'
-        ? { teamA: 'Brotherhood', teamB: 'Esterni' }
-        : { teamA: 'Bianchi', teamB: 'Neri' },
+    () => teamLabels(resultMatch?.mode ?? '5v5'),
     [resultMatch?.mode],
   );
 
   if (!resultMatch) {
     return (
-      <div className="relative z-10 flex-1 flex flex-col items-center justify-center px-6 text-center">
+      <div className="relative z-10 flex flex-1 flex-col items-center justify-center px-6 text-center">
         <div className="liquid-glass rounded-[30px] p-6">
-          <ClipboardList className="w-8 h-8 text-emerald-300 mx-auto mb-3" />
+          <ClipboardList className="mx-auto mb-3 h-8 w-8 text-emerald-300" />
           <h2 className="text-base font-bold text-white">Nessuna partita da chiudere</h2>
-          <p className="text-xs text-slate-300 mt-1">
-            Crea prima una partita: qui potrai inserire risultato e marcatori.
+          <p className="mt-1 text-xs text-slate-300">
+            Crea prima una partita: qui potrai segnare il risultato.
           </p>
           <button
             type="button"
             onClick={() => setScreenMode('createMatch')}
-            className="liquid-btn-emerald mt-4 px-4 py-2.5 rounded-2xl text-xs font-bold text-white"
+            className="liquid-btn-emerald mt-4 rounded-2xl px-4 py-2.5 text-xs font-bold text-white"
           >
             Crea partita
           </button>
@@ -53,19 +98,21 @@ export function ResultScreen() {
     );
   }
 
-  if (!canManageVoting(authUser?.email)) {
+  if (!canEnterResult(resultMatch, authUser?.uid, authUser?.email)) {
     return (
-      <div className="relative z-10 flex-1 flex flex-col items-center justify-center px-6 text-center">
+      <div className="relative z-10 flex flex-1 flex-col items-center justify-center px-6 text-center">
         <div className="liquid-glass rounded-[30px] p-6">
-          <ClipboardList className="w-8 h-8 text-amber-300 mx-auto mb-3" />
-          <h2 className="text-base font-bold text-white">Risultato gestito solo dall’admin</h2>
-          <p className="text-xs text-slate-300 mt-1">
-            Solo Domenico admin può inserire o confermare risultato, marcatori e aprire le pagelle.
+          <ClipboardList className="mx-auto mb-3 h-8 w-8 text-amber-300" />
+          <h2 className="text-base font-bold text-white">Risultato riservato</h2>
+          <p className="mt-1 text-xs leading-relaxed text-slate-300">
+            Solo chi ha creato la partita o l’admin Domenico può segnare il
+            risultato. Tu, se hai giocato, dichiari i tuoi gol e autogol dal dettaglio
+            partita.
           </p>
           <button
             type="button"
             onClick={closeResultEntry}
-            className="liquid-btn-emerald mt-4 px-4 py-2.5 rounded-2xl text-xs font-bold text-white"
+            className="liquid-btn-emerald mt-4 rounded-2xl px-4 py-2.5 text-xs font-bold text-white"
           >
             Torna alla partita
           </button>
@@ -81,6 +128,15 @@ export function ResultScreen() {
   const confirmedPlayers = confirmedIds
     .map((id) => playerById.get(id))
     .filter((player): player is NonNullable<typeof player> => Boolean(player));
+  const playedPlayers = playedIds
+    .map((id) => playerById.get(id))
+    .filter((player): player is NonNullable<typeof player> => Boolean(player));
+  const assignments = deriveTeamAssignments(resultMatch, playedPlayers);
+  const guestIds = guestIdsForMatch(resultMatch);
+  const fixedGoalkeeper = playedPlayers.find((player) => player.isFixedGoalkeeper);
+  const fixedGoalkeeperInGoal = Boolean(
+    fixedGoalkeeper && isFixedGoalkeeperInGoal(resultMatch, fixedGoalkeeper, friends),
+  );
 
   const togglePlayed = (playerId: string) => {
     setPlayedIds((current) => {
@@ -91,77 +147,114 @@ export function ResultScreen() {
   };
 
   const submit = () => {
-    const goalsByUser = Object.fromEntries(
-      playedIds.map((playerId) => [playerId, Math.max(0, Number(goals[playerId]) || 0)]),
-    );
     void handleSaveResult({
       score: {
         teamA: Math.max(0, Number(teamA) || 0),
         teamB: Math.max(0, Number(teamB) || 0),
       },
-      goalsByUser,
       playedPlayerIds: playedIds,
-      votingDurationHours,
+      teamAssignments: assignments,
+      ownGoalsByUser: Object.fromEntries(
+        playedIds.map((id) => [id, Math.max(0, Number(ownGoals[id]) || 0)]),
+      ),
+      guestOwnGoalsByGuest: Object.fromEntries(
+        guestIds.map((guestId) => [guestId, Math.max(0, Number(guestOwnGoals[guestId]) || 0)]),
+      ),
+      guestGoalsByGuest: Object.fromEntries(
+        guestIds
+          .filter((guestId) => (guestGoals[guestId] ?? '').trim() !== '')
+          .map((guestId) => [guestId, Math.max(0, Number(guestGoals[guestId]) || 0)]),
+      ),
+      ...(fixedGoalkeeper && fixedGoalkeeperInGoal
+        ? {
+            savesByUser: { [fixedGoalkeeper.id]: Math.max(0, Number(goalkeeperSaves) || 0) },
+            penaltySavesByUser: {
+              [fixedGoalkeeper.id]: Math.max(0, Number(goalkeeperPenaltySaves) || 0),
+            },
+          }
+        : {}),
+      ...(isAdmin
+        ? {
+            goalsByUser: Object.fromEntries(
+              playedIds
+                .filter((id) => (adminGoals[id] ?? '').trim() !== '')
+                .map((id) => [id, Math.max(0, Number(adminGoals[id]) || 0)]),
+            ),
+          }
+        : {}),
     });
   };
 
   return (
-    <div className="relative z-10 flex-1 flex flex-col overflow-hidden">
-      <header className="px-5 pt-[calc(env(safe-area-inset-top)+12px)] pb-3 flex items-center justify-between shrink-0 border-b border-white/10">
+    <div className="relative z-10 flex flex-1 flex-col overflow-hidden">
+      <header className="flex shrink-0 items-center justify-between border-b border-white/10 px-5 pb-3 pt-[calc(env(safe-area-inset-top)+12px)]">
         <button
           type="button"
           onClick={closeResultEntry}
-          className="liquid-glass-subtle px-3 py-2 rounded-full text-xs font-semibold text-white flex items-center gap-1.5"
+          className="liquid-glass-subtle flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold text-white"
         >
-          <ArrowLeft className="w-4 h-4 text-emerald-300" /> Indietro
+          <ArrowLeft className="h-4 w-4 text-emerald-300" /> Indietro
         </button>
         <div className="text-center">
           <h2 className="text-sm font-bold text-white">Risultato partita</h2>
-          <span className="text-[11px] text-emerald-300 font-medium">
+          <span className="text-[11px] font-medium text-emerald-300">
             {resultMatch.dateLabel} • {resultMatch.mode}
           </span>
         </div>
         <div className="w-16" />
       </header>
 
-      <main className="flex-1 overflow-y-auto no-scrollbar px-5 py-5 pb-28 space-y-4">
+      <main className="no-scrollbar flex-1 space-y-4 overflow-y-auto px-5 py-5 pb-28">
         <section className="liquid-glass rounded-[30px] p-5">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
+          <h3 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-400">
             Punteggio finale
           </h3>
           <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
             <label className="text-center">
-              <span className="text-xs font-semibold text-white block mb-2">{labels.teamA}</span>
+              <span className="mb-2 block text-xs font-semibold text-white">{labels.teamA}</span>
               <input
                 type="number"
                 min="0"
+                max="99"
                 inputMode="numeric"
                 value={teamA}
                 onChange={(event) => setTeamA(event.target.value)}
-                className="liquid-input w-full py-3 rounded-2xl text-center text-xl font-extrabold text-white"
+                className="liquid-input w-full rounded-2xl py-3 text-center text-xl font-extrabold text-white"
               />
             </label>
-            <span className="text-slate-400 font-bold">—</span>
+            <span className="font-bold text-slate-400">—</span>
             <label className="text-center">
-              <span className="text-xs font-semibold text-white block mb-2">{labels.teamB}</span>
+              <span className="mb-2 block text-xs font-semibold text-white">{labels.teamB}</span>
               <input
                 type="number"
                 min="0"
+                max="99"
                 inputMode="numeric"
                 value={teamB}
                 onChange={(event) => setTeamB(event.target.value)}
-                className="liquid-input w-full py-3 rounded-2xl text-center text-xl font-extrabold text-white"
+                className="liquid-input w-full rounded-2xl py-3 text-center text-xl font-extrabold text-white"
               />
             </label>
           </div>
+          <p className="mt-3 text-[12px] leading-relaxed text-slate-400">
+            Dopo il salvataggio ogni giocante segna i propri gol e autogol
+            (autogol per gli avversari, −0,50 fantavoto). L’admin aprirà
+            le pagelle solo quando la somma gol di ogni squadra
+            coinciderà con questo risultato.
+          </p>
         </section>
 
         <section className="liquid-glass rounded-[30px] p-5">
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-            Giocanti e marcatori
+            Chi ha giocato
           </h3>
-          <p className="text-[12px] text-slate-400 mt-1 mb-3">
-            Conferma chi ha effettivamente giocato (massimo {memberCapacity} membri) e inserisci i gol. Solo i giocanti potranno votare, essere votati e accumulare statistiche.
+          <p className="mb-3 mt-1 text-[12px] leading-relaxed text-slate-400">
+            Conferma i giocanti (massimo {memberCapacity} membri). Squadra
+            dalla formazione Bianchi/Neri; solo i giocanti dichiarano gol/autogol,
+            votano e accumulano statistiche.
+            {isAdmin
+              ? ' Come admin puoi anche correggere gol e autogol di tutti qui sotto.'
+              : ' Come creatore puoi correggere gli autogol di tutti; i gol li dichiara ognuno per sé.'}
           </p>
           {confirmedPlayers.length === 0 ? (
             <p className="text-xs text-slate-300">Nessun membro ha confermato la presenza.</p>
@@ -177,38 +270,74 @@ export function ResultScreen() {
                 return (
                   <div
                     key={player.id}
-                    className={`flex items-center gap-3 p-2.5 rounded-2xl border transition-colors ${present ? 'bg-emerald-400/10 border-emerald-300/30' : 'bg-white/[0.04] border-white/10 opacity-70'}`}
+                    className={`flex items-center gap-3 rounded-2xl border p-2.5 transition-colors ${present ? 'border-emerald-300/30 bg-emerald-400/10' : 'border-white/10 bg-white/[0.04] opacity-70'}`}
                   >
                     <button
                       type="button"
                       onClick={() => togglePlayed(player.id)}
                       aria-pressed={present}
-                      className={`w-6 h-6 rounded-full border flex items-center justify-center shrink-0 ${present ? 'bg-emerald-400 border-emerald-300 text-slate-950' : 'border-white/25 text-transparent'}`}
+                      aria-label={`${present ? 'Rimuovi' : 'Segna'} ${player.name} tra i giocanti`}
+                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${present ? 'border-emerald-300 bg-emerald-400 text-slate-950' : 'border-white/25 text-transparent'}`}
                     >
-                      <Check className="w-3.5 h-3.5" strokeWidth={3.5} />
+                      <Check className="h-3.5 w-3.5" strokeWidth={3.5} />
                     </button>
                     <PlayerAvatar
                       name={player.name}
                       color={player.color}
                       avatarUrl={player.avatarUrl || undefined}
-                      className="w-9 h-9 text-xs"
+                      className="h-9 w-9 text-xs"
                     />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs font-bold text-white truncate">{player.name}</p>
-                      <p className="text-[11px] text-slate-400">{selectionLabel} • {getEffectiveMatchRole(resultMatch, player)}</p>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-bold text-white">{player.name}</p>
+                      <p className="text-[11px] text-slate-400">
+                        {selectionLabel} • {getEffectiveMatchRole(resultMatch, player)}
+                        {present && resultMatch.mode === '5v5'
+                          ? ` • ${labels[assignments[player.id] ?? 'teamA']}`
+                          : ''}
+                        {present && player.id in resultMatch.goalsByUser
+                          ? ` • ${resultMatch.goalsByUser[player.id]} gol dichiarati`
+                          : present
+                            ? ' • gol da dichiarare'
+                            : ''}
+                      </p>
                     </div>
+                    {isAdmin && (
+                      <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                        Gol
+                        <input
+                          type="number"
+                          min="0"
+                          max="99"
+                          inputMode="numeric"
+                          disabled={!present}
+                          value={adminGoals[player.id] ?? ''}
+                          placeholder="—"
+                          onChange={(event) =>
+                            setAdminGoals((current) => ({
+                              ...current,
+                              [player.id]: event.target.value,
+                            }))
+                          }
+                          className="liquid-input w-14 rounded-xl py-2 text-center text-sm font-bold text-white disabled:opacity-40"
+                        />
+                      </label>
+                    )}
                     <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                      Gol
+                      Autogol
                       <input
                         type="number"
                         min="0"
+                        max="99"
                         inputMode="numeric"
                         disabled={!present}
-                        value={goals[player.id] ?? '0'}
+                        value={ownGoals[player.id] ?? '0'}
                         onChange={(event) =>
-                          setGoals((current) => ({ ...current, [player.id]: event.target.value }))
+                          setOwnGoals((current) => ({
+                            ...current,
+                            [player.id]: event.target.value,
+                          }))
                         }
-                        className="liquid-input w-14 py-2 rounded-xl text-center text-sm font-bold text-white disabled:opacity-40"
+                        className="liquid-input w-12 rounded-xl py-2 text-center text-sm font-bold text-white disabled:opacity-40"
                       />
                     </label>
                   </div>
@@ -216,33 +345,93 @@ export function ResultScreen() {
               })}
             </div>
           )}
-        </section>
-        <section className="liquid-glass rounded-[30px] p-5">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">Scadenza pagelle</h3>
-              <p className="mt-1 text-[12px] text-slate-400">Voti segreti e modificabili fino a chiusura o scadenza. Puoi terminare manualmente in qualsiasi momento.</p>
+
+          {fixedGoalkeeper && fixedGoalkeeperInGoal && (
+            <div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl border border-cyan-300/25 bg-cyan-400/[0.07] p-3">
+              <p className="col-span-2 text-[11px] font-bold leading-relaxed text-cyan-100">
+                Portiere fisso {fixedGoalkeeper.name}: creatore/admin possono correggere
+                parate clamorose e rigori parati. Lui li dichiara dal dettaglio partita.
+              </p>
+              <label className="text-[11px] font-bold text-slate-300">Parate clamorose
+                <input type="number" min="0" max="99" inputMode="numeric" value={goalkeeperSaves} onChange={(event) => setGoalkeeperSaves(event.target.value)} className="liquid-input mt-1 w-full rounded-xl py-2 text-center text-sm font-bold text-white" />
+              </label>
+              <label className="text-[11px] font-bold text-slate-300">Rigori parati
+                <input type="number" min="0" max="99" inputMode="numeric" value={goalkeeperPenaltySaves} onChange={(event) => setGoalkeeperPenaltySaves(event.target.value)} className="liquid-input mt-1 w-full rounded-xl py-2 text-center text-sm font-bold text-white" />
+              </label>
             </div>
-            <span className="shrink-0 rounded-2xl border border-amber-300/40 bg-amber-400/20 px-3 py-1.5 text-base font-extrabold text-amber-300">{votingDurationHours}h</span>
-          </div>
-          <input type="range" min={3} max={12} step={1} value={votingDurationHours} onChange={(event) => setVotingDurationHours(Number(event.target.value))} className="vote-slider mt-4 w-full" aria-label={`Scadenza pagelle: ${votingDurationHours} ore`} />
-          <div className="mt-3 grid grid-cols-4 gap-2">
-            {[3, 6, 9, 12].map((hours) => (
-              <button key={hours} type="button" onClick={() => setVotingDurationHours(hours)} className={`rounded-2xl border py-2 text-xs font-extrabold ${votingDurationHours === hours ? 'border-amber-300/60 bg-amber-400/25 text-amber-100' : 'border-white/10 bg-white/[0.04] text-slate-300'}`}>{hours} ore</button>
-            ))}
-          </div>
+          )}
+
+          {guestIds.length > 0 && (
+            <div className="mt-4 space-y-2">
+              <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+                Gol e autogol esterni temporanei
+              </h4>
+              <p className="text-[12px] text-slate-400">
+                Gli esterni non hanno account: assegna tu gol e autogol, servono
+                per far quadrare le somme Bianchi/Neri (autogol per gli avversari).
+              </p>
+              {guestIds.map((guestId) => (
+                <label
+                  key={guestId}
+                  className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-2.5 text-xs font-bold text-white"
+                >
+                  <span className="min-w-0 flex-1">
+                    Esterno {guestId.replace('guest-', '')}
+                    <span className="ml-1.5 text-[10px] font-extrabold uppercase text-slate-400">
+                      {labels[assignments[guestId] ?? 'teamA']}
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
+                    Gol
+                    <input
+                      type="number"
+                      min="0"
+                      max="99"
+                      inputMode="numeric"
+                      value={guestGoals[guestId] ?? ''}
+                      placeholder="—"
+                      onChange={(event) =>
+                        setGuestGoals((current) => ({
+                          ...current,
+                          [guestId]: event.target.value,
+                        }))
+                      }
+                      className="liquid-input w-14 rounded-xl py-2 text-center text-sm font-bold text-white"
+                    />
+                  </span>
+                  <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
+                    Autogol
+                    <input
+                      type="number"
+                      min="0"
+                      max="99"
+                      inputMode="numeric"
+                      value={guestOwnGoals[guestId] ?? '0'}
+                      onChange={(event) =>
+                        setGuestOwnGoals((current) => ({
+                          ...current,
+                          [guestId]: event.target.value,
+                        }))
+                      }
+                      className="liquid-input w-12 rounded-xl py-2 text-center text-sm font-bold text-white"
+                    />
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
         </section>
       </main>
 
-      <div className="absolute bottom-0 inset-x-0 p-5 bg-gradient-to-t from-[#070C16] via-[#070C16]/95 to-transparent">
+      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#070C16] via-[#070C16]/95 to-transparent p-5">
         <button
           type="button"
           disabled={matchSaving || playedIds.length === 0}
           onClick={submit}
-          className="liquid-btn-emerald w-full py-3.5 rounded-2xl text-sm font-bold text-white flex items-center justify-center gap-2 disabled:opacity-50"
+          className="liquid-btn-emerald flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-sm font-bold text-white disabled:opacity-50"
         >
-          <Check className="w-4 h-4" />
-          {matchSaving ? 'Salvataggio…' : resultMatch.status === 'scheduled' ? 'Salva risultato e apri pagelle' : 'Salva modifiche e riapri pagelle'}
+          <Check className="h-4 w-4" />
+          {matchSaving ? 'Salvataggio…' : 'Salva risultato'}
         </button>
       </div>
     </div>

@@ -1,5 +1,6 @@
 import { Flame, Star, Trophy } from 'lucide-react';
 import type { PlayerInsights } from '../../domain/playerInsights';
+import { voteColorClass } from '../../domain/voteColor';
 
 const resultStyles: Record<string, string> = {
   V: 'border-emerald-300/40 bg-emerald-400/20 text-emerald-200',
@@ -45,7 +46,9 @@ export function PlayerInsightsCard({
                 {entry.result}
                 {entry.isMvp ? ' ★' : ''}
               </span>
-              <span className="mt-0.5 text-[10px] font-semibold leading-none opacity-90">
+              <span
+                className={`mt-0.5 text-[10px] font-extrabold leading-none ${voteColorClass(entry.vote, 'opacity-90')}`}
+              >
                 {entry.vote === null ? '—' : entry.vote.toFixed(1)}
               </span>
             </span>
@@ -60,7 +63,9 @@ export function PlayerInsightsCard({
           <span className="flex items-center gap-1 text-[11px] font-semibold text-slate-400">
             <Star className="h-3.5 w-3.5 text-amber-300" /> Miglior voto
           </span>
-          <span className="mt-0.5 block text-base font-extrabold text-white">
+          <span
+            className={`mt-0.5 block text-base font-extrabold ${voteColorClass(safe.bestVote, 'text-white')}`}
+          >
             {safe.bestVote === null ? '—' : safe.bestVote.toFixed(2)}
           </span>
         </div>

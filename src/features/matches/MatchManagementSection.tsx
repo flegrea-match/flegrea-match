@@ -24,7 +24,7 @@ interface MatchManagementSectionProps {
 
 /**
  * Gestione partita per creatore/admin: modifica giorno/orario/campo,
- * esterni e formazione; risultato/pagelle solo admin; eliminazione admin.
+ * esterni e formazione; risultato creatore/admin, pagelle solo admin; eliminazione admin.
  */
 export function MatchManagementSection({ match, isEnded }: MatchManagementSectionProps) {
   const {
@@ -46,7 +46,7 @@ export function MatchManagementSection({ match, isEnded }: MatchManagementSectio
 
   const canManage = canManageMatchOperations(match, authUser?.uid, authUser?.email);
   const canEdit = canEditMatch(match, authUser?.uid, authUser?.email);
-  const canDelete = canDeleteMatch(authUser?.email);
+  const canDelete = isAdmin && canDeleteMatch(authUser?.email);
   if (!canManage && !canEdit && !canDelete) return null;
 
   const submitEdit = async (event: FormEvent) => {
@@ -177,18 +177,18 @@ export function MatchManagementSection({ match, isEnded }: MatchManagementSectio
         </div>
       )}
 
-      {isAdmin && (
+      {(canManage || isAdmin) && (
         <div className="grid grid-cols-1 gap-2">
-          <button
-            type="button"
-            onClick={() => openResultEntry(match.id)}
-            className="flex w-full items-center justify-center gap-2 rounded-2xl border border-amber-300/30 bg-amber-400/15 py-3 text-xs font-bold text-amber-100 active:scale-[0.98]"
-          >
-            <ClipboardList className="h-4 w-4" />
-            {match.status === 'scheduled'
-              ? 'Inserisci risultato e marcatori'
-              : 'Modifica risultato e marcatori'}
-          </button>
+          {match.status === 'scheduled' && (
+            <button
+              type="button"
+              onClick={() => openResultEntry(match.id)}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-amber-300/30 bg-amber-400/15 py-3 text-xs font-bold text-amber-100 active:scale-[0.98]"
+            >
+              <ClipboardList className="h-4 w-4" />
+              {match.resultEntered ? 'Modifica risultato e giocanti' : 'Segna risultato e giocanti'}
+            </button>
+          )}
           {match.status === 'voting' && (
             <button
               type="button"

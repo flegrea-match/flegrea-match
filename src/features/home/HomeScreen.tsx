@@ -19,13 +19,16 @@ import { useBrotherhood } from '../../app/useBrotherhood';
 import { AddToCalendarButtons } from '../../components/ui/AddToCalendarButtons';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
 import { PollSection } from '../polls/PollSection';
-import { formatPricePerPerson } from '../../domain/locations';
+import { ResultGoalsSection } from '../matches/ResultGoalsSection';
+import { getDerivedMatchState } from '../../domain/matchState';
+import { canEnterResult } from '../../domain/matchManagement';
 import { formatVotingCountdown, formatVotingDeadline } from '../../domain/voting';
 import { getPlayedPlayerIds } from '../../domain/selection';
 import { getEffectiveMatchRole } from '../../domain/matchRoles';
 import { formatMatchCountdown } from '../../domain/matchState';
 import type { MatchRecord } from '../../domain/types';
 import { gennaroWhatsappUrl, isInnaroLocation } from '../../domain/whatsappBooking';
+import { voteColorClass } from '../../domain/voteColor';
 
 /**
  * Countdown live della partita in Home: tick locale ogni secondo,
@@ -63,6 +66,7 @@ export function HomeScreen() {
     isAdmin,
     friends,
     upcomingMatch,
+    sortedMatches,
     openVotingMatches,
     resultCandidate,
     myRsvp,
@@ -96,6 +100,14 @@ export function HomeScreen() {
     ? gennaroWhatsappUrl(upcomingMatch, new Date(now))
     : null;
   const upcomingIsInnaro = upcomingMatch ? isInnaroLocation(upcomingMatch.location) : false;
+  const pendingResultMatches = sortedMatches.filter(
+    (match) =>
+      match.status === 'scheduled' &&
+      getDerivedMatchState(match, now).isEnded &&
+      (isAdmin ||
+        canEnterResult(match, authUser?.uid, authUser?.email) ||
+        getPlayedPlayerIds(match).includes(authUser?.uid ?? '')),
+  );
 
   return (
     <>
@@ -126,6 +138,23 @@ export function HomeScreen() {
           Dati non aggiornati: {dataError}
         </div>
       )}
+
+      {pendingResultMatches.map((match) => (
+        <div key={`result-goals-${match.id}`} className="space-y-2">
+          <button
+            type="button"
+            onClick={() => openMatchDetail(match.id)}
+            className="flex w-full items-center justify-between px-1 text-left text-xs font-bold text-slate-300"
+          >
+            <span>{match.dateLabel} • {match.location}</span>
+            <span className="text-emerald-300">Dettaglio partita</span>
+          </button>
+          <ResultGoalsSection
+            key={`${match.id}-${JSON.stringify(match.goalsByUser)}-${JSON.stringify(match.ownGoalsByUser ?? {})}-${JSON.stringify(match.guestGoalsByGuest ?? {})}-${JSON.stringify(match.guestOwnGoalsByGuest ?? {})}-${JSON.stringify(match.savesByUser ?? {})}-${JSON.stringify(match.penaltySavesByUser ?? {})}`}
+            match={match}
+          />
+        </div>
+      ))}
 
       {openVotingMatches.length > 0 && (
         <section className="space-y-3" aria-label="Pagelle aperte">
@@ -268,7 +297,7 @@ export function HomeScreen() {
               onClick={() => openMatchDetail(resultCandidate.id)}
               className="mt-2.5 w-full py-2.5 rounded-2xl bg-white/10 border border-white/15 text-xs font-semibold text-white flex items-center justify-center gap-1.5"
             >
-              <ClipboardList className="w-3.5 h-3.5" /> Apri partita terminata e inserisci risultato
+              <ClipboardList className="w-3.5 h-3.5" /> Apri partita terminata: risultato e gol
             </button>
           )}
         </section>
@@ -323,9 +352,6 @@ export function HomeScreen() {
               </span>
             )}
           </div>
-          {formatPricePerPerson(upcomingMatch, selectedPlayerIds.length + guestCount) && (
-            <p className="mt-1 text-[12px] font-bold text-emerald-300">Quota campo: {formatPricePerPerson(upcomingMatch, selectedPlayerIds.length + guestCount)}</p>
-          )}
           <p className="text-[11px] leading-tight text-slate-400 mt-0.5">Creata da {upcomingMatch.createdByName}</p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <span className={`px-2.5 py-0.5 rounded-full border text-[12px] font-bold ${mySelectionStatus.kind === 'selected' ? 'bg-emerald-400/15 border-emerald-300/40 text-emerald-200' : mySelectionStatus.kind === 'waitlist' ? 'bg-amber-400/15 border-amber-300/40 text-amber-200' : 'bg-white/10 border-white/15 text-slate-300'}`}>
@@ -465,10 +491,13 @@ onClick={() => openMatchDetail(upcomingMatch.id)}
           <div className="mt-2 w-full">
             <MatchCountdown key={`${upcomingMatch.id}-${upcomingMatch.isoDate}-${upcomingMatch.time}`} match={upcomingMatch} />
           </div>
-          <AddToCalendarButtons
-            match={upcomingMatch}
-            confirmedNames={selectedPlayers.map((player) => player.name)}
-          />
+          <div className="mt-2 flex justify-end">
+            <AddToCalendarButtons
+              compact
+              match={upcomingMatch}
+              confirmedNames={selectedPlayers.map((player) => player.name)}
+            />
+          </div>
         </section>
       )}
 
@@ -496,7 +525,7 @@ onClick={() => openMatchDetail(upcomingMatch.id)}
           </div>
           <div className="liquid-glass-subtle rounded-[24px] p-3.5 text-center">
             <span className="text-[11px] font-medium text-slate-400 block">Media Voto</span>
-            <span className="text-2xl font-extrabold text-amber-300 mt-0.5 block">
+            <span className={`text-2xl font-extrabold mt-0.5 block ${voteColorClass(myStats.presenze > 0 ? myStats.mediaVoto : null)}`}>
               {myStats.mediaVoto.toFixed(2)}
             </span>
             <span className="text-[11px] text-slate-400 mt-0.5 block">su {myStats.presenze} gare</span>

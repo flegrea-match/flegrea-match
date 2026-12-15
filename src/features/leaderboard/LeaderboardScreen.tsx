@@ -3,9 +3,12 @@ import { Check, Scale, Shield, Trophy, X } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
 import { PlayerInsightsCard } from '../../components/ui/PlayerInsightsCard';
+import { GoalkeeperStatsCard, MuroBadge } from '../../components/ui/GoalkeeperStatsCard';
 import { computeHeadToHead, type PlayerInsights } from '../../domain/playerInsights';
 import { isAdminEmail } from '../../domain/matchManagement';
 import type { RankedPlayer } from '../../domain/types';
+import { formatFantavoto } from '../../domain/fantavoto';
+import { voteBadgeClass, voteColorClass } from '../../domain/voteColor';
 
 function formatFilterDate(isoDate: string): string {
   const [year, month, day] = isoDate.split('-');
@@ -48,7 +51,7 @@ function PlayerInfoPopup({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-black/60 px-3 pb-[calc(env(safe-area-inset-bottom)+12px)] pt-[calc(env(safe-area-inset-top)+12px)] backdrop-blur-sm"
       onClick={onClose}
       role="presentation"
     >
@@ -56,7 +59,7 @@ function PlayerInfoPopup({
         role="dialog"
         aria-modal="true"
         aria-labelledby="player-popup-name"
-        className="liquid-glass relative max-h-[calc(100dvh-2rem)] w-full max-w-sm overflow-y-auto rounded-[32px] p-6 text-center"
+        className="liquid-glass relative box-border max-h-[calc(var(--app-height)-env(safe-area-inset-top)-env(safe-area-inset-bottom)-24px)] w-[min(24rem,calc(100vw-24px))] min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain rounded-[32px] p-5 text-center sm:p-6"
         onClick={(event) => event.stopPropagation()}
       >
         <button
@@ -64,7 +67,7 @@ function PlayerInfoPopup({
           autoFocus
           onClick={onClose}
           aria-label="Chiudi scheda giocatore"
-          className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-white/10 text-slate-200 transition active:scale-95"
+          className="sticky top-0 z-10 ml-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/15 bg-slate-900/80 text-slate-200 backdrop-blur transition active:scale-95"
         >
           <X className="h-4 w-4" />
         </button>
@@ -75,7 +78,7 @@ function PlayerInfoPopup({
           avatarUrl={player.avatarUrl || undefined}
           className="mx-auto h-28 w-28 text-4xl shadow-2xl ring-2 ring-emerald-300/50"
         />
-        <h3 id="player-popup-name" className="mt-4 text-xl font-extrabold tracking-tight text-white">
+        <h3 id="player-popup-name" className="mt-4 break-words px-8 text-xl font-extrabold tracking-tight text-white">
           #{player.jerseyNumber} {player.name}
         </h3>
         <p className="mt-1 text-sm font-medium text-emerald-300">
@@ -92,7 +95,7 @@ function PlayerInfoPopup({
         <p className="mt-4 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
           {filterLabel}
         </p>
-        <div className="mt-2 grid grid-cols-4 gap-2 rounded-3xl border border-white/10 bg-black/30 p-4">
+        <div className="mt-2 grid grid-cols-[repeat(3,minmax(0,1fr))] gap-1.5 rounded-3xl border border-white/10 bg-black/30 p-3 sm:gap-2 sm:p-4">
           <div>
             <span className="block text-2xl font-extrabold text-white">{player.stats.presenze}</span>
             <span className="mt-0.5 block text-[12px] text-slate-400">Presenze</span>
@@ -102,10 +105,16 @@ function PlayerInfoPopup({
             <span className="mt-0.5 block text-[12px] text-slate-400">Gol</span>
           </div>
           <div>
-            <span className="block text-2xl font-extrabold text-amber-300">
+            <span className={`block text-2xl font-extrabold ${voteColorClass(player.stats.presenze > 0 ? player.stats.mediaVoto : null)}`}>
               {player.stats.mediaVoto.toFixed(2)}
             </span>
             <span className="mt-0.5 block text-[12px] text-slate-400">Media Voto</span>
+          </div>
+          <div>
+            <span className={`block text-2xl font-extrabold ${voteColorClass(player.stats.presenze > 0 ? player.stats.mediaFantavoto : null)}`}>
+              {formatFantavoto(player.stats.mediaFantavoto)}
+            </span>
+            <span className="mt-0.5 block text-[12px] text-slate-400">Media Fantavoto</span>
           </div>
           <div>
             <span className="block text-2xl font-extrabold text-amber-200">
@@ -113,11 +122,20 @@ function PlayerInfoPopup({
             </span>
             <span className="mt-0.5 block text-[12px] text-slate-400">MVP</span>
           </div>
+          <div>
+            <span className="block text-2xl font-extrabold text-rose-300">{player.stats.autogol}</span>
+            <span className="mt-0.5 block text-[12px] text-slate-400">Autogol</span>
+          </div>
         </div>
 
         <div className="mt-3">
           <PlayerInsightsCard insights={insights} compact />
         </div>
+        {player.isFixedGoalkeeper && (
+          <div className="mt-3">
+            <GoalkeeperStatsCard stats={player.stats.goalkeeper} playerName={player.name} />
+          </div>
+        )}
 
         <div className="mt-4 text-left">
           <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
@@ -132,13 +150,16 @@ function PlayerInfoPopup({
               {player.stats.matches.map((match) => (
                 <div
                   key={match.matchId}
-                  className="flex items-center justify-between rounded-xl bg-black/30 px-2.5 py-1.5 text-[12px]"
+                  className="flex min-w-0 items-center justify-between gap-2 rounded-xl bg-black/30 px-2.5 py-1.5 text-[12px]"
                 >
-                  <span className="text-slate-300">{match.label}</span>
-                  <span className="flex items-center gap-3">
-                    <span className="font-medium text-emerald-300">{match.goals} gol</span>
-                    <span className="font-bold text-white">
+                  <span className="min-w-0 truncate text-left text-slate-300">{match.label}</span>
+                  <span className="flex shrink-0 items-center gap-2 sm:gap-3">
+                    <span className="font-medium text-emerald-300">{match.goals} gol{match.ownGoals > 0 ? ` • ${match.ownGoals} autogol` : ''}</span>
+                    <span className={`font-bold ${voteColorClass(match.matchVote, 'text-white')}`}>
                       Voto: {match.matchVote === null ? '—' : match.matchVote.toFixed(2)}
+                    </span>
+                    <span className={`font-extrabold ${voteColorClass(match.fantavoto, 'text-white')}`}>
+                      FV {formatFantavoto(match.fantavoto)}
                     </span>
                   </span>
                 </div>
@@ -173,15 +194,19 @@ function ComparePlayersModal({
   const firstInsights = playerInsightsById[first.id];
   const secondInsights = playerInsightsById[second.id];
   const headToHead = computeHeadToHead(first.id, second.id, matches);
-  const rows: Array<{ label: string; first: string; second: string }> = [
+  const rows: Array<{ label: string; first: string; second: string; firstVote?: number | null; secondVote?: number | null }> = [
     { label: 'Presenze', first: String(first.stats.presenze), second: String(second.stats.presenze) },
     { label: 'Gol', first: String(first.stats.gol), second: String(second.stats.gol) },
-    { label: 'Media voto', first: first.stats.mediaVoto.toFixed(2), second: second.stats.mediaVoto.toFixed(2) },
+    { label: 'Media voto', first: first.stats.mediaVoto.toFixed(2), second: second.stats.mediaVoto.toFixed(2), firstVote: first.stats.presenze > 0 ? first.stats.mediaVoto : null, secondVote: second.stats.presenze > 0 ? second.stats.mediaVoto : null },
+    { label: 'Media fantavoto', first: formatFantavoto(first.stats.mediaFantavoto), second: formatFantavoto(second.stats.mediaFantavoto), firstVote: first.stats.presenze > 0 ? first.stats.mediaFantavoto : null, secondVote: second.stats.presenze > 0 ? second.stats.mediaFantavoto : null },
     { label: 'MVP', first: String(first.stats.mvpCount), second: String(second.stats.mvpCount) },
+    { label: 'Autogol', first: String(first.stats.autogol), second: String(second.stats.autogol) },
     {
       label: 'Miglior voto',
       first: firstInsights?.bestVote?.toFixed(2) ?? '—',
       second: secondInsights?.bestVote?.toFixed(2) ?? '—',
+      firstVote: firstInsights?.bestVote ?? null,
+      secondVote: secondInsights?.bestVote ?? null,
     },
     {
       label: 'Presenze consecutive',
@@ -193,6 +218,29 @@ function ComparePlayersModal({
       first: firstInsights?.form.map((entry) => entry.result).join(' ') || '—',
       second: secondInsights?.form.map((entry) => entry.result).join(' ') || '—',
     },
+    ...(first.isFixedGoalkeeper || second.isFixedGoalkeeper
+      ? [
+          {
+            label: 'Clean sheet portiere',
+            first: first.stats.goalkeeper ? String(first.stats.goalkeeper.cleanSheets) : '—',
+            second: second.stats.goalkeeper ? String(second.stats.goalkeeper.cleanSheets) : '—',
+          },
+          {
+            label: 'Parate clamorose / rigori',
+            first: first.stats.goalkeeper
+              ? `${first.stats.goalkeeper.saves} / ${first.stats.goalkeeper.penaltySaves}`
+              : '—',
+            second: second.stats.goalkeeper
+              ? `${second.stats.goalkeeper.saves} / ${second.stats.goalkeeper.penaltySaves}`
+              : '—',
+          },
+          {
+            label: 'Badge Muro',
+            first: first.stats.goalkeeper ? String(first.stats.goalkeeper.muroCount) : '—',
+            second: second.stats.goalkeeper ? String(second.stats.goalkeeper.muroCount) : '—',
+          },
+        ]
+      : []),
   ];
 
   const header = (player: RankedPlayer) => (
@@ -214,7 +262,7 @@ function ComparePlayersModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-black/60 px-3 pb-[calc(env(safe-area-inset-bottom)+12px)] pt-[calc(env(safe-area-inset-top)+12px)] backdrop-blur-sm"
       onClick={onClose}
       role="presentation"
     >
@@ -222,7 +270,7 @@ function ComparePlayersModal({
         role="dialog"
         aria-modal="true"
         aria-label={`Confronto tra ${first.name} e ${second.name}`}
-        className="liquid-glass relative max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-[32px] p-5"
+        className="liquid-glass relative box-border max-h-[calc(var(--app-height)-env(safe-area-inset-top)-env(safe-area-inset-bottom)-24px)] w-[min(25rem,calc(100vw-24px))] min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain rounded-[32px] p-4 sm:p-5"
         onClick={(event) => event.stopPropagation()}
       >
         <button
@@ -230,27 +278,27 @@ function ComparePlayersModal({
           autoFocus
           onClick={onClose}
           aria-label="Chiudi confronto"
-          className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-white/10 text-slate-200 transition active:scale-95"
+          className="sticky top-0 z-10 ml-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/15 bg-slate-900/80 text-slate-200 backdrop-blur transition active:scale-95"
         >
           <X className="h-4 w-4" />
         </button>
-        <h3 className="flex items-center justify-center gap-1.5 text-center text-base font-extrabold text-white">
+        <h3 className="-mt-10 flex items-center justify-center gap-1.5 px-10 text-center text-base font-extrabold text-white">
           <Scale className="h-4 w-4 text-emerald-300" /> Confronto diretto
         </h3>
 
-        <div className="mt-4 grid grid-cols-2 gap-3">
+        <div className="mt-4 grid grid-cols-[repeat(2,minmax(0,1fr))] gap-2 sm:gap-3">
           {header(first)}
           {header(second)}
         </div>
 
         <div className="mt-4 overflow-hidden rounded-3xl border border-white/10 bg-black/25">
           {rows.map((row) => (
-            <div key={row.label} className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-b border-white/[0.06] px-3 py-2 last:border-b-0">
-              <span className="text-center text-sm font-extrabold text-white">{row.first}</span>
-              <span className="min-w-28 text-center text-[11px] font-bold uppercase tracking-wide text-slate-400">
+            <div key={row.label} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,1fr)] items-center gap-1.5 border-b border-white/[0.06] px-2 py-2 last:border-b-0 sm:gap-2 sm:px-3">
+              <span className={`min-w-0 break-words text-center text-sm font-extrabold ${voteColorClass(row.firstVote, 'text-white')}`}>{row.first}</span>
+              <span className="min-w-0 break-words text-center text-[10px] font-bold uppercase leading-tight tracking-wide text-slate-400 sm:text-[11px]">
                 {row.label}
               </span>
-              <span className="text-center text-sm font-extrabold text-white">{row.second}</span>
+              <span className={`min-w-0 break-words text-center text-sm font-extrabold ${voteColorClass(row.secondVote, 'text-white')}`}>{row.second}</span>
             </div>
           ))}
         </div>
@@ -318,6 +366,7 @@ export function LeaderboardScreen() {
 
   const selectedPlayer =
     rankedFriends.find((player) => player.id === selectedPlayerId) ?? null;
+  const fixedGoalkeeper = rankedFriends.find((player) => player.isFixedGoalkeeper) ?? null;
 
   return (
             <div className="space-y-4">
@@ -377,13 +426,14 @@ export function LeaderboardScreen() {
                   </div>
                 </div>
 
-                {/* Filtri ordinamento decrescente per le 3 metriche */}
+                {/* Filtri ordinamento decrescente */}
                 <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                   Ordina per (dal più alto al più basso)
                 </p>
-                <div className="grid grid-cols-3 gap-2 mb-4" role="group" aria-label="Ordina classifica">
+                <div className="grid grid-cols-2 gap-2 mb-4 sm:grid-cols-4" role="group" aria-label="Ordina classifica">
                   {([
                     { key: 'mediaVoto', label: 'Media Voto' },
+                    { key: 'mediaFantavoto', label: 'Fantavoto' },
                     { key: 'gol', label: 'Gol fatti' },
                     { key: 'presenze', label: 'Presenze' },
                   ] as const).map((tab) => (
@@ -426,6 +476,20 @@ export function LeaderboardScreen() {
                   </button>
                 </div>
 
+                {fixedGoalkeeper?.stats.goalkeeper && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPlayerId(fixedGoalkeeper.id)}
+                    className="mb-3 block w-full text-left active:scale-[0.99]"
+                    aria-label={`Apri statistiche portiere fisso di ${fixedGoalkeeper.name}`}
+                  >
+                    <GoalkeeperStatsCard
+                      stats={fixedGoalkeeper.stats.goalkeeper}
+                      playerName={fixedGoalkeeper.name}
+                    />
+                  </button>
+                )}
+
                 {/* Lista Giocatori: tap apre la scheda popup o seleziona per confronto */}
                 <div className="space-y-2.5">
                   {rankedFriends.length === 0 && (
@@ -459,11 +523,14 @@ export function LeaderboardScreen() {
                             className="w-9 h-9 text-xs shadow"
                           />
                           <div>
-                            <p className="text-xs font-bold text-white">
-                              {player.name}{' '}
+                            <p className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-white">
+                              <span>{player.name}</span>
                               <span className="text-[11px] text-slate-400 font-normal">
                                 ({player.role})
                               </span>
+                              {player.isFixedGoalkeeper && (
+                                <MuroBadge count={player.stats.goalkeeper?.muroCount ?? 0} />
+                              )}
                             </p>
                             <p className="text-[12px] text-slate-300/80 mt-0.5">
                               <strong className="text-white">
@@ -473,8 +540,14 @@ export function LeaderboardScreen() {
                               <strong className="text-emerald-300">
                                 {player.stats.gol}
                               </strong>{' '}
-                              gol •{' '}
+                              gol{player.stats.autogol > 0 ? <> • <strong className="text-rose-300">{player.stats.autogol}</strong> autogol</> : null} •{' '}
                               <strong className="text-amber-300">{player.stats.mvpCount}</strong> MVP
+                              {player.stats.goalkeeper && (
+                                <>
+                                  {' '}• <strong className="text-cyan-200">{player.stats.goalkeeper.cleanSheets}</strong> clean sheet •{' '}
+                                  <strong className="text-cyan-200">{player.stats.goalkeeper.saves}</strong> parate clamorose
+                                </>
+                              )}
                             </p>
                           </div>
                         </div>
@@ -485,11 +558,11 @@ export function LeaderboardScreen() {
                           </span>
                         )}
                         <div className="text-right">
-                          <span className="px-2.5 py-1 rounded-xl bg-amber-400/15 border border-amber-300/30 text-xs font-extrabold text-amber-300 block">
-                            {player.stats.mediaVoto.toFixed(2)}
+                          <span className={`px-2.5 py-1 rounded-xl border text-xs font-extrabold block ${voteBadgeClass(player.stats.presenze > 0 ? (sortBy === 'mediaFantavoto' ? player.stats.mediaFantavoto : player.stats.mediaVoto) : null)}`}>
+                            {sortBy === 'mediaFantavoto' ? formatFantavoto(player.stats.mediaFantavoto) : player.stats.mediaVoto.toFixed(2)}
                           </span>
                           <span className="text-[10px] text-slate-400 mt-0.5 block">
-                            media voto
+                            {sortBy === 'mediaFantavoto' ? 'media fantavoto' : 'media voto'}
                           </span>
                         </div>
                       </div>
