@@ -19,6 +19,7 @@ import { AddToCalendarButtons } from '../../components/ui/AddToCalendarButtons';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
 import { PollSection } from '../polls/PollSection';
 import { PushPromptBanner } from './PushPromptBanner';
+import { CardRatingPromptBanner } from './CardRatingPromptBanner';
 import { getDerivedMatchState } from '../../domain/matchState';
 import { getMatchPhase } from '../../domain/matchPhase';
 import { canEnterResult } from '../../domain/matchManagement';
@@ -138,6 +139,7 @@ export function HomeScreen() {
       </div>
 
       <PushPromptBanner key={authUser?.uid ?? 'anon'} />
+      <CardRatingPromptBanner />
 
       {dataError && (
         <div role="alert" className="rounded-2xl bg-rose-500/15 border border-rose-400/30 p-3 text-xs text-rose-100">

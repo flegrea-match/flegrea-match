@@ -25,6 +25,11 @@ export const CHANGELOG: ChangelogEntry[] = [
           'Ogni compagno vota i 6 parametri degli altri (VEL, TIR, PAS, DRI, DIF, FIS; portieri TUF, PRE, RIN, RIF, VEL, POS). Sulla carta compare la media aritmetica dei voti ricevuti e l’overall si aggiorna in tempo reale. Puoi modificare le tue valutazioni quando vuoi dalla scheda giocatore in Classifiche; il Profilo resta compatto, senza la lunga lista dei compagni. In Classifiche puoi anche ordinare tutti per Overall carta; l’ordinamento predefinito è Fantavoto e le statistiche sono sempre sull’intero storico, senza filtro date.',
       },
       {
+        title: 'Avviso valuta le carte in Home',
+        description:
+          'Se ti mancano compagni da valutare, in Home compare un avviso compatto con il progresso (ad esempio 3/10) e il tasto Valuta ora, che apre direttamente la scheda del primo compagno non ancora valutato. Quando hai valutato tutti, l’avviso sparisce.',
+      },
+      {
         title: 'Squadre equilibrate automatiche',
         description:
           'Nel dettaglio partita 5v5 un tasto propone Bianchi e Neri bilanciati per overall carta, ruoli preferiti e portieri fissi, con anteprima prima di applicare.',

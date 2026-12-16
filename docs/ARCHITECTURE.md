@@ -239,8 +239,14 @@ finché l'utente sceglie preset/iniziale).
   senza voti, tier oro >=80/argento >=70/bronzo >=60/crisi <60.
   Repository realtime; lettura membri attivi per aggregazione client,
   UI mostra solo media aritmetica e numero votanti, mai voti singoli altrui.
-  Editor slider solo nel popup/scheda giocatore di Classifiche; Profilo compatto senza sezione Valuta compagni;
-  admin azzera valutazioni ricevute/date da Pannello admin → Membri.
+  Editor slider solo nel popup/scheda giocatore di Classifiche; Profilo compatto senza sezione Valuta compagni.
+  In Home, `features/home/CardRatingPromptBanner.tsx` +
+  `domain/cardRatingPrompt.ts` mostrano un avviso compatto con progresso
+  personale valutati/totale solo finché mancano compagni attivi da
+  valutare (valutazioni valide per il tipo carta corrente); il tasto
+  **Valuta ora** apre direttamente la scheda del primo compagno non
+  valutato in Classifiche e a completamento l'avviso sparisce.
+  Admin azzera valutazioni ricevute/date da Pannello admin → Membri.
   Backup admin v3 include cardRatings. Regole Firestore da pubblicare
   prima del codice.
   `domain/balancedTeams.ts` propone squadre 5v5 equilibrate con

@@ -128,7 +128,10 @@ Top 5/Flop 5 giornata, Classifiche (ordinamento Fantavoto), popup,
 Profilo e immagine/testo WhatsApp.
 **Beta 1.0 divertimento**: carta giocatore stile FIFA in Profilo e
 popup Classifiche (valutazione compagni solo dalla scheda giocatore in
-Classifiche, Profilo compatto senza lunga lista), con sei parametri votati dai compagni (movimento
+Classifiche, Profilo compatto senza lunga lista; in Home un avviso
+compatto mostra il progresso valutati/totale e con **Valuta ora** apre
+direttamente la scheda del primo compagno non ancora valutato, poi
+sparisce a completamento), con sei parametri votati dai compagni (movimento
 VEL/TIR/PAS/DRI/DIF/FIS; portiere fisso/POR TUF/PRE/RIN/RIF/VEL/POS),
 media aritmetica arrotondata per parametro, overall media dei sei parametri finali, provvisoria da ruolo
 senza valutazioni e tier oro/argento/bronzo/crisi; squadre
