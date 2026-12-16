@@ -36,8 +36,6 @@ export interface MvpCardModel {
   locationLine: string;
   scoreLine: string;
   shared: boolean;
-  shareText: string;
-  whatsappUrl: string;
   fileName: string;
   width: number;
   height: number;
@@ -79,15 +77,7 @@ export function buildMvpCardModels(
     const overallLabel = `${card.overall}${card.provisional ? '*' : ''}`;
     const voteLabel = mvp.vote.toFixed(1).replace('.', ',');
     const fantavotoLabel = formatFantavoto(row.fantavoto);
-    const shareText = [
-      `🏆 MVP DELLA SERATA — ${player.name}`,
-      `${base.dateLine} • ${base.locationLine}`,
-      base.scoreLine,
-      `Overall carta ${overallLabel} • Voto ${voteLabel} • ${row.goals} gol • Fantavoto ${fantavotoLabel}`,
-      '',
-      'Carta speciale MVP • FlegreaMatch • Brotherhood',
-    ].join('\n');
-
+  
     return [{
       playerId: player.id,
       name: player.name,
@@ -111,8 +101,6 @@ export function buildMvpCardModels(
       locationLine: base.locationLine,
       scoreLine: base.scoreLine,
       shared: mvps.length > 1,
-      shareText,
-      whatsappUrl: `https://wa.me/?text=${encodeURIComponent(shareText)}`,
       fileName: `flegreamatch-mvp-${safeFilePart(player.name)}-${safeDate}.png`,
       width: 1080,
       height: 1350,

@@ -35,7 +35,8 @@ const SECTIONS: RulesSection[] = [
     title: 'Top, Flop e pagella ironica',
     items: [
       'Top 5 e Flop 5 seguono il fantavoto.',
-      'La pagella ironica premia MVP, bomber, muro, fantasma e cucchiaio di legno.',
+      'Con le pagelle voti anche goffo, gasato, fantasma, teatrale e sfortunato.',
+      'Premi opzionali e segreti fino a chiusura; vincitori nella pagella ironica.',
     ],
   },
   {

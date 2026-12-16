@@ -17,7 +17,7 @@ export interface ChangelogEntry {
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: 'Beta 1.0',
-    title: 'Carte FIFA, squadre equilibrate, pagella ironica e carta MVP',
+    title: 'Carte FIFA, squadre equilibrate, premi divertenti e carta MVP',
     items: [
       {
         title: 'Carte giocatore stile FIFA',
@@ -35,9 +35,9 @@ export const CHANGELOG: ChangelogEntry[] = [
           'Nel dettaglio partita 5v5 un tasto propone Bianchi e Neri bilanciati per overall carta, ruoli preferiti e portieri fissi, con anteprima prima di applicare.',
       },
       {
-        title: 'Pagella ironica condivisibile',
+        title: 'Premi divertenti e pagella ironica',
         description:
-          'A pagelle concluse puoi condividere su WhatsApp l’immagine ironica della serata: MVP, cucchiaio di legno, bomber, muro, fantasma e frase della serata.',
+          'Con le pagelle puoi votare in segreto Più goffo, Più gasato, Più fantasma, Più teatrale e Più sfortunato. Sono opzionali, senza autovoto e non bloccano la chiusura. A pagelle concluse i vincitori compaiono nel dettaglio e nella pagella ironica con MVP, cucchiaio di legno e bomber automatici; nessun portiere automatico. Le foto condivise su WhatsApp non hanno descrizione.',
       },
       {
         title: 'Carta speciale MVP',

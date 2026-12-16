@@ -63,6 +63,7 @@ describe('backup dati admin', () => {
             { id: 'u1_u2', data: { voterUid: 'u1', targetUid: 'u2', vote: 7 } },
             { id: 'u2_u1', data: { voterUid: 'u2', targetUid: 'u1', vote: 6.5 } },
           ],
+          awardVotes: [{ id: 'u1', data: { voterUid: 'u1', choices: { goffo: 'u2' } } }],
         },
       ],
       polls: [
@@ -81,6 +82,7 @@ describe('backup dati admin', () => {
       groups: 1,
       matches: 1,
       matchVotes: 2,
+      matchAwardVotes: 1,
       polls: 1,
       carDrivers: 1,
       rideRequests: 1,

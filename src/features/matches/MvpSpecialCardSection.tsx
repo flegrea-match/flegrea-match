@@ -51,8 +51,6 @@ export function MvpSpecialCardSection({
       const blob = await renderMvpCardPng(model);
       const file = new File([blob], model.fileName, { type: 'image/png' });
       const shareData: ShareData = {
-        title: `Carta MVP di ${model.name}`,
-        text: model.shareText,
         files: [file],
       };
       if (typeof navigator.share === 'function' && navigator.canShare?.(shareData)) {
@@ -61,7 +59,7 @@ export function MvpSpecialCardSection({
         return;
       }
       downloadPng(blob);
-      const opened = window.open(model.whatsappUrl, '_blank', 'noopener,noreferrer');
+      const opened = window.open('https://wa.me/', '_blank', 'noopener,noreferrer');
       setShowWhatsappFallback(!opened);
       setMessage('Immagine PNG scaricata: allegala nella chat WhatsApp.');
     } catch (error) {
@@ -194,12 +192,12 @@ export function MvpSpecialCardSection({
       )}
       {showWhatsappFallback && (
         <a
-          href={model.whatsappUrl}
+          href="https://wa.me/"
           target="_blank"
           rel="noreferrer"
           className="mx-auto flex w-full max-w-[380px] items-center justify-center gap-2 rounded-2xl border border-emerald-300/35 bg-emerald-400/15 py-2.5 text-xs font-bold text-emerald-100"
         >
-          <MessageCircle className="h-4 w-4" /> Apri WhatsApp con testo carta MVP
+          <MessageCircle className="h-4 w-4" /> Apri WhatsApp
         </a>
       )}
     </section>

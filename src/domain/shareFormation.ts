@@ -48,8 +48,6 @@ export interface FormationShareModel {
   teams: FormationShareTeam[];
   slots: FormationShareSlot[];
   occupiedCount: number;
-  shareText: string;
-  whatsappUrl: string;
   fileName: string;
   width: number;
   height: number;
@@ -146,21 +144,6 @@ export function buildFormationShareModel(
 
   const dateLine = `${match.dateLabel} • ore ${match.time}`;
   const locationLine = match.location;
-  const teamText = (team: FormationShareTeam): string[] => [
-    team.id === 'white' ? `⚪ ${team.label}` : team.id === 'black' ? `⚫ ${team.label}` : `🟢 ${team.label} (3-2-2)`,
-    ...team.slots.map((slot) =>
-      slot.kind === 'empty'
-        ? `${slot.label} — slot libero`
-        : `${slot.label} ${slot.name}`,
-    ),
-  ];
-  const shareText = [
-    '⚽ Formazione FlegreaMatch — Brotherhood',
-    `${dateLine} • ${locationLine} • ${match.mode}`,
-    '',
-    ...teams.flatMap((team, index) => [...(index > 0 ? [''] : []), ...teamText(team)]),
-    ...(match.mode === '8v8' ? ['', '🔴 Avversari Esterni (8 giocatori)'] : []),
-  ].join('\n');
   const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(match.isoDate) ? match.isoDate : 'partita';
 
   return {
@@ -172,8 +155,6 @@ export function buildFormationShareModel(
     teams,
     slots,
     occupiedCount,
-    shareText,
-    whatsappUrl: `https://wa.me/?text=${encodeURIComponent(shareText)}`,
     fileName: `flegreamatch-formazione-${safeDate}.png`,
     width: FORMATION_IMAGE_WIDTH,
     height: FORMATION_IMAGE_HEIGHT,

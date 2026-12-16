@@ -20,6 +20,7 @@ import type { AvatarClaim } from '../../domain/avatars';
 import type { PushEventInput, PushStatus } from '../../domain/push';
 import type { BalancedTeamsProposal } from '../../domain/balancedTeams';
 import type { CardRating, CardRatingKind, CardRatingValues } from '../../domain/playerCard';
+import type { AwardChoices, MatchAwardVote } from '../../domain/awardVotes';
 
 /**
  * Porte verso l'esterno. Stato e feature dipendono solo da queste
@@ -113,6 +114,15 @@ export interface MatchRepository {
     onChange: (votes: MatchVote[]) => void,
     onError: (error: Error) => void,
   ): Unsubscribe;
+  /** Premi divertenti: propri voti a pagelle aperte, tutti a concluse. */
+  observeMatchAwardVotes(
+    matchId: string,
+    revealResults: boolean,
+    onChange: (votes: MatchAwardVote[]) => void,
+    onError: (error: Error) => void,
+  ): Unsubscribe;
+  /** Giocante: salva/modifica premi opzionali, senza autovoto. */
+  submitAwardVotes(matchId: string, voterId: string, choices: AwardChoices): Promise<void>;
   createMatch(groupId: string, match: CreateMatchInput): Promise<string>;
   setRsvp(matchId: string, playerId: string, status: RsvpStatus): Promise<void>;
   /** Solo creatore/admin. Riducendo gli esterni rimuove i loro slot extra. */
@@ -292,7 +302,7 @@ export interface PushRepository {
 export interface BackupRepository {
   /**
    * Solo admin: esporta i documenti grezzi del gruppo, incluse le
-   * sottocollezioni voti (solo pagelle concluse/scadute), autisti e
+   * sottocollezioni voti/premi divertenti (solo pagelle concluse/scadute), autisti e
    * richieste passaggio. Vedi domain/backup.ts per le esclusioni.
    */
   exportGroupBackup(groupId: string): Promise<FlegreaMatchBackup>;

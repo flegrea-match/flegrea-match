@@ -48,7 +48,7 @@ const players = [
 ];
 
 describe('condivisione formazione come immagine', () => {
-  it('5v5: Bianchi/Neri con esterno temporaneo, slot liberi e testo WhatsApp', () => {
+  it('5v5: Bianchi/Neri con esterno temporaneo e slot liberi', () => {
     const model = buildFormationShareModel(match(), players);
     expect(model).not.toBeNull();
     expect(model?.teams.map((team) => team.label)).toEqual(['Bianchi', 'Neri']);
@@ -65,11 +65,7 @@ describe('condivisione formazione come immagine', () => {
     expect(model?.fileName).toBe('flegreamatch-formazione-2026-12-15.png');
     expect(model?.width).toBe(1080);
     expect(model?.height).toBeGreaterThan(model?.width ?? 0);
-    expect(model?.shareText).toContain('⚪ Bianchi');
-    expect(model?.shareText).toContain('⚫ Neri');
-    expect(model?.shareText).toContain('Esterno 1');
-    expect(model?.shareText).toContain('slot libero');
-    expect(new URL(model?.whatsappUrl ?? '').hostname).toBe('wa.me');
+    expect(model).not.toHaveProperty('shareText');
   });
 
   it('rispetta lo slot esplicito scelto sulla lavagna', () => {
@@ -80,10 +76,9 @@ describe('condivisione formazione come immagine', () => {
     const domenico = model?.slots.find((slot) => slot.name === 'Domenico');
     expect(domenico?.slotId).toBe('black-att');
     expect(domenico?.team).toBe('black');
-    expect(model?.shareText).toContain('ATT Domenico');
   });
 
-  it('8v8: solo Brotherhood in campo, avversari esterni nel testo', () => {
+  it('8v8: solo Brotherhood in campo', () => {
     const model = buildFormationShareModel(
       match({ mode: '8v8', guestCount: 0 }),
       players,
@@ -91,8 +86,6 @@ describe('condivisione formazione come immagine', () => {
     expect(model?.teams.map((team) => team.label)).toEqual(['Brotherhood']);
     expect(model?.slots).toHaveLength(8);
     expect(model?.slots.every((slot) => slot.team === 'brotherhood')).toBe(true);
-    expect(model?.shareText).toContain('🟢 Brotherhood (3-2-2)');
-    expect(model?.shareText).toContain('Avversari Esterni (8 giocatori)');
   });
 
   it('senza nessuno in formazione restituisce null', () => {

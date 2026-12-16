@@ -91,6 +91,10 @@ polls/{pollId}/rideRequests/{passengerUid}
 matches/{matchId}/votes/{voterUid}_{targetUid}
                             voterUid, targetUid, vote (4.0..10.0),
                             createdAt, updatedAt
+matches/{matchId}/awardVotes/{voterUid}
+                            voterUid, choices {goffo|gasato|fantasma|
+                            teatrale|sfortunato: targetUid}, playedPlayerIds,
+                            createdAt, updatedAt
 pushSubscriptions/{sha256(endpoint)}
                             uid, ciphertext RSA-OAEP della subscription,
                             userAgent, createdAt, updatedAt
@@ -166,7 +170,7 @@ finché l'utente sceglie preset/iniziale).
   `profiles.adminDeleteMember`): solo admin Domenico, mai sé stesso o
   account admin, conferma forte con nome/email e digitazione email in
   Pannello admin → Membri. Prima va scaricato il backup admin v3
-  (include utenti, avatarClaims, gruppi, partite/voti conclusi, sondaggi/
+  (include utenti, avatarClaims, gruppi, partite/voti/premi conclusi, sondaggi/
   passaggi e cardRatings; esclude push/Auth). Repository raccoglie i
   riferimenti e li pulisce in batch da massimo 400 operazioni, profilo
   `users/{uid}` per ultimo per poter ritentare in caso di errore:
@@ -176,7 +180,7 @@ finché l'utente sceglie preset/iniziale).
   solo in partite `scheduled` non terminate con promozione lista
   d’attesa, voti solo in sondaggi aperti, `carDrivers` e
   `rideRequests`/responses nei passaggi aperti. Partite terminate,
-  voting/completed, tabellini e `matches/{id}/votes` storici non sono
+  voting/completed, tabellini e `matches/{id}/votes` e awardVotes storici non sono
   mai toccati. Account Firebase Auth resta separato e va eliminato in
   Console; senza quel passaggio l’utente potrebbe rifare onboarding.
   Rules compatte: delete `users` solo admin/non sé/non email admin,
@@ -256,16 +260,22 @@ finché l'utente sceglie preset/iniziale).
   transazione su slotOverrides/guestSlotOverrides/roleOverrides
   esistenti, tutti i membri prima della fine partita.
   `domain/shareFunnyPagelle.ts` + `infrastructure/share/funnyPagelleImage.ts`
-  generano la pagella ironica PNG (MVP, cucchiaio di legno, bomber,
-  muro/portiere, fantasma, frase deterministica) solo da medie
-  rivelate a pagelle concluse, nessun voto singolo.
+  generano la pagella ironica PNG (MVP, cucchiaio di legno e bomber
+  automatici + premi votati goffo/gasato/fantasma/teatrale/sfortunato,
+  frase deterministica) solo a pagelle concluse. Nessun portiere/Muro
+  automatico. `domain/awardVotes.ts` sanitizza/calcola vincitori e
+  pareggi; voti opzionali/segreti/modificabili, senza autovoto e senza
+  bloccare chiusura. Backup include awardVotes solo a pagelle
+  concluse/scadute; admin reset voti/partita elimina anche awardVotes.
+  Tutte le condivisioni foto WhatsApp inviano solo il file PNG, senza
+  titolo/testo; fallback download + wa.me senza testo precompilato.
   `domain/shareMvpCard.ts` deriva la carta speciale oro MVP della serata
   (uno o più MVP condivisi) da medie rivelate, gol, fantavoto e overall
   corrente `cardRatings`; `features/matches/MvpSpecialCardSection.tsx`
   la mostra animata nel dettaglio partita con selettore e rispetto di
   `prefers-reduced-motion`, mentre
   `infrastructure/share/mvpCardImage.ts` genera il PNG WhatsApp
-  1080×1350 con fallback download/wa.me. Nessuna scrittura su database
+  1080×1350 con fallback download/WhatsApp senza testo. Nessuna scrittura su database
   e nessuna statistica alterata.
 - Insight Beta 0.8/0.9: `domain/playerInsights.ts` deriva MVP (media più alta,
   spareggio gol, condiviso a parità), forma ultime 5, miglior voto, streak

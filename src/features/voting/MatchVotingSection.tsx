@@ -15,6 +15,7 @@ import type { MatchRecord, Player } from '../../domain/types';
 import { SharePagelleButton } from './SharePagelleButton';
 import { ShareFunnyPagelleButton } from './ShareFunnyPagelleButton';
 import { voteBadgeClass, voteColorClass } from '../../domain/voteColor';
+import { AWARD_CATEGORIES, computeAwardResults, type AwardCategoryKey } from '../../domain/awardVotes';
 
 function sliderBackground(value: number): string {
   const percent = ((value - VOTE_MIN) / (VOTE_MAX - VOTE_MIN)) * 100;
@@ -105,6 +106,10 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
     now,
     matchSaving,
     selectedMatchVotes,
+    selectedMatchAwardVotes,
+    selectedMatchDraftAwardChoices,
+    setSelectedMatchDraftAwardChoices,
+    handleSaveAwardVotes,
     selectedMatchCanVote,
     selectedMatchVotingTargets,
     selectedMatchDraftVotes,
@@ -135,6 +140,7 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
     coverage.explicitVoterIds.length,
   );
   const mvpIds = new Set(getMatchMvps(match).map((mvp) => mvp.playerId));
+  const awardResults = effectivelyCompleted ? computeAwardResults(selectedMatchAwardVotes, playedPlayers.map((player) => player.id), friends) : [];
   const topFlop = effectivelyCompleted
     ? getMatchTopFlopFantavoto(match, friends)
     : { top: [], flop: [] };
@@ -276,6 +282,52 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
           </button>
         )}
 
+
+      {votingOpen && selectedMatchCanVote && selectedMatchVotingTargets.length > 0 && (
+        <div className="liquid-glass space-y-3 rounded-[24px] p-4">
+          <div>
+            <h4 className="text-sm font-extrabold text-white">😂 Premi divertenti</h4>
+            <p className="mt-0.5 text-[12px] leading-relaxed text-slate-400">
+              Opzionali e segreti fino a chiusura. Niente autovoto; non bloccano le pagelle.
+            </p>
+          </div>
+          {AWARD_CATEGORIES.map((category) => (
+            <div key={category.key} className="space-y-1.5">
+              <p className="text-xs font-extrabold text-amber-100">{category.emoji} {category.title}</p>
+              <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
+                {selectedMatchVotingTargets.map((player) => {
+                  const selected = selectedMatchDraftAwardChoices[category.key] === player.id;
+                  return (
+                    <button
+                      key={player.id}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => {
+                        const next = { ...selectedMatchDraftAwardChoices };
+                        if (selected) delete next[category.key as AwardCategoryKey];
+                        else next[category.key as AwardCategoryKey] = player.id;
+                        setSelectedMatchDraftAwardChoices(next);
+                      }}
+                      className={`shrink-0 rounded-full border px-3 py-1.5 text-[12px] font-bold transition active:scale-95 ${selected ? 'border-amber-300/60 bg-amber-400/25 text-amber-50' : 'border-white/12 bg-white/[0.06] text-slate-200'}`}
+                    >
+                      {player.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+          <button
+            type="button"
+            disabled={matchSaving}
+            onClick={() => void handleSaveAwardVotes(match.id)}
+            className="flex w-full items-center justify-center gap-2 rounded-2xl border border-amber-300/40 bg-amber-400/15 py-2.5 text-xs font-extrabold text-amber-100 active:scale-[0.98] disabled:opacity-50"
+          >
+            <Check className="h-4 w-4" /> Salva premi divertenti
+          </button>
+        </div>
+      )}
+
       {effectivelyCompleted && (
         <div className="space-y-2">
           <p className="px-1 text-[12px] leading-relaxed text-slate-400">
@@ -284,7 +336,28 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
             portiere fisso +0,25 ciascuna − autogol 0,50 ciascuno.
           </p>
           <SharePagelleButton match={match} players={friends} />
-          <ShareFunnyPagelleButton match={match} players={friends} />
+          <ShareFunnyPagelleButton match={match} players={friends} awardVotes={selectedMatchAwardVotes} />
+
+          {awardResults.length > 0 && (
+            <div className="liquid-glass rounded-[24px] p-4">
+              <h4 className="text-sm font-extrabold text-white">😂 Premi divertenti votati</h4>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                {awardResults.map((result) => (
+                  <div key={result.category.key} className="rounded-2xl border border-amber-300/25 bg-amber-400/[0.08] p-2.5">
+                    <p className="text-[11px] font-extrabold uppercase tracking-wide text-amber-200">
+                      {result.category.emoji} {result.category.title}
+                    </p>
+                    <p className="mt-0.5 truncate text-sm font-extrabold text-white">
+                      {result.winners.map((winner) => winner.name).join(' + ')}
+                    </p>
+                    <p className="text-[11px] font-semibold text-slate-400">
+                      {result.winners[0].votes} {result.winners[0].votes === 1 ? 'voto' : 'voti'}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           {(topFlop.top.length > 0 || topFlop.flop.length > 0) && (
             <div className="grid grid-cols-2 gap-2">
               {([

@@ -1,18 +1,17 @@
+import { computeAwardResults, type MatchAwardVote } from './awardVotes.js';
 import { formatFantavoto } from './fantavoto.js';
-import {
-  buildPagelleShareModel,
-  type PagelleShareRow,
-} from './sharePagelle.js';
+import { getPlayedPlayerIds } from './selection.js';
+import { buildPagelleShareModel, type PagelleShareRow } from './sharePagelle.js';
 import type { MatchRecord, Player } from './types.js';
 
 /**
- * Pagella ironica condivisibile: meme della serata derivato solo da
- * medie/fantavoti rivelati a pagelle concluse. Nessun voto singolo.
- * Frase della serata deterministica: stessa partita -> stessa frase.
+ * Pagella ironica: MVP/cucchiaio/bomber automatici dai dati rivelati
+ * + premi divertenti votati dai giocanti. Nessun Portiere/Muro
+ * automatico: il Muro compare solo se votato dai compagni.
  */
 
 export interface FunnyAward {
-  key: 'mvp' | 'flop' | 'bomber' | 'muro' | 'fantasma';
+  key: string;
   emoji: string;
   title: string;
   name: string;
@@ -29,9 +28,8 @@ export interface FunnyPagelleModel {
   locationLine: string;
   scoreLine: string;
   awards: FunnyAward[];
+  votedAwards: FunnyAward[];
   phrase: string;
-  shareText: string;
-  whatsappUrl: string;
   fileName: string;
   width: number;
   height: number;
@@ -48,118 +46,54 @@ const PHRASES = [
 
 function hashSeed(text: string): number {
   let hash = 0;
-  for (let i = 0; i < text.length; i += 1) {
-    hash = (hash * 31 + text.charCodeAt(i)) >>> 0;
-  }
+  for (let i = 0; i < text.length; i += 1) hash = (hash * 31 + text.charCodeAt(i)) >>> 0;
   return hash;
 }
 
-function award(
-  key: FunnyAward['key'],
-  emoji: string,
-  title: string,
-  row: PagelleShareRow,
-  detail: string,
-): FunnyAward {
-  return {
-    key,
-    emoji,
-    title,
-    name: row.name,
-    detail,
-    avatarUrl: row.avatarUrl,
-    initial: row.initial,
-    color: row.color,
-  };
+function award(key: string, emoji: string, title: string, row: PagelleShareRow, detail: string): FunnyAward {
+  return { key, emoji, title, name: row.name, detail, avatarUrl: row.avatarUrl, initial: row.initial, color: row.color };
 }
 
 export function buildFunnyPagelleModel(
   match: MatchRecord,
   players: readonly Player[],
+  awardVotes: readonly MatchAwardVote[] = [],
 ): FunnyPagelleModel | null {
   const base = buildPagelleShareModel(match, players);
   if (!base || base.rows.length === 0) return null;
-  const rows = base.rows; // già ordinate per fantavoto decrescente
-
+  const rows = base.rows;
   const awards: FunnyAward[] = [];
   const mvpRow = rows.find((row) => row.isMvp) ?? rows[0];
-  awards.push(
-    award(
-      'mvp',
-      '🏆',
-      'MVP della serata',
-      mvpRow,
-      `FV ${formatFantavoto(mvpRow.fantavoto)} • voto ${mvpRow.vote?.toFixed(1) ?? '—'}${mvpRow.goals ? ` • ${mvpRow.goals} gol` : ''}`,
-    ),
-  );
+  awards.push(award('mvp', '🏆', 'MVP della serata', mvpRow,
+    `FV ${formatFantavoto(mvpRow.fantavoto)} • voto ${mvpRow.vote?.toFixed(1) ?? '—'}${mvpRow.goals ? ` • ${mvpRow.goals} gol` : ''}`));
 
   const flopRow = rows[rows.length - 1];
   if (rows.length > 1 && flopRow.playerId !== mvpRow.playerId) {
-    awards.push(
-      award(
-        'flop',
-        '🥄',
-        'Cucchiaio di legno',
-        flopRow,
-        `FV ${formatFantavoto(flopRow.fantavoto)} • voto ${flopRow.vote?.toFixed(1) ?? '—'}${flopRow.ownGoals ? ` • ${flopRow.ownGoals} autogol` : ''}`,
-      ),
-    );
+    awards.push(award('flop', '🥄', 'Cucchiaio di legno', flopRow,
+      `FV ${formatFantavoto(flopRow.fantavoto)} • voto ${flopRow.vote?.toFixed(1) ?? '—'}${flopRow.ownGoals ? ` • ${flopRow.ownGoals} autogol` : ''}`));
   }
 
-  const bomber = [...rows].sort(
-    (a, b) => b.goals - a.goals || (b.fantavoto ?? -1) - (a.fantavoto ?? -1),
-  )[0];
+  const bomber = [...rows].sort((a, b) => b.goals - a.goals || (b.fantavoto ?? -1) - (a.fantavoto ?? -1))[0];
   if (bomber.goals > 0) {
-    awards.push(
-      award('bomber', '⚽', 'Bomber', bomber, `${bomber.goals} gol in una sera`),
-    );
+    awards.push(award('bomber', '⚽', 'Bomber', bomber, `${bomber.goals} gol in una sera`));
   }
 
-  const muro = rows.find((row) => row.isMuro) ??
-    rows.find((row) => row.goalkeeperLine);
-  if (muro) {
-    awards.push(
-      award(
-        'muro',
-        '🧱',
-        muro.isMuro ? 'Il Muro' : 'Portiere',
-        muro,
-        muro.goalkeeperLine ?? `FV ${formatFantavoto(muro.fantavoto)}`,
-      ),
-    );
-  }
-
-  // Fantasma: ultimo per fantavoto senza gol, se diverso dal flop già premiato
-  // oppure con autogol a carico.
-  const ghost = [...rows]
-    .reverse()
-    .find((row) => row.goals === 0 && row.playerId !== mvpRow.playerId);
-  if (ghost && (ghost.playerId !== flopRow.playerId || ghost.ownGoals > 0)) {
-    awards.push(
-      award(
-        'fantasma',
-        '👻',
-        'Fantasma',
-        ghost,
-        ghost.ownGoals > 0
-          ? `0 gol, ${ghost.ownGoals} autogol: presente, purtroppo`
-          : '0 gol: visto in campo, poco sul tabellino',
-      ),
-    );
-  }
+  const votedAwards = computeAwardResults(awardVotes, getPlayedPlayerIds(match), players).map((result) => {
+    const first = result.winners[0];
+    return {
+      key: result.category.key,
+      emoji: result.category.emoji,
+      title: result.category.title,
+      name: result.winners.map((winner) => winner.name).join(' + '),
+      detail: `${first.votes} ${first.votes === 1 ? 'voto' : 'voti'} dei compagni`,
+      avatarUrl: first.avatarUrl,
+      initial: first.initial,
+      color: first.color,
+    } satisfies FunnyAward;
+  });
 
   const phrase = PHRASES[hashSeed(`${match.id}-${match.isoDate}`) % PHRASES.length];
-  const shareText = [
-    '😂 Pagella ironica FlegreaMatch — Brotherhood',
-    `${base.dateLine} • ${base.locationLine}`,
-    base.scoreLine,
-    '',
-    ...awards.map((a) => `${a.emoji} ${a.title}: ${a.name} — ${a.detail}`),
-    '',
-    `“${phrase}”`,
-  ].join('\n');
   const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(match.isoDate) ? match.isoDate : 'partita';
-
   return {
     title: 'PAGELLA IRONICA',
     subtitle: `FlegreaMatch • Brotherhood • ${match.mode}`,
@@ -167,11 +101,10 @@ export function buildFunnyPagelleModel(
     locationLine: base.locationLine,
     scoreLine: base.scoreLine,
     awards,
+    votedAwards,
     phrase,
-    shareText,
-    whatsappUrl: `https://wa.me/?text=${encodeURIComponent(shareText)}`,
     fileName: `flegreamatch-pagella-ironica-${safeDate}.png`,
     width: 1080,
-    height: 1350,
+    height: votedAwards.length > 0 ? 1680 : 1350,
   };
 }

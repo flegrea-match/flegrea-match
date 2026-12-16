@@ -125,7 +125,7 @@ bloccare le pagelle; dopo le 12 ore anche una differenza positiva da
 dichiarazioni mancanti non blocca. Un eccesso resta invece un errore. Fantavoto con breakdown e
 colori voto (<6 rosso, 6–6,5 giallo, >6,5 verde) in pagelle concluse,
 Top 5/Flop 5 giornata, Classifiche (ordinamento Fantavoto), popup,
-Profilo e immagine/testo WhatsApp.
+Profilo e immagine WhatsApp senza descrizione.
 **Beta 1.0 divertimento**: carta giocatore stile FIFA in Profilo e
 popup Classifiche (valutazione compagni solo dalla scheda giocatore in
 Classifiche, Profilo compatto senza lunga lista; in Home un avviso
@@ -138,11 +138,11 @@ senza valutazioni e tier oro/argento/bronzo/crisi; squadre
 equilibrate automatiche 5v5 dal dettaglio partita (anteprima
 Bianchi/Neri con forza media e differenza, conferma di tutti i membri
 prima della fine) e pagella ironica condivisibile a pagelle concluse
-(MVP, cucchiaio di legno, bomber, muro e fantasma della serata) e carta
+(MVP, cucchiaio di legno e bomber automatici + premi votati Più goffo/gasato/fantasma/teatrale/sfortunato, opzionali e segreti con le pagelle; nessun portiere automatico) e carta
 speciale oro animata **MVP della serata** nel dettaglio partita a pagelle
 concluse (avatar, overall carta, voto, gol, fantavoto, data e risultato;
 selettore se MVP condivisi e PNG WhatsApp 1080×1350 con fallback
-download/wa.me, solo dati rivelati e nessuna scrittura su database).
+download/WhatsApp senza testo, solo dati rivelati e nessuna scrittura su database).
 **Elimina membro (solo admin)**: da Pannello admin → Membri, con nome/email
 e digitazione dell’email per confermare. Prima scarica il backup admin.
 La pulizia rimuove profilo, `avatarClaims`, `cardRatings` date/ricevute,
@@ -215,7 +215,7 @@ storage.rules      Storage non usato: accesso negato
 - [x] Beta 0.6: pagelle −/+, filtri Classifiche, 20 avatar, WhatsApp Gennaro Innaro
 - [x] Beta 0.7: Home con partita più vicina e countdown live, scheda giocatore popup da Classifiche
 - [x] Beta 0.8: MVP/forma/streak/confronto, sondaggi, calendario, Admin completo, pagelle segrete solo admin 3–12h, formazione per tutti i membri, Innaro default 5v5
-- [x] Beta 1.0: carte giocatore stile FIFA, squadre equilibrate automatiche 5v5, pagella ironica e carta speciale MVP condivisibili, 22 avatar con Mertens, Hamšík e Kvaratskhelia aggiornato
+- [x] Beta 1.0: carte giocatore stile FIFA, squadre equilibrate automatiche 5v5, pagella ironica con premi divertenti votati e carta speciale MVP condivisibili senza descrizione, 22 avatar con Mertens, Hamšík e Kvaratskhelia aggiornato
 - [x] Beta 0.9: risultato creatore/admin, gol/autogol propri e somme per squadra, fantavoto con breakdown/Top5-Flop5, Pannello admin in Profilo con panoramica/forfait/pagelle a metà/correzioni tabellini, statistiche portieri fissi designati con badge Muro
 - [x] Altezza PWA iOS da viewport reale (`--app-height`) senza banda nera
 - [x] Avatar campione unici con claim Firestore transazionali

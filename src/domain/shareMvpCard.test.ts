@@ -38,8 +38,8 @@ describe('carta speciale MVP', () => {
       voteLabel: '7,0', goals: 1, fantavotoLabel: '7,75',
       scoreLine: 'Bianchi 2 — 1 Neri', width: 1080, height: 1350, shared: false,
     });
-    expect(model.shareText).toContain('MVP DELLA SERATA');
     expect(model.fileName).toBe('flegreamatch-mvp-giugnostelia-2026-12-15.png');
+    expect(model).not.toHaveProperty('shareText');
     expect(buildMvpCardModels(match({ status: 'voting' }), players, ratings)).toEqual([]);
     expect(buildMvpCardModels(match({ status: 'scheduled' }), players, ratings)).toEqual([]);
   });
@@ -52,6 +52,5 @@ describe('carta speciale MVP', () => {
     expect(models.map((model) => model.playerId)).toEqual(['a', 'b']);
     expect(models.every((model) => model.shared)).toBe(true);
     expect(models[0].overallLabel).toContain('*');
-    expect(models[0].shareText).not.toContain('Domenico');
   });
 });

@@ -59,10 +59,7 @@ describe('condivisione pagelle come immagine', () => {
     expect(model?.scoreLine).toBe('Bianchi 6 — 4 Neri');
     expect(model?.mvpLine).toContain('MVP: Antonio');
     expect(model?.fileName).toBe('flegreamatch-pagelle-2026-12-18.png');
-    expect(model?.shareText).toContain('1. Antonio — FV 9,50 (voto 8.5) • 2 gol • MVP');
-    expect(model?.shareText).toContain('2. Domenico — FV 8,25 (voto 8.5) • 1 gol • 1 autogol');
-    expect(model?.shareText).toContain('Base 8,50 • 2 gol +0,50 • MVP +0,50 = FV 9,50');
-    expect(new URL(model?.whatsappUrl ?? '').hostname).toBe('wa.me');
+    expect(model).not.toHaveProperty('shareText');
   });
 
   it('non espone voti segreti durante voting o senza medie rivelate', () => {

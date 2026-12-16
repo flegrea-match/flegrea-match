@@ -22,6 +22,8 @@ export interface BackupDocument {
 export interface BackupMatch extends BackupDocument {
   /** Voti individuali: solo partite concluse o con scadenza pagelle passata. */
   votes: BackupDocument[];
+  /** Premi divertenti: solo pagelle concluse/scadute, come i voti. */
+  awardVotes?: BackupDocument[];
 }
 
 export interface BackupPoll extends BackupDocument {
@@ -40,6 +42,7 @@ export interface FlegreaMatchBackup {
     groups: number;
     matches: number;
     matchVotes: number;
+    matchAwardVotes: number;
     polls: number;
     carDrivers: number;
     rideRequests: number;
@@ -161,6 +164,10 @@ export function buildBackup(input: {
         (total, match) => total + match.votes.length,
         0,
       ),
+      matchAwardVotes: input.matches.reduce(
+        (total, match) => total + (match.awardVotes?.length ?? 0),
+        0,
+      ),
       polls: input.polls.length,
       carDrivers: input.polls.reduce(
         (total, poll) => total + poll.carDrivers.length,
@@ -176,7 +183,7 @@ export function buildBackup(input: {
       'pushSubscriptions (endpoint cifrati: si riattivano dal Profilo)',
       'notificationEvents (solo deduplica push)',
       'account Auth e password (non esportabili: si ricreano a mano, profili ricollegabili per email)',
-      'voti individuali di pagelle ancora aperte e non scadute (restano segreti)',
+      'voti individuali e premi divertenti di pagelle ancora aperte e non scadute (restano segreti)',
     ],
     users: input.users,
     avatarClaims: input.avatarClaims,

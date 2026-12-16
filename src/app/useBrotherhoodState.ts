@@ -33,7 +33,8 @@ import {
 } from '../domain/selection';
 import type { AdminMatchCorrectionInput, AdminProfilePatch } from '../domain/admin';
 import { computePlayerInsights, type PlayerInsights } from '../domain/playerInsights';
-import { getOpenVotingMatches, isVotingOpen } from '../domain/voting';
+import { getOpenVotingMatches, isEffectivelyCompleted, isVotingOpen } from '../domain/voting';
+import type { AwardChoices, MatchAwardVote } from '../domain/awardVotes';
 import { getMatchPhase } from '../domain/matchPhase';
 import { computePlayerStats, rankPlayers, withPlayerHistories } from '../domain/stats';
 import type { BalancedTeamsProposal } from '../domain/balancedTeams';
@@ -64,6 +65,7 @@ import { ACTIVE_GROUP_ID, repositories } from './container';
  */
 
 const EMPTY_VOTES: MatchVote[] = [];
+const EMPTY_AWARD_VOTES: MatchAwardVote[] = [];
 
 function todayIso(): string {
   const now = new Date();
@@ -131,6 +133,8 @@ export function useBrotherhoodState() {
   );
   const deepLinkHandled = useRef(false);
   const [votesByMatchId, setVotesByMatchId] = useState<Record<string, MatchVote[]>>({});
+  const [awardVotesByMatchId, setAwardVotesByMatchId] = useState<Record<string, MatchAwardVote[]>>({});
+  const [draftAwardChoices, setDraftAwardChoices] = useState<{ matchId: string; choices: AwardChoices } | null>(null);
   const [cardRatings, setCardRatings] = useState<CardRating[]>([]);
   const [cardRatingSaving, setCardRatingSaving] = useState(false);
 
@@ -194,6 +198,8 @@ export function useBrotherhoodState() {
             setAllProfiles([]);
             setPushStatus('unsupported');
             setVotesByMatchId({});
+            setAwardVotesByMatchId({});
+            setDraftAwardChoices(null);
             setCardRatings([]);
             setDraftVoteOverrides(null);
             setIsEditingProfile(false);
@@ -504,23 +510,39 @@ export function useBrotherhoodState() {
   const votingMatchId = votingMatch?.id;
   const selectedMatchVotesId =
     selectedMatch && selectedMatch.status !== 'scheduled' ? selectedMatch.id : undefined;
+  const selectedMatchAwardReveal = Boolean(selectedMatch && isEffectivelyCompleted(selectedMatch, now));
   useEffect(() => {
     const matchIds = [...new Set([votingMatchId, selectedMatchVotesId].filter(Boolean))] as string[];
     if (matchIds.length === 0) return undefined;
-    const unsubscribes = matchIds.map((matchId) =>
+    const unsubscribes = matchIds.flatMap((matchId) => [
       repositories.matches.observeMatchVotes(
         matchId,
-        (votes) =>
-          setVotesByMatchId((current) => ({ ...current, [matchId]: votes })),
+        (votes) => setVotesByMatchId((current) => ({ ...current, [matchId]: votes })),
         (error) => setDataError(error.message),
       ),
-    );
+      repositories.matches.observeMatchAwardVotes(
+        matchId,
+        matchId === selectedMatch?.id && selectedMatchAwardReveal,
+        (votes) => setAwardVotesByMatchId((current) => ({ ...current, [matchId]: votes })),
+        (error) => setDataError(error.message),
+      ),
+    ]);
     return () => unsubscribes.forEach((unsubscribe) => unsubscribe());
-  }, [selectedMatchVotesId, votingMatchId]);
+  }, [selectedMatch?.id, selectedMatchAwardReveal, selectedMatchVotesId, votingMatchId]);
   const votingVotes = votingMatchId ? (votesByMatchId[votingMatchId] ?? EMPTY_VOTES) : EMPTY_VOTES;
   const selectedMatchVotes = selectedMatch
     ? (votesByMatchId[selectedMatch.id] ?? EMPTY_VOTES)
     : EMPTY_VOTES;
+  const selectedMatchAwardVotes = selectedMatch
+    ? (awardVotesByMatchId[selectedMatch.id] ?? EMPTY_AWARD_VOTES)
+    : EMPTY_AWARD_VOTES;
+  const selectedMatchDraftAwardChoices: AwardChoices =
+    draftAwardChoices && selectedMatch && draftAwardChoices.matchId === selectedMatch.id
+      ? draftAwardChoices.choices
+      : (selectedMatchAwardVotes.find((vote) => vote.voterUid === authUser?.uid)?.choices ?? {});
+  const setSelectedMatchDraftAwardChoices = useCallback((choices: AwardChoices) => {
+    if (selectedMatch) setDraftAwardChoices({ matchId: selectedMatch.id, choices });
+  }, [selectedMatch]);
 
   const votingPlayerIds = useMemo(
     () => (votingMatch ? getPlayedPlayerIds(votingMatch) : []),
@@ -1182,6 +1204,20 @@ export function useBrotherhoodState() {
       );
     } catch {
       triggerToast('Pagelle non inviate. Controlla la connessione e riprova.');
+    } finally {
+      setMatchSaving(false);
+    }
+  };
+
+
+  const handleSaveAwardVotes = async (matchId: string) => {
+    if (!authUser) return;
+    setMatchSaving(true);
+    try {
+      await repositories.matches.submitAwardVotes(matchId, authUser.uid, selectedMatchDraftAwardChoices);
+      triggerToast('Premi divertenti salvati in segreto. Vincitori a pagelle chiuse.');
+    } catch (error) {
+      triggerToast(error instanceof Error && error.message ? error.message : 'Premi non salvati. Riprova.');
     } finally {
       setMatchSaving(false);
     }
@@ -2035,6 +2071,10 @@ export function useBrotherhoodState() {
     resultMatch,
     selectedMatch,
     selectedMatchVotes,
+    selectedMatchAwardVotes,
+    selectedMatchDraftAwardChoices,
+    setSelectedMatchDraftAwardChoices,
+    handleSaveAwardVotes,
     selectedMatchCanVote,
     selectedMatchVotingTargets,
     selectedMatchDraftVotes,

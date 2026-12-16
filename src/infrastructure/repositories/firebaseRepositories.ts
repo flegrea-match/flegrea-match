@@ -105,6 +105,7 @@ import {
   votingDeadlineFromHours,
 } from '../../domain/voting';
 import { canEditYoutubeLinks, sanitizeYoutubeLinks } from '../../domain/youtubeLinks';
+import { sanitizeAwardChoices } from '../../domain/awardVotes';
 import {
   buildBackup,
   serializeBackupDocument,
@@ -1230,6 +1231,61 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         };
       },
 
+      observeMatchAwardVotes(matchId, revealResults, onChange, onError) {
+        let unsubscribe: Unsubscribe = () => {};
+        let cancelled = false;
+        getFirebaseAuth().then((auth) => {
+          if (cancelled) return;
+          const user = auth.currentUser;
+          if (!user) { onChange([]); return; }
+          const awardRef = collection(getFirebaseDb(), 'matches', matchId, 'awardVotes');
+          const awardQuery = revealResults || isAdminEmail(user.email)
+            ? awardRef
+            : query(awardRef, where('voterUid', '==', user.uid));
+          unsubscribe = onSnapshot(awardQuery, (snapshot) => onChange(snapshot.docs.map((item) => {
+            const data = item.data();
+            const voterUid = stringValue(data.voterUid);
+            return { voterUid, choices: sanitizeAwardChoices(data.choices, voterUid, data.choices && typeof data.choices === 'object' ? Object.values(data.choices).filter((value): value is string => typeof value === 'string') : []) };
+          })), (error) => onError(asError(error)));
+        }).catch((error) => onError(asError(error)));
+        return () => { cancelled = true; unsubscribe(); };
+      },
+
+      async submitAwardVotes(matchId, voterId, choices) {
+        const actor = await currentActor();
+        if (actor.uid !== voterId) throw new Error('Puoi votare i premi solo a tuo nome.');
+        const db = getFirebaseDb();
+        const matchRef = doc(db, 'matches', matchId);
+        await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(matchRef);
+          if (!snapshot.exists()) throw new Error('Partita non trovata.');
+          const data = snapshot.data();
+          if (data.status !== 'voting' || (timestampMs(data.votingDeadlineAt) ?? Infinity) <= Date.now()) {
+            throw new Error('Premi divertenti chiusi con le pagelle.');
+          }
+          const playedPlayerIds = getPlayedPlayerIds({
+            attendance: mapAttendance(data.attendance),
+            playedPlayerIds: Array.isArray(data.playedPlayerIds) ? stringArray(data.playedPlayerIds) : undefined,
+            selectedPlayerIds: Array.isArray(data.selectedPlayerIds) ? stringArray(data.selectedPlayerIds) : undefined,
+          });
+          if (!playedPlayerIds.includes(voterId)) throw new Error('Solo chi ha giocato vota i premi divertenti.');
+          const clean = sanitizeAwardChoices(choices, voterId, playedPlayerIds);
+          const awardRef = doc(db, 'matches', matchId, 'awardVotes', voterId);
+          const existing = await transaction.get(awardRef);
+          if (Object.keys(clean).length === 0) {
+            if (existing.exists()) transaction.delete(awardRef);
+            return;
+          }
+          transaction.set(awardRef, {
+            voterUid: voterId,
+            choices: clean,
+            playedPlayerIds,
+            ...(existing.exists() && existing.data().createdAt ? {} : { createdAt: serverTimestamp() }),
+            updatedAt: serverTimestamp(),
+          }, { merge: false });
+        });
+      },
+
       async createMatch(groupId, match) {
         const ref = await addDoc(collection(getFirebaseDb(), 'matches'), {
           groupId,
@@ -1547,12 +1603,14 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         const ref = doc(db, 'matches', matchId);
         const snapshot = await getDoc(ref);
         if (!snapshot.exists()) throw new Error('Partita non trovata.');
-        const [votesSnapshot, eventsSnapshot] = await Promise.all([
+        const [votesSnapshot, awardVotesSnapshot, eventsSnapshot] = await Promise.all([
           getDocs(collection(db, 'matches', matchId, 'votes')),
+          getDocs(collection(db, 'matches', matchId, 'awardVotes')),
           getDocs(query(collection(db, 'notificationEvents'), where('matchId', '==', matchId))),
         ]);
         const batch = writeBatch(db);
         votesSnapshot.docs.forEach((voteDoc) => batch.delete(voteDoc.ref));
+        awardVotesSnapshot.docs.forEach((voteDoc) => batch.delete(voteDoc.ref));
         // Dedupe push collegati (tutti i tipi/versioni): niente orfani.
         eventsSnapshot.docs.forEach((eventDoc) => batch.delete(eventDoc.ref));
         batch.delete(ref);
@@ -2231,6 +2289,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         );
         const batch = writeBatch(db);
         votesSnapshot.docs.forEach((voteDoc) => batch.delete(voteDoc.ref));
+        batch.delete(doc(db, 'matches', matchId, 'awardVotes', voterUid));
         batch.update(ref, {
           votedPlayerIds: (Array.isArray(snapshot.data().votedPlayerIds)
             ? stringArray(snapshot.data().votedPlayerIds)
@@ -2744,9 +2803,13 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             `Pagelle non riapribili: ${resetCheck.blockers.join(' ')} Correggi prima gol/risultato.`,
           );
         }
-        const votesSnapshot = await getDocs(collection(db, 'matches', matchId, 'votes'));
+        const [votesSnapshot, awardVotesSnapshot] = await Promise.all([
+          getDocs(collection(db, 'matches', matchId, 'votes')),
+          getDocs(collection(db, 'matches', matchId, 'awardVotes')),
+        ]);
         const batch = writeBatch(db);
         votesSnapshot.docs.forEach((voteDoc) => batch.delete(voteDoc.ref));
+        awardVotesSnapshot.docs.forEach((voteDoc) => batch.delete(voteDoc.ref));
         batch.update(ref, {
           status: 'voting',
           finalMatchVotes: {},
@@ -3454,6 +3517,9 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
               ...match,
               votes: shouldIncludeMatchVotes(match.data, nowMs)
                 ? await readBackupCollection(['matches', match.id, 'votes'])
+                : [],
+              awardVotes: shouldIncludeMatchVotes(match.data, nowMs)
+                ? await readBackupCollection(['matches', match.id, 'awardVotes'])
                 : [],
             })),
         );
