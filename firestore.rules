@@ -304,8 +304,59 @@ service cloud.firestore {
         allow create, update: if isActive() && validVote();
         allow delete: if isAdmin();
       }
-    }
 
+      // Premi divertenti: un documento per votante, scelte opzionali.
+      // Segreti a pagelle aperte (propri/admin), rivelati a concluse.
+      match /awardVotes/{voterUid} {
+        function parent() {
+          return get(/databases/$(database)/documents/matches/$(matchId)).data;
+        }
+        function voters() {
+          return parent().get('playedPlayerIds', []).size() > 0
+            ? parent().get('playedPlayerIds', [])
+            : parent().get('selectedPlayerIds', []);
+        }
+        function validChoice(category) {
+          return !(category in request.resource.data.get('choices', {}))
+            || (request.resource.data.choices[category] is string
+              && request.resource.data.choices[category] != request.auth.uid
+              && request.resource.data.choices[category] in voters());
+        }
+        function validAwardVote() {
+          return request.resource.data.keys().hasOnly([
+              'voterUid', 'choices', 'playedPlayerIds', 'createdAt', 'updatedAt'
+            ])
+            && request.resource.data.get('voterUid', '') == request.auth.uid
+            && voterUid == request.auth.uid
+            && request.resource.data.get('choices', {}) is map
+            && request.resource.data.choices.keys().hasOnly([
+              'goffo', 'gasato', 'fantasma', 'teatrale', 'sfortunato'
+            ])
+            && validChoice('goffo') && validChoice('gasato')
+            && validChoice('fantasma') && validChoice('teatrale')
+            && validChoice('sfortunato')
+            && parent().get('status', '') == 'voting'
+            && (!('votingDeadlineAt' in parent())
+              || parent().votingDeadlineAt > request.time)
+            && request.auth.uid in voters();
+        }
+
+        allow read: if isActive()
+          && (resource == null
+            || isAdmin()
+            || resource.data.get('voterUid', '') == request.auth.uid
+            || parent().get('status', '') == 'completed'
+            || ('votingDeadlineAt' in parent()
+              && parent().votingDeadlineAt <= request.time));
+        allow create, update: if isActive() && validAwardVote();
+        allow delete: if isAdmin()
+          || (isActive()
+            && isSelf(voterUid)
+            && parent().get('status', '') == 'voting'
+            && (!('votingDeadlineAt' in parent())
+              || parent().votingDeadlineAt > request.time));
+      }
+    }
 
     // Carte FIFA votate dai compagni: un documento per coppia
     // votante-target. Lettura membri attivi solo per aggregare la
