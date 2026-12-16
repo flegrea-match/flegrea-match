@@ -321,8 +321,15 @@ Il service worker custom `src/sw.ts` (strategia `injectManifest`)
 mantiene la precache Workbox e gestisce `push`/`notificationclick` con
 deep link Home/sondaggi (`?view=polls`), partita (`?view=matches&matchId=`)
 e pagelle (`?view=voting|pagelle&matchId=`). Il client
-(`src/infrastructure/push`) chiede il permesso solo da tap nel Profilo,
-crea la subscription VAPID e la salva cifrata con la chiave pubblica RSA.
+(`src/infrastructure/push`) chiede il permesso solo da tap esplicito
+(Profilo o avviso Home), crea la subscription VAPID e la salva cifrata con
+la chiave pubblica RSA. L'avviso Home (`features/home/PushPromptBanner.tsx`
++ logica pura `domain/pushPrompt.ts`) compare solo se serve: app standalone
+con stato `default`/`granted-unsubscribed` → **Attiva notifiche**/**Più
+tardi**; standalone `denied` → istruzioni Impostazioni; iOS non installata
+(`needs-install`) → breve Aggiungi alla Home. `subscribed`/`unsupported`
+non mostrano nulla; **Più tardi**/chiusura salvano uno snooze locale per
+utente di 7 giorni, così non diventa spam.
 L'endpoint Vercel `api/send-push.ts` verifica l'ID token Firebase,
 valida evento/stato/attore/destinatari da Firestore, registra
 `notificationEvents/{type}_{entity}_v{version}` per evitare duplicati e

@@ -55,6 +55,11 @@ export const CHANGELOG: ChangelogEntry[] = [
           'Il tasto i in alto a destra spiega in poche righe pagelle, MVP, carta speciale MVP, fantavoto, Top/Flop, pagella ironica e Overall carta.',
       },
       {
+        title: 'Avviso attiva notifiche',
+        description:
+          'Se apri l’app dalla Home e le notifiche non sono attive, in Home compare un avviso compatto: un tocco su Attiva notifiche e poi Consenti. Con Più tardi sparisce per 7 giorni; se già attive non compare. Su iPhone da Safari ti ricorda prima Aggiungi alla schermata Home.',
+      },
+      {
         title: 'Novità sempre a portata di mano',
         description:
           'Il tasto Novità in alto raccoglie i cambiamenti di ogni aggiornamento. Per uscire, il tasto Esci è in fondo al Profilo.',

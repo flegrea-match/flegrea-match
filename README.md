@@ -230,9 +230,15 @@ partita; offerta/rifiuto al passeggero; conferma all'autista scelto;
 risultato inserito ai giocanti (dichiara gol entro 12 ore), tabellino
 pronto solo all'admin (apri pagelle), pagelle aperte e
 chiuse/finalizzate solo ai giocanti. Dedupe per versione dell'evento, così
-cambi scelta successivi notificano senza doppioni/spam. Ogni membro le attiva dal
-Profilo sul proprio dispositivo; su iPhone la PWA deve essere aggiunta
-alla schermata Home e aperta dalla sua icona. Le subscription sono
+cambi scelta successivi notificano senza doppioni/spam. Ogni membro le attiva
+sul proprio dispositivo dal Profilo o dall'avviso compatto in Home: se l'app
+è installata e permesso/subscription mancano, il banner propone
+**Attiva notifiche** (il permesso parte solo dal tap, mai in automatico) e
+**Più tardi** lo rimanda di 7 giorni; se già attive non compare, se negate
+indica Impostazioni → Notifiche → FlegreaMatch. Su iPhone la PWA deve essere
+aggiunta alla schermata Home e aperta dalla sua icona; da Safari non
+installata l'avviso ricorda Condividi → Aggiungi alla schermata Home ed è
+chiudibile con lo stesso rimando. Le subscription sono
 salvate su Firestore cifrate in modo ibrido AES-GCM + RSA-OAEP, così in
 database resta solo ciphertext. Stato, attore, destinatari e versione
 sono validati server-side; le regole Firestore compatte proteggono identità, admin e campi sensibili.
