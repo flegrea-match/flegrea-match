@@ -144,7 +144,7 @@ finché l'utente sceglie preset/iniziale).
   Le scelte esplicite hanno precedenza, poi auto-assegnazione deterministica.
 - Permessi Beta 1.0 (`domain/matchManagement.ts`, `domain/admin.ts`, `domain/resultGoals.ts`,
   `domain/voting.ts` + rules su email Auth): solo Domenico admin gestisce
-  Pannello admin (pulsante in Profilo dopo modifica profilo, schermata separata full-screen con dock Admin inferiore Panoramica/Membri/Partite/Sondaggi/Pagelle e freccia indietro a Profilo; pulsante «i» in alto a destra solo con pagelle/MVP/fantavoto/Top-Flop; tab sotto
+  Pannello admin (pulsante in Profilo dopo modifica profilo, schermata separata full-screen con dock Admin inferiore Panoramica/Membri/Partite/Sondaggi/Pagelle e freccia indietro a Profilo; pulsante «i» in alto a destra con spiegazione breve e semplice di pagelle/MVP/fantavoto/Top-Flop/pagella ironica/carta Overall; tab sotto
   header: Panoramica/Membri/Partite/Sondaggi/Pagelle), membri/
   sospensioni/avatar, forfait con promozione lista attesa, esterno
   sostituto, correzioni presenze/squadre/slot/tabellini, formato sicuro

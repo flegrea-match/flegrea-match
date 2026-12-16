@@ -45,6 +45,11 @@ export const CHANGELOG: ChangelogEntry[] = [
           'Da Pannello admin → Membri l’admin può eliminare un membro dall’app con conferma forte: via profilo, avatar, valutazioni carta, push, convocazioni future e riferimenti a sondaggi/passaggi aperti, senza toccare partite e pagelle storiche. L’account Firebase Auth va poi eliminato separatamente in Console.',
       },
       {
+        title: 'Informazioni più semplici',
+        description:
+          'Il tasto i in alto a destra spiega in poche righe pagelle, MVP, fantavoto, Top/Flop, pagella ironica e Overall carta.',
+      },
+      {
         title: 'Novità sempre a portata di mano',
         description:
           'Il tasto Novità in alto raccoglie i cambiamenti di ogni aggiornamento. Per uscire, il tasto Esci è in fondo al Profilo.',
