@@ -51,7 +51,7 @@ const SECTIONS: RulesSection[] = [
 export function RulesModal({ onClose }: { onClose: () => void }) {
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 backdrop-blur-sm sm:items-center"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 px-3 pb-3 pt-[calc(env(safe-area-inset-top)+12px)] backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="Come funzionano i punteggi"
