@@ -13,6 +13,7 @@ import { getMatchMvps } from '../../domain/playerInsights';
 import { getPlayedPlayerIds } from '../../domain/selection';
 import type { MatchRecord, Player } from '../../domain/types';
 import { SharePagelleButton } from './SharePagelleButton';
+import { ShareFunnyPagelleButton } from './ShareFunnyPagelleButton';
 import { voteBadgeClass, voteColorClass } from '../../domain/voteColor';
 
 function sliderBackground(value: number): string {
@@ -283,6 +284,7 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
             portiere fisso +0,25 ciascuna − autogol 0,50 ciascuno.
           </p>
           <SharePagelleButton match={match} players={friends} />
+          <ShareFunnyPagelleButton match={match} players={friends} />
           {(topFlop.top.length > 0 || topFlop.flop.length > 0) && (
             <div className="grid grid-cols-2 gap-2">
               {([

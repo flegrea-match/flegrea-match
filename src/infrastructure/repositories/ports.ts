@@ -18,6 +18,7 @@ import type { AdminMatchCorrectionInput, AdminProfilePatch } from '../../domain/
 import type { FlegreaMatchBackup } from '../../domain/backup';
 import type { AvatarClaim } from '../../domain/avatars';
 import type { PushEventInput, PushStatus } from '../../domain/push';
+import type { BalancedTeamsProposal } from '../../domain/balancedTeams';
 
 /**
  * Porte verso l'esterno. Stato e feature dipendono solo da queste
@@ -107,6 +108,12 @@ export interface MatchRepository {
   setMatchSlot(matchId: string, playerId: string, slotId: string): Promise<void>;
   /** Sposta un esterno stabile (guest-1..guest-5); tutti i membri, slot liberi. */
   setGuestSlot(matchId: string, guestId: string, slotId: string): Promise<void>;
+  /**
+   * Applica in transazione la proposta squadre equilibrate 5v5:
+   * scrive slotOverrides/guestSlotOverrides/roleOverrides esistenti.
+   * Tutti i membri prima della fine partita; dopo solo admin.
+   */
+  applyBalancedTeams(matchId: string, proposal: BalancedTeamsProposal): Promise<void>;
   /** Modifica giorno/orario/campo; creatore non su conclusa, admin sempre. */
   updateMatchDetails(matchId: string, input: EditMatchInput): Promise<void>;
   /** Elimina partita e voti collegati; solo admin. */

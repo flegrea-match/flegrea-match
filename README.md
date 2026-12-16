@@ -71,11 +71,11 @@ Nelle card dell'elenco il titolo principale è la data, con tipologia
 5v5/8v8, ora, campo, fase e prossima azione. Una partita finisce un'ora
 dopo l'inizio anche se su Firestore resta `scheduled`; RSVP/formazione
 sono liberi fino a quel momento, poi si passa al tabellino. Gli avatar
-campione preinstallati sono 20 (POR: Donnarumma, Courtois, Neuer; DIF:
+campione preinstallati sono 21 (POR: Donnarumma, Courtois, Neuer; DIF:
 Van Dijk, Sergio Ramos, Maldini; EST: Vinícius Júnior, Lamine Yamal,
 Kvaratskhelia, Neymar, João Félix; CEN: Bellingham, Fabián Ruiz,
 De Bruyne; ATT: Haaland, Lautaro Martínez, Lewandowski, Messi, CR7,
-Mbappé) e sono unici: un campione appartiene a un solo membro e torna
+Mbappé, Mertens) e sono unici: un campione appartiene a un solo membro e torna
 libero se il proprietario cambia avatar. In Classifiche si ordina in
 modo decrescente per media fantavoto, media voto, gol fatti o presenze, mantenendo il
 filtro date. Beta 0.8 ha aggiunto MVP della partita (media più alta,
@@ -108,7 +108,7 @@ sheet o voto da 7.5) sono visibili a tutti in Profilo, Classifiche/popup
 e pagelle; ciascun designato dichiara le proprie parate clamorose/rigori
 quando gioca POR, creatore/admin possono correggerle. I portieri
 occasionali non hanno sezione.
-**Fantavoto Beta 0.9** = media voto pagelle + gol +0,25 ciascuno
+**Fantavoto Beta 1.0** = media voto pagelle + gol +0,25 ciascuno
 (bonus gol massimo +3,00) + MVP +0,50 + parate clamorose dei portieri
 fissi designati +0,25 ciascuna − autogol 0,50 ciascuno. Niente bonus
 assist/clean sheet/rigore parato/parate normali: clean sheet e rigori
@@ -125,6 +125,13 @@ dichiarazioni mancanti non blocca. Un eccesso resta invece un errore. Fantavoto 
 colori voto (<6 rosso, 6–6,5 giallo, >6,5 verde) in pagelle concluse,
 Top 5/Flop 5 giornata, Classifiche (ordinamento Fantavoto), popup,
 Profilo e immagine/testo WhatsApp.
+**Beta 1.0 divertimento**: carta giocatore stile FIFA in Profilo e
+popup Classifiche (overall trasparente da media voto, fantavoto, gol,
+forma, MVP e presenze; tier oro/argento/bronzo/crisi), squadre
+equilibrate automatiche 5v5 dal dettaglio partita (anteprima
+Bianchi/Neri con forza media e differenza, conferma di tutti i membri
+prima della fine) e pagella ironica condivisibile a pagelle concluse
+(MVP, cucchiaio di legno, bomber, muro e fantasma della serata).
 Pulsanti calendario `.ics` e
 Google Calendar (1 ora, Europe/Rome). Campo default creazione/sondaggio:
 **Innaro · solito · 5v5** (attiva WhatsApp Gennaro); Zeus e Maracanà sono
@@ -188,6 +195,7 @@ storage.rules      Storage non usato: accesso negato
 - [x] Beta 0.6: pagelle −/+, filtri Classifiche, 20 avatar, WhatsApp Gennaro Innaro
 - [x] Beta 0.7: Home con partita più vicina e countdown live, scheda giocatore popup da Classifiche
 - [x] Beta 0.8: MVP/forma/streak/confronto, sondaggi, calendario, Admin completo, pagelle segrete solo admin 3–12h, formazione per tutti i membri, Innaro default 5v5
+- [x] Beta 1.0: carte giocatore stile FIFA, squadre equilibrate automatiche 5v5, pagella ironica condivisibile, 21 avatar con Mertens e Kvaratskhelia aggiornato
 - [x] Beta 0.9: risultato creatore/admin, gol/autogol propri e somme per squadra, fantavoto con breakdown/Top5-Flop5, Pannello admin in Profilo con panoramica/forfait/pagelle a metà/correzioni tabellini, statistiche portieri fissi designati con badge Muro
 - [x] Altezza PWA iOS da viewport reale (`--app-height`) senza banda nera
 - [x] Avatar campione unici con claim Firestore transazionali

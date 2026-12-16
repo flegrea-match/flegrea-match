@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { FootballEmblem } from '../../components/ui/FootballEmblem';
+import { APP_VERSION_LABEL } from '../../domain/constants';
 
 export function LoginScreen() {
   const {
@@ -33,7 +34,7 @@ export function LoginScreen() {
 
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[12px] font-medium text-emerald-300 mb-2">
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Accesso Riservato ai Membri</span>
+            <span>Accesso Riservato ai Membri · {APP_VERSION_LABEL}</span>
           </div>
 
           <h1 className="text-3xl font-bold tracking-tight text-white">

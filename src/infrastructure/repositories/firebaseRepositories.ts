@@ -116,6 +116,7 @@ import type {
   UserProfile,
 } from '../../domain/types';
 import { getFirebaseAuth, getFirebaseDb } from '../firebase/client';
+import type { BalancedTeamsProposal } from '../../domain/balancedTeams';
 import type { Repositories, Unsubscribe } from './ports';
 
 function asError(error: unknown): Error {
@@ -1236,6 +1237,65 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
                     ...teamRecord(data.teamAssignments),
                     [guestId]: slot.team === 'black' ? 'teamB' : 'teamA',
                   },
+                  goalsOverrideReason: '',
+                  notificationVersion: nextNotificationVersion(data),
+                }
+              : {}),
+            updatedAt: serverTimestamp(),
+          });
+        });
+      },
+
+      async applyBalancedTeams(matchId, proposal: BalancedTeamsProposal) {
+        const actor = await currentActor();
+        const db = getFirebaseDb();
+        const ref = doc(db, 'matches', matchId);
+        await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists()) throw new Error('Partita non trovata.');
+          const data = snapshot.data();
+          if (data.status !== 'scheduled' || (matchIsEnded(data) && !isAdminEmail(actor.email))) {
+            throw new Error('La partita è terminata: solo l’admin può correggere squadre e slot.');
+          }
+          const mode: MatchMode = data.mode === '8v8' ? '8v8' : '5v5';
+          if (mode !== '5v5') throw new Error('Le squadre equilibrate valgono solo nel 5v5.');
+          const attendance = mapAttendance(data.attendance);
+          const guestCount = Math.min(5, Math.max(0, numberValue(data.guestCount)));
+          const selectedPlayerIds = selectedFromAttendance(mode, guestCount, attendance);
+          const proposalPlayerIds = Object.keys(proposal.slotOverrides).sort();
+          if (JSON.stringify(proposalPlayerIds) !== JSON.stringify([...selectedPlayerIds].sort())) {
+            throw new Error('Convocati cambiati: rigenera la proposta squadre equilibrate.');
+          }
+          const expectedGuestIds = Array.from({ length: guestCount }, (_, i) => `guest-${i + 1}`).sort();
+          if (JSON.stringify(Object.keys(proposal.guestSlotOverrides).sort()) !== JSON.stringify(expectedGuestIds)) {
+            throw new Error('Esterni cambiati: rigenera la proposta squadre equilibrate.');
+          }
+          const allSlotIds = [
+            ...Object.values(proposal.slotOverrides),
+            ...Object.values(proposal.guestSlotOverrides),
+          ];
+          if (new Set(allSlotIds).size !== allSlotIds.length || allSlotIds.some((slotId) => !getPitchSlot(mode, slotId))) {
+            throw new Error('Proposta squadre non valida: rigenerala.');
+          }
+          const roleOverrides: Record<string, Role> = {};
+          for (const [playerId, slotId] of Object.entries(proposal.slotOverrides)) {
+            const slot = getPitchSlot(mode, slotId);
+            if (slot) roleOverrides[playerId] = slot.role;
+          }
+          transaction.update(ref, {
+            slotOverrides: proposal.slotOverrides,
+            guestSlotOverrides: proposal.guestSlotOverrides,
+            roleOverrides,
+            ...(data.resultEntered === true
+              ? {
+                  teamAssignments: Object.fromEntries(
+                    Object.entries({ ...proposal.slotOverrides, ...proposal.guestSlotOverrides }).map(
+                      ([occupantId, slotId]) => [
+                        occupantId,
+                        getPitchSlot(mode, slotId)?.team === 'black' ? 'teamB' : 'teamA',
+                      ],
+                    ),
+                  ),
                   goalsOverrideReason: '',
                   notificationVersion: nextNotificationVersion(data),
                 }

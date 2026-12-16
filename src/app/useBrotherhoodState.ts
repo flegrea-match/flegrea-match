@@ -36,6 +36,7 @@ import { computePlayerInsights, type PlayerInsights } from '../domain/playerInsi
 import { getOpenVotingMatches, isVotingOpen } from '../domain/voting';
 import { getMatchPhase } from '../domain/matchPhase';
 import { computePlayerStats, rankPlayers, withPlayerHistories } from '../domain/stats';
+import type { BalancedTeamsProposal } from '../domain/balancedTeams';
 import type {
   AppTab,
   AuthUser,
@@ -990,6 +991,28 @@ export function useBrotherhoodState() {
         error instanceof Error && error.message
           ? error.message
           : 'Spostamento esterno non salvato. Riprova.',
+      );
+      return false;
+    } finally {
+      setSlotSavingMatchId(null);
+    }
+  };
+
+  const handleApplyBalancedTeams = async (
+    matchId: string,
+    proposal: BalancedTeamsProposal,
+  ): Promise<boolean> => {
+    if (!authUser) return false;
+    setSlotSavingMatchId(matchId);
+    try {
+      await repositories.matches.applyBalancedTeams(matchId, proposal);
+      triggerToast('Squadre equilibrate applicate: Bianchi e Neri aggiornati sul campo.');
+      return true;
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Squadre equilibrate non salvate. Riprova.',
       );
       return false;
     } finally {
@@ -1994,6 +2017,7 @@ export function useBrotherhoodState() {
     handleRsvpChange,
     handleMatchSlotChange,
     handleGuestSlotChange,
+    handleApplyBalancedTeams,
     handleGuestCountChange,
     handleUpdateMatch,
     handleDeleteMatch,

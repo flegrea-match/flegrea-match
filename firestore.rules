@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// FlegreaMatch Beta 0.9 — regole compatte e robuste.
+// FlegreaMatch Beta 1.0 — regole compatte e robuste.
 // La logica dettagliata resta nell'app/repository; qui proteggiamo
 // identità, admin, campi sensibili e proprietà dei dati personali.
 // Admin: domenico.colandrea007@gmail.com

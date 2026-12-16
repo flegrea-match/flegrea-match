@@ -142,7 +142,7 @@ finché l'utente sceglie preset/iniziale).
   l'8v8. Salvataggio transazionale e slot occupati non rubabili nel
   repository, `roleOverrides` aggiornato al ruolo derivato.
   Le scelte esplicite hanno precedenza, poi auto-assegnazione deterministica.
-- Permessi Beta 0.9 (`domain/matchManagement.ts`, `domain/admin.ts`, `domain/resultGoals.ts`,
+- Permessi Beta 1.0 (`domain/matchManagement.ts`, `domain/admin.ts`, `domain/resultGoals.ts`,
   `domain/voting.ts` + rules su email Auth): solo Domenico admin gestisce
   Pannello admin (pulsante in Profilo dopo modifica profilo, schermata separata full-screen con dock Admin inferiore Panoramica/Membri/Partite/Sondaggi/Pagelle e freccia indietro a Profilo; pulsante «i» in alto a destra solo con pagelle/MVP/fantavoto/Top-Flop; tab sotto
   header: Panoramica/Membri/Partite/Sondaggi/Pagelle), membri/
@@ -168,7 +168,7 @@ finché l'utente sceglie preset/iniziale).
   safe-area plausibili con lo schermo logico. HTML/body/root/AppShell
   usano la variabile e lo sfondo gradiente arriva al bordo inferiore;
   dock principale/Admin abbassate di circa 11px (`max(2px, safe-area - 3px)`, sopra home indicator) e padding contenuti ridotti in pari misura.
-- Flusso partita Beta 0.9: `scheduled` terminata → creatore/admin
+- Flusso partita Beta 1.0: `scheduled` terminata → creatore/admin
   segnano `score`, `resultEntered`, `resultEnteredAt` (solo prima volta),
   `playedPlayerIds`, `teamAssignments` e gol esterni espliciti → ogni
   giocante conferma gol/autogol/parate anche 0
@@ -191,7 +191,7 @@ finché l'utente sceglie preset/iniziale).
   push dedupe. Legacy voting senza deadline resta aperta. Chiusura
   anticipata/proroga solo prima scadenza, riapertura/reset/azzeramento
   votante sono correzioni avanzate Admin.
-- Portieri fissi Beta 0.9: `users/{uid}.isFixedGoalkeeper` è modificabile
+- Portieri fissi Beta 1.0: `users/{uid}.isFixedGoalkeeper` è modificabile
   solo dall'admin Domenico dal Pannello admin Membri, con toggle per
   membro: possono esserci più designati contemporaneamente. Ciascuno,
   quando occupa lo slot POR, dichiara le proprie chiavi
@@ -201,7 +201,7 @@ finché l'utente sceglie preset/iniziale).
   membri vedono clean sheet, gol subiti/media, parate clamorose, rigori parati e
   badge Muro (clean sheet o voto >=7.5) in Profilo, Classifiche/popup e
   pagelle; `domain/goalkeeper.ts` conta solo partite effettivamente concluse da POR.
-- Fantavoto Beta 0.9: `domain/fantavoto.ts` calcola voto base pagelle
+- Fantavoto Beta 1.0: `domain/fantavoto.ts` calcola voto base pagelle
   + gol +0,25 ciascuno (cap bonus gol +3,00) + MVP +0,50 + parate
   clamorose dei portieri fissi designati +0,25 ciascuna - autogol 0,50
   ciascuno, con breakdown per linea. Nessun bonus assist/clean sheet/
@@ -209,6 +209,23 @@ finché l'utente sceglie preset/iniziale).
   ordinamento Classifiche Fantavoto, Top 5/Flop 5 nel dettaglio a
   pagelle chiuse, colori voto condivisi e modello condivisione
   WhatsApp ordinato per fantavoto con autogol nel dettaglio.
+- Divertimento Beta 1.0, senza nuovi campi Firestore:
+  `domain/playerCard.ts` deriva carta giocatore stile FIFA (overall
+  40-99 da media voto 35%, media fantavoto 30%, gol/partita 15%,
+  forma ultime 5 10%, MVP/partita 5%, presenze 5%; ritiro verso 65
+  con poche presenze, provvisoria senza presenze; tier oro >=80,
+  argento >=70, bronzo >=60, crisi <60 o forma <5,5) mostrata da
+  `components/ui/PlayerCard.tsx` in popup Classifiche e Profilo.
+  `domain/balancedTeams.ts` propone squadre 5v5 equilibrate con
+  ricerca esaustiva deterministica su ripartizioni e slot
+  (forza overall + penalità ruolo/portiere, esterni neutri 65);
+  anteprima in dettaglio e conferma `applyBalancedTeams` in
+  transazione su slotOverrides/guestSlotOverrides/roleOverrides
+  esistenti, tutti i membri prima della fine partita.
+  `domain/shareFunnyPagelle.ts` + `infrastructure/share/funnyPagelleImage.ts`
+  generano la pagella ironica PNG (MVP, cucchiaio di legno, bomber,
+  muro/portiere, fantasma, frase deterministica) solo da medie
+  rivelate a pagelle concluse, nessun voto singolo.
 - Insight Beta 0.8/0.9: `domain/playerInsights.ts` deriva MVP (media più alta,
   spareggio gol, condiviso a parità), forma ultime 5, miglior voto, streak
   e testa a testa 5v5 solo con slot espliciti di entrambi.
@@ -246,7 +263,7 @@ finché l'utente sceglie preset/iniziale).
   (`GENNARO_WHATSAPP_NUMBER` in `domain/constants.ts`, formato wa.me
   con sole cifre) con messaggio oggi/stasera oppure giorno della
   settimana italiano, data e ora. Numero vuoto = nessun link rotto.
-- Avatar campione unici: 20 preset con ruolo suggerito
+- Avatar campione unici: 21 preset con ruolo suggerito
   POR/DIF/EST/CEN/ATT in `domain/avatars.ts` (file statici
   `public/avatars/*.webp` 512×512); un preset appartiene a un solo
   utente tramite

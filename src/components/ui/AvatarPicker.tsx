@@ -30,7 +30,7 @@ export function AvatarPicker({
         Scegli un campione
       </p>
       <p className="text-[11px] leading-snug text-slate-400 mb-3 text-center">
-        20 campioni per ruolo. Ogni campione può appartenere a un solo membro.
+        {AVATAR_PRESETS.length} campioni per ruolo. Ogni campione può appartenere a un solo membro.
       </p>
       <div className="grid grid-cols-4 gap-x-2 gap-y-3">
         {AVATAR_PRESETS.map((preset) => {

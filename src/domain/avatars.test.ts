@@ -14,10 +14,10 @@ const claims: AvatarClaim[] = [
 ];
 
 describe('avatar preset unici', () => {
-  it('ha 20 preset con id/src univoci e ruolo suggerito per ruolo', () => {
-    expect(AVATAR_PRESETS).toHaveLength(20);
-    expect(new Set(AVATAR_PRESETS.map((preset) => preset.id)).size).toBe(20);
-    expect(new Set(AVATAR_PRESETS.map((preset) => preset.src)).size).toBe(20);
+  it('ha 21 preset con id/src univoci e ruolo suggerito per ruolo', () => {
+    expect(AVATAR_PRESETS).toHaveLength(21);
+    expect(new Set(AVATAR_PRESETS.map((preset) => preset.id)).size).toBe(21);
+    expect(new Set(AVATAR_PRESETS.map((preset) => preset.src)).size).toBe(21);
     for (const role of ['POR', 'DIF', 'EST', 'CEN', 'ATT'] as const) {
       expect(AVATAR_PRESETS.some((preset) => preset.role === role)).toBe(true);
     }
@@ -26,6 +26,11 @@ describe('avatar preset unici', () => {
       role: 'POR',
     });
     expect(avatarPresetFromUrl('/avatars/haaland.webp')?.role).toBe('ATT');
+    expect(avatarPresetFromUrl('/avatars/mertens.webp')).toMatchObject({
+      id: 'mertens',
+      label: 'Mertens',
+      role: 'ATT',
+    });
   });
 
   it('riconosce solo i preset preinstallati, non foto personali o gradiente', () => {

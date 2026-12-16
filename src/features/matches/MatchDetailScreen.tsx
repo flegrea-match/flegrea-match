@@ -25,6 +25,7 @@ import { MatchVotingSection } from '../voting/MatchVotingSection';
 import { MatchManagementSection } from './MatchManagementSection';
 import { MatchPitch } from './MatchPitch';
 import { ShareFormationButton } from './ShareFormationButton';
+import { BalancedTeamsButton } from './BalancedTeamsButton';
 import { MatchVideoSection } from './MatchVideoSection';
 import { ResultGoalsSection } from './ResultGoalsSection';
 import { voteColorClass } from '../../domain/voteColor';
@@ -219,6 +220,15 @@ export function MatchDetailScreen() {
             }
           />
 
+          {match.mode === '5v5' && match.status === 'scheduled' && (!state.isEnded || isAdmin) && (
+            <div className="mt-3">
+              <BalancedTeamsButton
+                match={match}
+                players={pitchPlayers}
+                disabled={slotSavingMatchId === match.id}
+              />
+            </div>
+          )}
           <div className="mt-3">
             <ShareFormationButton match={match} players={pitchPlayers} />
           </div>

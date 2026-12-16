@@ -41,6 +41,15 @@ const SECTIONS: RulesSection[] = [
     title: 'Top 5 e Flop 5',
     items: [
       'A pagelle chiuse vengono mostrati Top 5 e Flop 5 per fantavoto della partita.',
+      'Puoi condividere anche la pagella ironica: MVP, cucchiaio di legno, bomber, muro e fantasma della serata.',
+    ],
+  },
+  {
+    title: 'Carta giocatore',
+    items: [
+      'Overall da 40 a 99 derivato da media voto (35%), media fantavoto (30%), gol a partita (15%), forma ultime 5 (10%), MVP a partita (5%) e presenze (5%).',
+      'Con poche presenze l’overall resta vicino al neutro 65; senza presenze è provvisorio.',
+      'Carta Oro da 80, Argento da 70, Bronzo da 60; sotto 60 o forma recente sotto 5,5 è Carta Crisi.',
     ],
   },
 ];

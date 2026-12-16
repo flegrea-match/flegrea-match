@@ -3,6 +3,7 @@ import { Check, Scale, Shield, Trophy, X } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
 import { PlayerInsightsCard } from '../../components/ui/PlayerInsightsCard';
+import { PlayerCard } from '../../components/ui/PlayerCard';
 import { GoalkeeperStatsCard, MuroBadge } from '../../components/ui/GoalkeeperStatsCard';
 import { computeHeadToHead, type PlayerInsights } from '../../domain/playerInsights';
 import { isAdminEmail } from '../../domain/matchManagement';
@@ -72,11 +73,14 @@ function PlayerInfoPopup({
           <X className="h-4 w-4" />
         </button>
 
-        <PlayerAvatar
+        <PlayerCard
           name={player.name}
+          jerseyNumber={player.jerseyNumber}
+          favoriteRoles={player.favoriteRoles}
           color={player.color}
-          avatarUrl={player.avatarUrl || undefined}
-          className="mx-auto h-28 w-28 text-4xl shadow-2xl ring-2 ring-emerald-300/50"
+          avatarUrl={player.avatarUrl}
+          stats={player.stats}
+          form={insights?.form ?? []}
         />
         <h3 id="player-popup-name" className="mt-4 break-words px-8 text-xl font-extrabold tracking-tight text-white">
           #{player.jerseyNumber} {player.name}

@@ -37,6 +37,7 @@ export const AVATAR_PRESETS: readonly AvatarPreset[] = [
   { id: 'messi', label: 'Messi', src: '/avatars/messi.webp', role: 'ATT' },
   { id: 'cristiano-ronaldo', label: 'CR7', src: '/avatars/cristiano-ronaldo.webp', role: 'ATT' },
   { id: 'mbappe', label: 'Mbappé', src: '/avatars/mbappe.webp', role: 'ATT' },
+  { id: 'mertens', label: 'Mertens', src: '/avatars/mertens.webp', role: 'ATT' },
 ] as const;
 
 export interface AvatarClaim {

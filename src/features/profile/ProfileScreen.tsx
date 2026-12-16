@@ -2,6 +2,7 @@ import { Bell, BellOff, BellRing, ChevronRight, LogOut, Send, ShieldCheck } from
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { AvatarPicker } from '../../components/ui/AvatarPicker';
 import { PlayerInsightsCard } from '../../components/ui/PlayerInsightsCard';
+import { PlayerCard } from '../../components/ui/PlayerCard';
 import { GoalkeeperStatsCard, MuroBadge } from '../../components/ui/GoalkeeperStatsCard';
 import { AVATAR_GRADIENTS } from '../../domain/constants';
 import { formatFantavoto } from '../../domain/fantavoto';
@@ -67,6 +68,18 @@ export function ProfileScreen() {
                   {profile?.isFixedGoalkeeper && (
                     <MuroBadge count={myStats.goalkeeper?.muroCount} />
                   )}
+                </div>
+
+                <div className="mt-4 text-left">
+                  <PlayerCard
+                    name={profile?.name || 'Membro Brotherhood'}
+                    jerseyNumber={profile?.jerseyNumber ?? 0}
+                    favoriteRoles={profile?.favoriteRoles ?? []}
+                    color={avatarGradient}
+                    avatarUrl={avatarPreview}
+                    stats={myStats}
+                    form={myInsights?.form ?? []}
+                  />
                 </div>
 
                 <div className="mt-4 grid grid-cols-3 gap-2 rounded-3xl bg-black/25 border border-white/10 p-4">
