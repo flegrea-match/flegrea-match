@@ -8,6 +8,10 @@ describe('changelog', () => {
     expect(titles).toContain('Carte giocatore');
     expect(titles).toContain('Squadre equilibrate');
     expect(titles).toContain('Pagella ironica');
+    const descriptions = CHANGELOG[0].items.map((item) => item.description).join(' ');
+    expect(descriptions).toContain('scheda giocatore in Classifiche');
+    expect(descriptions).toContain('Profilo resta compatto');
+    expect(descriptions).not.toContain('Profilo → Valuta compagni');
   });
 
   it('ogni voce ha versione, titolo e contenuti leggibili', () => {

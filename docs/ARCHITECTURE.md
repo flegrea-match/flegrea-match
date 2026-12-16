@@ -239,7 +239,7 @@ finché l'utente sceglie preset/iniziale).
   senza voti, tier oro >=80/argento >=70/bronzo >=60/crisi <60.
   Repository realtime; lettura membri attivi per aggregazione client,
   UI mostra solo media aritmetica e numero votanti, mai voti singoli altrui.
-  Editor slider in popup Classifiche e Profilo → Valuta compagni;
+  Editor slider solo nel popup/scheda giocatore di Classifiche; Profilo compatto senza sezione Valuta compagni;
   admin azzera valutazioni ricevute/date da Pannello admin → Membri.
   Backup admin v3 include cardRatings. Regole Firestore da pubblicare
   prima del codice.
