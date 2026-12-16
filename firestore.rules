@@ -297,6 +297,74 @@ service cloud.firestore {
       }
     }
 
+
+    // Carte FIFA votate dai compagni: un documento per coppia
+    // votante-target. Lettura membri attivi solo per aggregare la
+    // media aritmetica lato app; l'interfaccia non espone i voti singoli.
+    match /cardRatings/{ratingId} {
+      function profileData(uid) {
+        return get(/databases/$(database)/documents/users/$(uid)).data;
+      }
+      function activeProfile(uid) {
+        return exists(/databases/$(database)/documents/users/$(uid))
+          && profileData(uid).get('groupId', '') == 'brotherhood'
+          && profileData(uid).get('isProfileCompleted', false) == true
+          && profileData(uid).get('suspended', false) == false;
+      }
+      function targetIsGoalkeeper() {
+        return profileData(request.resource.data.targetUid)
+            .get('isFixedGoalkeeper', false) == true
+          || profileData(request.resource.data.targetUid)
+            .get('favoriteRoles', []).size() > 0
+            && profileData(request.resource.data.targetUid)
+              .get('favoriteRoles', [])[0] == 'POR';
+      }
+      function validValue(value) {
+        return value is int && value >= 40 && value <= 99;
+      }
+      function validValues() {
+        return request.resource.data.get('values', {}) is map
+          && (request.resource.data.get('kind', '') == 'goalkeeper'
+            ? request.resource.data.values.keys().hasOnly(['TUF','PRE','RIN','RIF','VEL','POS'])
+              && request.resource.data.values.keys().hasAll(['TUF','PRE','RIN','RIF','VEL','POS'])
+              && validValue(request.resource.data.values.TUF)
+              && validValue(request.resource.data.values.PRE)
+              && validValue(request.resource.data.values.RIN)
+              && validValue(request.resource.data.values.RIF)
+              && validValue(request.resource.data.values.VEL)
+              && validValue(request.resource.data.values.POS)
+            : request.resource.data.get('kind', '') == 'outfield'
+              && request.resource.data.values.keys().hasOnly(['VEL','TIR','PAS','DRI','DIF','FIS'])
+              && request.resource.data.values.keys().hasAll(['VEL','TIR','PAS','DRI','DIF','FIS'])
+              && validValue(request.resource.data.values.VEL)
+              && validValue(request.resource.data.values.TIR)
+              && validValue(request.resource.data.values.PAS)
+              && validValue(request.resource.data.values.DRI)
+              && validValue(request.resource.data.values.DIF)
+              && validValue(request.resource.data.values.FIS));
+      }
+      function validCardRating() {
+        return request.resource.data.keys().hasOnly([
+            'groupId', 'voterUid', 'targetUid', 'kind', 'values',
+            'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.get('groupId', '') == 'brotherhood'
+          && request.resource.data.get('voterUid', '') == request.auth.uid
+          && request.resource.data.get('targetUid', '') is string
+          && request.resource.data.targetUid != request.auth.uid
+          && ratingId == request.auth.uid + '_' + request.resource.data.targetUid
+          && activeProfile(request.auth.uid)
+          && activeProfile(request.resource.data.targetUid)
+          && (request.resource.data.get('kind', '') == 'goalkeeper') == targetIsGoalkeeper()
+          && validValues();
+      }
+
+      allow read: if isActive();
+      allow create, update: if isActive() && validCardRating();
+      allow delete: if isAdmin()
+        || (isActive() && resource.data.get('voterUid', '') == request.auth.uid);
+    }
+
     // Sondaggi: ogni membro attivo crea/ricrea a proprio nome (uno per
     // tipo prossima partita, id deterministico lato app); chiusura ed
     // eliminazione creatore o admin; voto solo propria chiave.
