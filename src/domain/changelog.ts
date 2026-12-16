@@ -37,7 +37,12 @@ export const CHANGELOG: ChangelogEntry[] = [
       {
         title: 'Nuovi avatar',
         description:
-          'Mertens entra tra i campioni selezionabili (21 avatar unici) e Kvaratskhelia è stato aggiornato con un’inquadratura più zoommata.',
+          'Mertens e Hamšík entrano tra i campioni selezionabili (22 avatar unici) e Kvaratskhelia è stato aggiornato con un’inquadratura più zoommata.',
+      },
+      {
+        title: 'Elimina membro in Admin',
+        description:
+          'Da Pannello admin → Membri l’admin può eliminare un membro dall’app con conferma forte: via profilo, avatar, valutazioni carta, push, convocazioni future e riferimenti a sondaggi/passaggi aperti, senza toccare partite e pagelle storiche. L’account Firebase Auth va poi eliminato separatamente in Console.',
       },
       {
         title: 'Novità sempre a portata di mano',

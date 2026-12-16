@@ -14,10 +14,10 @@ const claims: AvatarClaim[] = [
 ];
 
 describe('avatar preset unici', () => {
-  it('ha 21 preset con id/src univoci e ruolo suggerito per ruolo', () => {
-    expect(AVATAR_PRESETS).toHaveLength(21);
-    expect(new Set(AVATAR_PRESETS.map((preset) => preset.id)).size).toBe(21);
-    expect(new Set(AVATAR_PRESETS.map((preset) => preset.src)).size).toBe(21);
+  it('ha 22 preset con id/src univoci e ruolo suggerito per ruolo', () => {
+    expect(AVATAR_PRESETS).toHaveLength(22);
+    expect(new Set(AVATAR_PRESETS.map((preset) => preset.id)).size).toBe(22);
+    expect(new Set(AVATAR_PRESETS.map((preset) => preset.src)).size).toBe(22);
     for (const role of ['POR', 'DIF', 'EST', 'CEN', 'ATT'] as const) {
       expect(AVATAR_PRESETS.some((preset) => preset.role === role)).toBe(true);
     }
@@ -30,6 +30,11 @@ describe('avatar preset unici', () => {
       id: 'mertens',
       label: 'Mertens',
       role: 'ATT',
+    });
+    expect(avatarPresetFromUrl('/avatars/hamsik.webp')).toMatchObject({
+      id: 'hamsik',
+      label: 'Hamšík',
+      role: 'CEN',
     });
   });
 

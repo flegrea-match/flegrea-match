@@ -23,6 +23,7 @@ import {
   where,
   type DocumentData,
   type QueryDocumentSnapshot,
+  type WriteBatch,
 } from 'firebase/firestore';
 import {
   AVATAR_PRESETS,
@@ -90,6 +91,13 @@ import {
 import { canChooseBroadcastDriver, canRequestRide, canRespondToBroadcast } from '../../domain/carpool';
 import { validateGoalkeeperDeclaration } from '../../domain/goalkeeper';
 import {
+  canAdminDeleteMember,
+  cleanFutureMatchForDeletedMember,
+  cleanGroupMemberIds,
+  cleanOpenPollVotesForDeletedMember,
+  cleanRideRequestForDeletedMember,
+} from '../../domain/memberDeletion';
+import {
   completeVoterIdsFromVotes,
   computeFinalMatchVotes,
   isVotingExpired,
@@ -126,7 +134,11 @@ import {
   validateCardRatingValues,
   type CardRating,
 } from '../../domain/playerCard';
-import type { Repositories, Unsubscribe } from './ports';
+import type {
+  AdminDeleteMemberSummary,
+  Repositories,
+  Unsubscribe,
+} from './ports';
 
 function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error('Errore imprevisto. Riprova.');
@@ -897,6 +909,167 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             });
           }
         });
+      },
+
+      async adminDeleteMember(uid): Promise<AdminDeleteMemberSummary> {
+        const actor = await currentActor();
+        const db = getFirebaseDb();
+        const profileRef = doc(db, 'users', uid);
+        const profileSnapshot = await getDoc(profileRef);
+        if (!profileSnapshot.exists()) throw new Error('Profilo membro non trovato.');
+        const profile = mapProfile(uid, profileSnapshot.data());
+        if (
+          !canAdminDeleteMember({
+            actorUid: actor.uid,
+            actorEmail: actor.email,
+            targetUid: uid,
+            targetEmail: profile.email,
+          })
+        ) {
+          throw new Error('Solo l’admin Domenico può eliminare un altro membro.');
+        }
+        if (profile.groupId !== 'brotherhood') {
+          throw new Error('Profilo non appartenente al gruppo Brotherhood.');
+        }
+
+        const [
+          groupSnapshot,
+          avatarClaimsSnapshot,
+          cardRatingsGivenSnapshot,
+          cardRatingsReceivedSnapshot,
+          pushSubscriptionsSnapshot,
+          matchesSnapshot,
+          pollsSnapshot,
+          notificationEventsSnapshot,
+        ] = await Promise.all([
+          getDoc(doc(db, 'groups', 'brotherhood')),
+          getDocs(query(collection(db, 'avatarClaims'), where('uid', '==', uid))),
+          getDocs(query(collection(db, 'cardRatings'), where('voterUid', '==', uid))),
+          getDocs(query(collection(db, 'cardRatings'), where('targetUid', '==', uid))),
+          getDocs(query(collection(db, 'pushSubscriptions'), where('uid', '==', uid))),
+          getDocs(query(collection(db, 'matches'), where('groupId', '==', 'brotherhood'))),
+          getDocs(query(collection(db, 'polls'), where('groupId', '==', 'brotherhood'))),
+          getDocs(query(collection(db, 'notificationEvents'), where('uid', '==', uid))),
+        ]);
+
+        const operations: Array<(batch: WriteBatch) => void> = [];
+        const summary: AdminDeleteMemberSummary = {
+          avatarClaims: avatarClaimsSnapshot.size,
+          cardRatings: 0,
+          pushSubscriptions: pushSubscriptionsSnapshot.size,
+          futureMatches: 0,
+          openPolls: 0,
+          carpoolDocuments: 0,
+        };
+
+        avatarClaimsSnapshot.docs.forEach((item) =>
+          operations.push((batch) => batch.delete(item.ref)),
+        );
+
+        const cardRatingRefs = new Map(
+          [...cardRatingsGivenSnapshot.docs, ...cardRatingsReceivedSnapshot.docs].map(
+            (item) => [item.ref.path, item.ref],
+          ),
+        );
+        summary.cardRatings = cardRatingRefs.size;
+        cardRatingRefs.forEach((ref) =>
+          operations.push((batch) => batch.delete(ref)),
+        );
+
+        pushSubscriptionsSnapshot.docs.forEach((item) =>
+          operations.push((batch) => batch.delete(item.ref)),
+        );
+        notificationEventsSnapshot.docs.forEach((item) =>
+          operations.push((batch) => batch.delete(item.ref)),
+        );
+
+        if (groupSnapshot.exists()) {
+          const memberIds = stringArray(groupSnapshot.data().memberIds);
+          const nextMemberIds = cleanGroupMemberIds(memberIds, uid);
+          if (nextMemberIds.length !== memberIds.length) {
+            operations.push((batch) =>
+              batch.update(groupSnapshot.ref, {
+                memberIds: nextMemberIds,
+                updatedAt: serverTimestamp(),
+              }),
+            );
+          }
+        }
+
+        // Solo partite non terminate: storico, tabellini e pagelle
+        // concluse restano esattamente come sono stati giocati/votati.
+        matchesSnapshot.docs.forEach((matchDoc) => {
+          const cleanup = cleanFutureMatchForDeletedMember(mapMatch(matchDoc), uid);
+          if (!cleanup) return;
+          summary.futureMatches += 1;
+          operations.push((batch) =>
+            batch.update(matchDoc.ref, {
+              ...cleanup,
+              updatedAt: serverTimestamp(),
+            }),
+          );
+        });
+
+        const openPolls = pollsSnapshot.docs
+          .map((pollDoc) => ({ pollDoc, poll: mapPoll(pollDoc) }))
+          .filter(({ poll }) => poll.status === 'open');
+        await Promise.all(
+          openPolls.map(async ({ pollDoc, poll }) => {
+            const nextVotes = cleanOpenPollVotesForDeletedMember(poll, uid);
+            if (nextVotes) {
+              summary.openPolls += 1;
+              operations.push((batch) =>
+                batch.update(pollDoc.ref, {
+                  votes: nextVotes,
+                  updatedAt: serverTimestamp(),
+                }),
+              );
+            }
+
+            const [driversSnapshot, requestsSnapshot] = await Promise.all([
+              getDocs(collection(db, 'polls', pollDoc.id, 'carDrivers')),
+              getDocs(collection(db, 'polls', pollDoc.id, 'rideRequests')),
+            ]);
+            driversSnapshot.docs
+              .filter((driverDoc) => driverDoc.id === uid)
+              .forEach((driverDoc) => {
+                summary.carpoolDocuments += 1;
+                operations.push((batch) => batch.delete(driverDoc.ref));
+              });
+            requestsSnapshot.docs.forEach((requestDoc) => {
+              const request = mapRideRequest(requestDoc);
+              if (!request) return;
+              const cleanup = cleanRideRequestForDeletedMember(request, uid);
+              if (!cleanup) return;
+              summary.carpoolDocuments += 1;
+              if (cleanup.action === 'delete') {
+                operations.push((batch) => batch.delete(requestDoc.ref));
+              } else {
+                operations.push((batch) =>
+                  batch.update(requestDoc.ref, {
+                    driverUid: cleanup.driverUid,
+                    status: cleanup.status,
+                    responses: cleanup.responses,
+                    version: cleanup.version,
+                    updatedAt: serverTimestamp(),
+                  }),
+                );
+              }
+            });
+          }),
+        );
+
+        // Batch da massimo 400 operazioni. Il profilo si elimina per
+        // ultimo: se una pulizia fallisce, il membro resta visibile in
+        // Admin e l'operazione si può riprovare senza riferimenti orfani
+        // impossibili da raggiungere dall'interfaccia.
+        for (let index = 0; index < operations.length; index += 400) {
+          const batch = writeBatch(db);
+          operations.slice(index, index + 400).forEach((operation) => operation(batch));
+          await batch.commit();
+        }
+        await deleteDoc(profileRef);
+        return summary;
       },
     },
 

@@ -41,6 +41,15 @@ export type EnsureAvatarClaimResult =
   | 'occupied-by-other'
   | 'not-preset';
 
+export interface AdminDeleteMemberSummary {
+  avatarClaims: number;
+  cardRatings: number;
+  pushSubscriptions: number;
+  futureMatches: number;
+  openPolls: number;
+  carpoolDocuments: number;
+}
+
 export interface ProfileRepository {
   observeProfile(
     uid: string,
@@ -77,6 +86,12 @@ export interface ProfileRepository {
   adminSetSuspended(uid: string, suspended: boolean): Promise<void>;
   /** Solo admin Domenico: attiva/disattiva un portiere fisso senza toccare gli altri. */
   adminSetFixedGoalkeeper(uid: string, enabled: boolean): Promise<void>;
+  /**
+   * Solo admin, mai sé stesso/admin: elimina profilo e riferimenti
+   * attivi/futuri. Partite/pagelle storiche restano intatte; account
+   * Firebase Auth va eliminato separatamente in Console.
+   */
+  adminDeleteMember(uid: string): Promise<AdminDeleteMemberSummary>;
 }
 
 export interface PlayerRepository {

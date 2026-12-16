@@ -1899,6 +1899,13 @@ export function useBrotherhoodState() {
       const count = await repositories.cardRatings.adminResetCardRatings(filter);
       triggerToast(`${count} valutazioni carta azzerate (${label}).`);
     }, 'Valutazioni carta azzerate.');
+  const handleAdminDeleteMember = (uid: string, name: string) =>
+    runAdminAction(async () => {
+      const summary = await repositories.profiles.adminDeleteMember(uid);
+      triggerToast(
+        `${name} eliminato dall’app: avatar ${summary.avatarClaims}, valutazioni carta ${summary.cardRatings}, push ${summary.pushSubscriptions}, partite future ${summary.futureMatches}, sondaggi aperti ${summary.openPolls}. Elimina ora anche l’account in Firebase Console → Authentication.`,
+      );
+    }, 'Membro eliminato dall’app.');
   const handleAdminSendPasswordReset = (emailAddress: string) =>
     runAdminAction(
       () => repositories.auth.sendPasswordReset(emailAddress),
@@ -2120,6 +2127,7 @@ export function useBrotherhoodState() {
     handleAdminSetSuspended,
     handleAdminSetFixedGoalkeeper,
     handleAdminResetCardRatings,
+    handleAdminDeleteMember,
     handleAdminSendPasswordReset,
     handleAdminUpdateMatchFormat,
     handleAdminCorrectMatch,

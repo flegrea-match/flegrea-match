@@ -42,7 +42,8 @@ transazione e senza rubare slot occupati o creare duplicati. Gli esterni
 hanno identità stabile (`guest-1`..`guest-5`). Domenico
 (`domenico.colandrea007@gmail.com`) è l'unico admin: sezione Admin in
 Profilo per membri (nome/numero/ruoli, libera avatar, sospendi/riattiva,
-reset password via email), partite (giorno/ora/campo/formato sicuro,
+reset password via email, elimina membro dall’app con conferma forte),
+partite (giorno/ora/campo/formato sicuro,
 correzioni presenze/giocanti/gol/risultato, elimina), sondaggi e pagelle. Il pulsante «Pannello admin» in Profilo apre una schermata separata full-screen con dock Admin (Panoramica, Membri, Partite, Sondaggi, Pagelle) e freccia indietro verso Profilo; in alto a destra il pulsante «i» apre solo pagelle, MVP, fantavoto e Top/Flop.
 Flusso unico con fase derivata coerente in Home, Partite, dettaglio e
 Admin: **Da giocare → In corso → Risultato da segnare → Gol da
@@ -71,10 +72,10 @@ Nelle card dell'elenco il titolo principale è la data, con tipologia
 5v5/8v8, ora, campo, fase e prossima azione. Una partita finisce un'ora
 dopo l'inizio anche se su Firestore resta `scheduled`; RSVP/formazione
 sono liberi fino a quel momento, poi si passa al tabellino. Gli avatar
-campione preinstallati sono 21 (POR: Donnarumma, Courtois, Neuer; DIF:
+campione preinstallati sono 22 (POR: Donnarumma, Courtois, Neuer; DIF:
 Van Dijk, Sergio Ramos, Maldini; EST: Vinícius Júnior, Lamine Yamal,
 Kvaratskhelia, Neymar, João Félix; CEN: Bellingham, Fabián Ruiz,
-De Bruyne; ATT: Haaland, Lautaro Martínez, Lewandowski, Messi, CR7,
+De Bruyne, Hamšík; ATT: Haaland, Lautaro Martínez, Lewandowski, Messi, CR7,
 Mbappé, Mertens) e sono unici: un campione appartiene a un solo membro e torna
 libero se il proprietario cambia avatar. In Classifiche si ordina in
 modo decrescente per fantavoto (predefinito), overall carta, media voto, gol o presenze,
@@ -134,6 +135,15 @@ equilibrate automatiche 5v5 dal dettaglio partita (anteprima
 Bianchi/Neri con forza media e differenza, conferma di tutti i membri
 prima della fine) e pagella ironica condivisibile a pagelle concluse
 (MVP, cucchiaio di legno, bomber, muro e fantasma della serata).
+**Elimina membro (solo admin)**: da Pannello admin → Membri, con nome/email
+e digitazione dell’email per confermare. Prima scarica il backup admin.
+La pulizia rimuove profilo, `avatarClaims`, `cardRatings` date/ricevute,
+`pushSubscriptions`, uid da `groups/brotherhood.memberIds`, convocazioni/
+slot/ruoli solo nelle partite non terminate (lista d’attesa promossa),
+voti nei sondaggi aperti e riferimenti autista/passeggero nei passaggi
+aperti. Non cancella partite terminate/concluse, tabellini o voti pagelle
+storici e non altera le statistiche degli altri. L’account Firebase Auth
+va eliminato separatamente in Firebase Console → Authentication.
 Pulsanti calendario `.ics` e
 Google Calendar (1 ora, Europe/Rome). Campo default creazione/sondaggio:
 **Innaro · solito · 5v5** (attiva WhatsApp Gennaro); Zeus e Maracanà sono
@@ -197,7 +207,7 @@ storage.rules      Storage non usato: accesso negato
 - [x] Beta 0.6: pagelle −/+, filtri Classifiche, 20 avatar, WhatsApp Gennaro Innaro
 - [x] Beta 0.7: Home con partita più vicina e countdown live, scheda giocatore popup da Classifiche
 - [x] Beta 0.8: MVP/forma/streak/confronto, sondaggi, calendario, Admin completo, pagelle segrete solo admin 3–12h, formazione per tutti i membri, Innaro default 5v5
-- [x] Beta 1.0: carte giocatore stile FIFA, squadre equilibrate automatiche 5v5, pagella ironica condivisibile, 21 avatar con Mertens e Kvaratskhelia aggiornato
+- [x] Beta 1.0: carte giocatore stile FIFA, squadre equilibrate automatiche 5v5, pagella ironica condivisibile, 22 avatar con Mertens, Hamšík e Kvaratskhelia aggiornato
 - [x] Beta 0.9: risultato creatore/admin, gol/autogol propri e somme per squadra, fantavoto con breakdown/Top5-Flop5, Pannello admin in Profilo con panoramica/forfait/pagelle a metà/correzioni tabellini, statistiche portieri fissi designati con badge Muro
 - [x] Altezza PWA iOS da viewport reale (`--app-height`) senza banda nera
 - [x] Avatar campione unici con claim Firestore transazionali

@@ -162,6 +162,27 @@ finché l'utente sceglie preset/iniziale).
   (`antoniopalumb34@gmail.com`, `domain/youtubeLinks.ts`) scrive
   `youtubeLinks` (max 10, URL canonici, embed youtube-nocookie); admin e
   altri membri possono solo vedere/aprire i video.
+- Eliminazione membro Beta 1.0 (`domain/memberDeletion.ts` +
+  `profiles.adminDeleteMember`): solo admin Domenico, mai sé stesso o
+  account admin, conferma forte con nome/email e digitazione email in
+  Pannello admin → Membri. Prima va scaricato il backup admin v3
+  (include utenti, avatarClaims, gruppi, partite/voti conclusi, sondaggi/
+  passaggi e cardRatings; esclude push/Auth). Repository raccoglie i
+  riferimenti e li pulisce in batch da massimo 400 operazioni, profilo
+  `users/{uid}` per ultimo per poter ritentare in caso di errore:
+  `avatarClaims` del membro, `cardRatings` date/ricevute,
+  `pushSubscriptions`, `notificationEvents` propri,
+  `groups/brotherhood.memberIds`, attendance/selected/slot/role/team
+  solo in partite `scheduled` non terminate con promozione lista
+  d’attesa, voti solo in sondaggi aperti, `carDrivers` e
+  `rideRequests`/responses nei passaggi aperti. Partite terminate,
+  voting/completed, tabellini e `matches/{id}/votes` storici non sono
+  mai toccati. Account Firebase Auth resta separato e va eliminato in
+  Console; senza quel passaggio l’utente potrebbe rifare onboarding.
+  Rules compatte: delete `users` solo admin/non sé/non email admin,
+  update `groups` solo admin su `memberIds/updatedAt`; le altre delete/
+  update admin esistenti coprono la pulizia. Regole da pubblicare prima
+  del codice.
 - Altezza PWA iOS: `src/appHeight.ts` misura innerHeight,
   visualViewport e clientHeight, aggiorna `--app-height` su
   resize/orientation/visualViewport e, in standalone, colma scarti
@@ -269,7 +290,7 @@ finché l'utente sceglie preset/iniziale).
   (`GENNARO_WHATSAPP_NUMBER` in `domain/constants.ts`, formato wa.me
   con sole cifre) con messaggio oggi/stasera oppure giorno della
   settimana italiano, data e ora. Numero vuoto = nessun link rotto.
-- Avatar campione unici: 21 preset con ruolo suggerito
+- Avatar campione unici: 22 preset con ruolo suggerito
   POR/DIF/EST/CEN/ATT in `domain/avatars.ts` (file statici
   `public/avatars/*.webp` 512×512); un preset appartiene a un solo
   utente tramite

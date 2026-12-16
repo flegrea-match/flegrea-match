@@ -100,7 +100,12 @@ service cloud.firestore {
           && request.resource.data.get('isFixedGoalkeeper', false)
             == resource.data.get('isFixedGoalkeeper', false));
 
-      allow delete: if false;
+      // Eliminazione membro: solo admin, mai sé stesso/account admin.
+      // Il repository pulisce prima riferimenti attivi/futuri e lascia
+      // intatti partite terminate e voti pagelle storici.
+      allow delete: if isAdmin()
+        && request.auth.uid != uid
+        && resource.data.get('email', '') != 'domenico.colandrea007@gmail.com';
     }
 
     // Avatar campione unici: claim del proprietario o admin.
@@ -124,7 +129,11 @@ service cloud.firestore {
 
     match /groups/{groupId} {
       allow read: if isActive();
-      allow write: if false;
+      // Solo admin aggiorna memberIds durante eliminazione membro.
+      allow update: if isAdmin()
+        && onlyChanged(['memberIds', 'updatedAt'])
+        && request.resource.data.get('memberIds', []) is list;
+      allow create, delete: if false;
     }
 
     match /matches/{matchId} {
