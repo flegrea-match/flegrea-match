@@ -98,7 +98,7 @@ export function PlayerCard({
       <p className="relative mt-3 text-center text-[10px] font-medium text-white/55">
         {card.provisional
           ? '* Provvisoria da ruolo · in attesa delle valutazioni dei compagni'
-          : `Mediana di ${card.voterCount} ${card.voterCount === 1 ? 'valutazione' : 'valutazioni'} dei compagni · voti singoli non mostrati`}
+          : `Media di ${card.voterCount} ${card.voterCount === 1 ? 'valutazione' : 'valutazioni'} dei compagni · voti singoli non mostrati`}
       </p>
     </div>
   );

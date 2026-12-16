@@ -18,8 +18,9 @@ function formatFilterDate(isoDate: string): string {
 }
 
 /**
- * Popup scheda giocatore da Classifiche: avatar grande, numero/nome,
- * ruoli preferiti, email, badge admin e statistiche coerenti con il
+ * Popup scheda giocatore da Classifiche: carta FIFA protagonista
+ * (avatar, numero/nome e ruoli già nella carta), email/badge compatti
+ * e statistiche coerenti con il
  * filtro date corrente (le stats arrivano già filtrate da rankPlayers).
  * Chiusura con X, tap fuori o tasto Esc; nessuna modifica da qui.
  */
@@ -61,8 +62,8 @@ function PlayerInfoPopup({
       <div
         role="dialog"
         aria-modal="true"
-        aria-labelledby="player-popup-name"
-        className="liquid-glass relative box-border max-h-[calc(var(--app-height)-env(safe-area-inset-top)-env(safe-area-inset-bottom)-24px)] w-[min(24rem,calc(100vw-24px))] min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain rounded-[32px] p-5 text-center sm:p-6"
+        aria-label={`Scheda giocatore di ${player.name}`}
+        className="liquid-glass relative box-border max-h-[calc(var(--app-height)-env(safe-area-inset-top)-env(safe-area-inset-bottom)-24px)] w-[min(24rem,calc(100vw-24px))] min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain rounded-[32px] p-4 text-center sm:p-5"
         onClick={(event) => event.stopPropagation()}
       >
         <button
@@ -88,19 +89,15 @@ function PlayerInfoPopup({
         <div className="mt-3">
           <CardRatingEditor target={player} />
         </div>
-        <h3 id="player-popup-name" className="mt-4 break-words px-8 text-xl font-extrabold tracking-tight text-white">
-          #{player.jerseyNumber} {player.name}
-        </h3>
-        <p className="mt-1 text-sm font-medium text-emerald-300">
-          Ruoli preferiti: {player.favoriteRoles.length ? player.favoriteRoles.join(' • ') : player.role}
-        </p>
-        <p className="mt-1 break-all text-sm text-slate-300/80">{player.email}</p>
-
-        {isAdminEmail(player.email) && (
-          <span className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-amber-300/50 bg-amber-400/15 px-3.5 py-1.5 text-[12px] font-extrabold uppercase tracking-wider text-amber-200">
-            <Shield className="h-3.5 w-3.5" /> Admin dell’app
-          </span>
-        )}
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5">
+          <span className="min-w-0 break-all text-[12px] text-slate-400">{player.email}</span>
+          {isAdminEmail(player.email) && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/50 bg-amber-400/15 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wide text-amber-200">
+              <Shield className="h-3 w-3" /> Admin dell’app
+            </span>
+          )}
+          {player.isFixedGoalkeeper && <MuroBadge count={player.stats.goalkeeper?.muroCount} />}
+        </div>
 
         <p className="mt-4 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
           {filterLabel}
