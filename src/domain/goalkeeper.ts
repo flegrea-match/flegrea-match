@@ -118,17 +118,10 @@ export function computeGoalkeeperStats(
   player: Player,
   matches: readonly MatchRecord[],
   players: readonly Player[] = [],
-  startDate = '',
-  endDate = '',
 ): GoalkeeperStats | null {
   if (!player.isFixedGoalkeeper) return null;
   const lines = matches
-    .filter(
-      (match) =>
-        isEffectivelyCompleted(match) &&
-        (!startDate || match.isoDate >= startDate) &&
-        (!endDate || match.isoDate <= endDate),
-    )
+    .filter((match) => isEffectivelyCompleted(match))
     .map((match) => getGoalkeeperMatchLine(match, player, players))
     .filter((line): line is GoalkeeperMatchLine => Boolean(line));
   const goalsConceded = lines.reduce((acc, line) => acc + line.goalsConceded, 0);

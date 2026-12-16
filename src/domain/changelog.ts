@@ -22,7 +22,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       {
         title: 'Carte giocatore stile FIFA',
         description:
-          'Ogni compagno vota i 6 parametri degli altri (VEL, TIR, PAS, DRI, DIF, FIS; portieri TUF, PRE, RIN, RIF, VEL, POS). Sulla carta compare la media aritmetica dei voti ricevuti e l’overall si aggiorna in tempo reale. Puoi modificare le tue valutazioni quando vuoi, da Classifiche o da Profilo → Valuta compagni.',
+          'Ogni compagno vota i 6 parametri degli altri (VEL, TIR, PAS, DRI, DIF, FIS; portieri TUF, PRE, RIN, RIF, VEL, POS). Sulla carta compare la media aritmetica dei voti ricevuti e l’overall si aggiorna in tempo reale. Puoi modificare le tue valutazioni quando vuoi, da Classifiche o da Profilo → Valuta compagni. In Classifiche puoi anche ordinare tutti per Overall carta; l’ordinamento predefinito è Fantavoto e le statistiche sono sempre sull’intero storico, senza filtro date.',
       },
       {
         title: 'Squadre equilibrate automatiche',

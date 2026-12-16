@@ -11,7 +11,7 @@ export type MatchStatus = 'scheduled' | 'voting' | 'completed';
 export type RsvpStatus = 'in' | 'maybe' | 'out';
 export type ScreenMode = 'auth' | 'onboarding' | 'app' | 'admin' | 'matchDetail' | 'createMatch' | 'result' | 'suspended';
 export type AppTab = 'home' | 'matches' | 'stats' | 'profile';
-export type StatSortKey = 'mediaVoto' | 'mediaFantavoto' | 'gol' | 'presenze';
+export type StatSortKey = 'overall' | 'mediaVoto' | 'mediaFantavoto' | 'gol' | 'presenze';
 
 export interface AuthUser {
   uid: string;
@@ -85,6 +85,8 @@ export interface PlayerStats {
 
 export interface RankedPlayer extends Player {
   stats: PlayerStats;
+  /** Carta FIFA corrente (overall votato dai compagni o provvisorio da ruolo). */
+  card: import('./playerCard.js').PlayerCard;
 }
 
 export interface MatchAttendance {

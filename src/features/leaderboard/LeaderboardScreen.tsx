@@ -11,30 +11,28 @@ import { isAdminEmail } from '../../domain/matchManagement';
 import type { RankedPlayer } from '../../domain/types';
 import { formatFantavoto } from '../../domain/fantavoto';
 import { voteBadgeClass, voteColorClass } from '../../domain/voteColor';
+import type { PlayerCardTier } from '../../domain/playerCard';
 
-function formatFilterDate(isoDate: string): string {
-  const [year, month, day] = isoDate.split('-');
-  return year && month && day ? `${day}/${month}/${year}` : isoDate;
-}
+const OVERALL_BADGE_CLASS: Record<PlayerCardTier, string> = {
+  oro: 'border-amber-300/60 bg-amber-400/20 text-amber-100',
+  argento: 'border-slate-200/50 bg-slate-200/15 text-slate-100',
+  bronzo: 'border-orange-300/50 bg-orange-400/15 text-orange-100',
+  crisi: 'border-rose-300/50 bg-rose-500/15 text-rose-100',
+};
 
 /**
  * Popup scheda giocatore da Classifiche: carta FIFA protagonista
  * (avatar, numero/nome e ruoli già nella carta), email/badge compatti
- * e statistiche coerenti con il
- * filtro date corrente (le stats arrivano già filtrate da rankPlayers).
+ * e statistiche dell'intero storico (da rankPlayers).
  * Chiusura con X, tap fuori o tasto Esc; nessuna modifica da qui.
  */
 function PlayerInfoPopup({
   player,
   insights,
-  filterStartDate,
-  filterEndDate,
   onClose,
 }: {
   player: RankedPlayer;
   insights: PlayerInsights | undefined;
-  filterStartDate: string;
-  filterEndDate: string;
   onClose: () => void;
 }) {
   useEffect(() => {
@@ -46,12 +44,6 @@ function PlayerInfoPopup({
   }, [onClose]);
 
   const { cardRatings } = useBrotherhood();
-  const filterActive = Boolean(filterStartDate || filterEndDate);
-  const filterLabel = filterActive
-    ? `Statistiche ${filterStartDate ? `dal ${formatFilterDate(filterStartDate)}` : ''}${
-        filterStartDate && filterEndDate ? ' ' : ''
-      }${filterEndDate ? `al ${formatFilterDate(filterEndDate)}` : ''}`
-    : 'Statistiche · intero storico';
 
   return (
     <div
@@ -100,7 +92,7 @@ function PlayerInfoPopup({
         </div>
 
         <p className="mt-4 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-          {filterLabel}
+          Statistiche · intero storico
         </p>
         <div className="mt-2 grid grid-cols-[repeat(3,minmax(0,1fr))] gap-1.5 rounded-3xl border border-white/10 bg-black/30 p-3 sm:gap-2 sm:p-4">
           <div>
@@ -150,7 +142,7 @@ function PlayerInfoPopup({
           </span>
           {player.stats.matches.length === 0 ? (
             <p className="mt-1.5 text-[12px] text-slate-400">
-              Nessuna partita completata in questo periodo.
+              Nessuna partita completata.
             </p>
           ) : (
             <div className="mt-1.5 max-h-32 space-y-1.5 overflow-y-auto pr-0.5">
@@ -347,10 +339,6 @@ function ComparePlayersModal({
 
 export function LeaderboardScreen() {
   const {
-    filterStartDate,
-    setFilterStartDate,
-    filterEndDate,
-    setFilterEndDate,
     sortBy,
     setSortBy,
     selectedPlayerId,
@@ -376,71 +364,31 @@ export function LeaderboardScreen() {
 
   return (
             <div className="space-y-4">
-              {/* Intestazione & Filtro Temporale Data Inizio - Data Fine */}
+              {/* Intestazione e ordinamento: statistiche sempre su intero storico */}
               <div className="liquid-glass rounded-[30px] p-5">
-                <div className="flex items-center justify-between mb-3">
-                  <div>
-                    <h3 className="text-base font-bold text-white">
-                      Classifica Brotherhood
-                    </h3>
-                    <p className="text-[12px] text-slate-400">
-                      {filterStartDate || filterEndDate
-                        ? 'Intervallo personalizzato attivo'
-                        : 'Intero storico • Solo membri fissi'}
-                    </p>
-                  </div>
-
-                  {(filterStartDate || filterEndDate) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFilterStartDate('');
-                        setFilterEndDate('');
-                      }}
-                      className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-semibold text-emerald-300 transition-colors"
-                    >
-                      Reset date
-                    </button>
-                  )}
+                <div className="mb-3">
+                  <h3 className="text-base font-bold text-white">
+                    Classifica Brotherhood
+                  </h3>
+                  <p className="text-[12px] text-slate-400">
+                    Intero storico • Solo membri fissi
+                  </p>
                 </div>
 
-                {/* Selettore Data Inizio - Data Fine */}
-                <div className="grid grid-cols-2 gap-2 mb-3.5 p-2.5 rounded-2xl bg-black/30 border border-white/10">
-                  <div className="min-w-0">
-                    <label className="block text-[11px] font-medium text-slate-400 mb-1 ml-1">
-                      Data inizio
-                    </label>
-                    <input
-                      type="date"
-                      value={filterStartDate}
-                      max={filterEndDate || undefined}
-                      onChange={(e) => setFilterStartDate(e.target.value)}
-                      className="liquid-input liquid-date-time px-2.5 py-1.5 rounded-xl text-white"
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <label className="block text-[11px] font-medium text-slate-400 mb-1 ml-1">
-                      Data fine
-                    </label>
-                    <input
-                      type="date"
-                      value={filterEndDate}
-                      min={filterStartDate || undefined}
-                      onChange={(e) => setFilterEndDate(e.target.value)}
-                      className="liquid-input liquid-date-time px-2.5 py-1.5 rounded-xl text-white"
-                    />
-                  </div>
-                </div>
-
-                {/* Filtri ordinamento decrescente */}
+                {/* Filtri ordinamento decrescente: una riga di pillole scorrevoli */}
                 <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                   Ordina per (dal più alto al più basso)
                 </p>
-                <div className="grid grid-cols-2 gap-2 mb-4 sm:grid-cols-4" role="group" aria-label="Ordina classifica">
+                <div
+                  className="-mx-1 mb-4 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                  role="group"
+                  aria-label="Ordina classifica"
+                >
                   {([
-                    { key: 'mediaVoto', label: 'Media Voto' },
                     { key: 'mediaFantavoto', label: 'Fantavoto' },
-                    { key: 'gol', label: 'Gol fatti' },
+                    { key: 'overall', label: 'Overall' },
+                    { key: 'mediaVoto', label: 'Media Voto' },
+                    { key: 'gol', label: 'Gol' },
                     { key: 'presenze', label: 'Presenze' },
                   ] as const).map((tab) => (
                     <button
@@ -448,7 +396,7 @@ export function LeaderboardScreen() {
                       type="button"
                       aria-pressed={sortBy === tab.key}
                       onClick={() => setSortBy(tab.key)}
-                      className={`py-2 rounded-xl text-xs font-bold transition-all ${
+                      className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-[12px] font-bold transition-all ${
                         sortBy === tab.key
                           ? 'liquid-btn-emerald text-white'
                           : 'bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10'
@@ -549,13 +497,29 @@ export function LeaderboardScreen() {
                             <Check className="h-3.5 w-3.5" />
                           </span>
                         )}
-                        <div className="text-right">
-                          <span className={`px-2.5 py-1 rounded-xl border text-xs font-extrabold block ${voteBadgeClass(player.stats.presenze > 0 ? (sortBy === 'mediaFantavoto' ? player.stats.mediaFantavoto : player.stats.mediaVoto) : null)}`}>
-                            {sortBy === 'mediaFantavoto' ? formatFantavoto(player.stats.mediaFantavoto) : player.stats.mediaVoto.toFixed(2)}
-                          </span>
-                          <span className="text-[10px] text-slate-400 mt-0.5 block">
-                            {sortBy === 'mediaFantavoto' ? 'media fantavoto' : 'media voto'}
-                          </span>
+                        <div className="shrink-0 text-right">
+                          {sortBy === 'overall' ? (
+                            <>
+                              <span className={`px-2.5 py-1 rounded-xl border text-sm font-extrabold block ${OVERALL_BADGE_CLASS[player.card.tier]}`}>
+                                {player.card.overall}{player.card.provisional ? '*' : ''}
+                              </span>
+                              <span className="text-[10px] text-slate-400 mt-0.5 block whitespace-nowrap">
+                                {player.card.tierLabel.replace('Carta ', '')}
+                                {player.card.provisional
+                                  ? ' · provvisoria'
+                                  : ` · ${player.card.voterCount} ${player.card.voterCount === 1 ? 'voto' : 'voti'}`}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <span className={`px-2.5 py-1 rounded-xl border text-xs font-extrabold block ${voteBadgeClass(player.stats.presenze > 0 ? (sortBy === 'mediaFantavoto' ? player.stats.mediaFantavoto : player.stats.mediaVoto) : null)}`}>
+                                {sortBy === 'mediaFantavoto' ? formatFantavoto(player.stats.mediaFantavoto) : player.stats.mediaVoto.toFixed(2)}
+                              </span>
+                              <span className="text-[10px] text-slate-400 mt-0.5 block">
+                                {sortBy === 'mediaFantavoto' ? 'media fantavoto' : 'media voto'}
+                              </span>
+                            </>
+                          )}
                         </div>
                       </div>
                     </button>
@@ -567,8 +531,6 @@ export function LeaderboardScreen() {
                 <PlayerInfoPopup
                   player={selectedPlayer}
                   insights={playerInsightsById[selectedPlayer.id]}
-                  filterStartDate={filterStartDate}
-                  filterEndDate={filterEndDate}
                   onClose={() => setSelectedPlayerId(null)}
                 />
               )}

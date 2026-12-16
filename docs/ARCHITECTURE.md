@@ -257,12 +257,12 @@ finché l'utente sceglie preset/iniziale).
 - Scheda giocatore Beta 0.7: in Classifiche il tap su un giocatore apre
   un popup Liquid Glass (`PlayerInfoPopup`) con avatar grande,
   numero/nome, ruoli preferiti, email, badge Admin dell'app solo per
-  l'admin e Presenze/Gol/Media Voto/Media Fantavoto/MVP/Autogol coerenti col filtro date corrente
-  (indicato nel popup), più storico voti compatto. Chiusura X, tap
+  l'admin e Presenze/Gol/Media Voto/Media Fantavoto/MVP/Autogol sull’intero storico, più storico voti compatto. Chiusura X, tap
   fuori o Esc; nessuna modifica dal popup.
 - Classifiche: `rankPlayers` ordina sempre in modo decrescente per
-  media fantavoto, media voto, gol fatti o presenze (filtro date invariato), con le
-  altre metriche come spareggio e nome per stabilità.
+  fantavoto (predefinito), overall carta, media voto, gol o presenze, sempre
+  sull’intero storico senza filtro date; filtri UI compatti in una riga di
+  pillole scorrevoli, altre metriche come spareggio e nome per stabilità.
 - Prenotazione Innaro: `domain/whatsappBooking.ts` riconosce il luogo
   «innaro» case-insensitive e, solo in Home sulla prossima partita,
   mostra «Prenota su WhatsApp» verso Gennaro

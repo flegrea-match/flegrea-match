@@ -77,8 +77,8 @@ Kvaratskhelia, Neymar, João Félix; CEN: Bellingham, Fabián Ruiz,
 De Bruyne; ATT: Haaland, Lautaro Martínez, Lewandowski, Messi, CR7,
 Mbappé, Mertens) e sono unici: un campione appartiene a un solo membro e torna
 libero se il proprietario cambia avatar. In Classifiche si ordina in
-modo decrescente per media fantavoto, media voto, gol fatti o presenze, mantenendo il
-filtro date. Beta 0.8 ha aggiunto MVP della partita (media più alta,
+modo decrescente per fantavoto (predefinito), overall carta, media voto, gol o presenze,
+sempre sull’intero storico senza filtro date, con filtri compatti in una riga di pillole. Beta 0.8 ha aggiunto MVP della partita (media più alta,
 spareggio gol, poi MVP condivisi), forma ultime 5 con V/P/S e voto,
 miglior voto, serie presenze consecutive, confronto diretto tra due
 giocatori con testa a testa 5v5 solo da slot espliciti affidabili,

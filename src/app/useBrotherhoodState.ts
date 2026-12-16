@@ -150,9 +150,7 @@ export function useBrotherhoodState() {
   const [selectedMatchId, setSelectedMatchId] = useState<string | null>(null);
   const [selectedResultMatchId, setSelectedResultMatchId] = useState<string | null>(null);
 
-  const [filterStartDate, setFilterStartDate] = useState('');
-  const [filterEndDate, setFilterEndDate] = useState('');
-  const [sortBy, setSortBy] = useState<StatSortKey>('mediaVoto');
+  const [sortBy, setSortBy] = useState<StatSortKey>('mediaFantavoto');
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
 
   const triggerToast = useCallback((message: string) => setToastMessage(message), []);
@@ -1951,8 +1949,8 @@ export function useBrotherhoodState() {
   };
 
   const rankedFriends = useMemo(
-    () => rankPlayers(friends, sortBy, filterStartDate, filterEndDate, matches),
-    [friends, sortBy, filterStartDate, filterEndDate, matches],
+    () => rankPlayers(friends, sortBy, matches, cardRatings),
+    [friends, sortBy, matches, cardRatings],
   );
   const playerInsightsById = useMemo(
     () =>
@@ -1965,7 +1963,7 @@ export function useBrotherhoodState() {
   const myStats = useMemo(
     () =>
       currentPlayer
-        ? computePlayerStats(currentPlayer, '', '', matches, friends)
+        ? computePlayerStats(currentPlayer, matches, friends)
         : { presenze: 0, gol: 0, autogol: 0, mediaVoto: 0, mediaFantavoto: 0, mvpCount: 0, goalkeeper: null, matches: [] },
     [currentPlayer, friends, matches],
   );
@@ -2060,10 +2058,6 @@ export function useBrotherhoodState() {
     canVote,
     votingProgress,
     hasVotedLastMatch,
-    filterStartDate,
-    setFilterStartDate,
-    filterEndDate,
-    setFilterEndDate,
     sortBy,
     setSortBy,
     selectedPlayerId,
