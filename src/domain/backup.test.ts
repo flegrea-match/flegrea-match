@@ -74,7 +74,7 @@ describe('backup dati admin', () => {
         },
       ],
     });
-    expect(backup.backupVersion).toBe(2);
+    expect(backup.backupVersion).toBe(3);
     expect(backup.counts).toEqual({
       users: 1,
       avatarClaims: 1,
@@ -84,6 +84,7 @@ describe('backup dati admin', () => {
       polls: 1,
       carDrivers: 1,
       rideRequests: 1,
+      cardRatings: 0,
     });
     expect(backup.excluded.join(' ')).toContain('pushSubscriptions');
   });

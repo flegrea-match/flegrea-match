@@ -19,6 +19,7 @@ import type { FlegreaMatchBackup } from '../../domain/backup';
 import type { AvatarClaim } from '../../domain/avatars';
 import type { PushEventInput, PushStatus } from '../../domain/push';
 import type { BalancedTeamsProposal } from '../../domain/balancedTeams';
+import type { CardRating, CardRatingKind, CardRatingValues } from '../../domain/playerCard';
 
 /**
  * Porte verso l'esterno. Stato e feature dipendono solo da queste
@@ -282,12 +283,22 @@ export interface BackupRepository {
   exportGroupBackup(groupId: string): Promise<FlegreaMatchBackup>;
 }
 
+export interface CardRatingRepository {
+  observeGroupCardRatings(groupId: string, onChange: (ratings: CardRating[]) => void, onError: (error: Error) => void): Unsubscribe;
+  /** Crea/modifica solo la propria valutazione verso un altro membro. */
+  saveCardRating(input: { groupId: string; voterUid: string; targetUid: string; kind: CardRatingKind; values: CardRatingValues }): Promise<void>;
+  deleteOwnCardRating(voterUid: string, targetUid: string): Promise<void>;
+  /** Solo admin: azzera valutazioni ricevute o date. */
+  adminResetCardRatings(filter: { targetUid?: string; voterUid?: string }): Promise<number>;
+}
+
 export interface Repositories {
   auth: AuthRepository;
   profiles: ProfileRepository;
   players: PlayerRepository;
   matches: MatchRepository;
   polls: PollRepository;
+  cardRatings: CardRatingRepository;
   backup: BackupRepository;
   push: PushRepository;
 }

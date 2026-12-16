@@ -47,9 +47,11 @@ const SECTIONS: RulesSection[] = [
   {
     title: 'Carta giocatore',
     items: [
-      'Overall da 40 a 99 derivato da media voto (35%), media fantavoto (30%), gol a partita (15%), forma ultime 5 (10%), MVP a partita (5%) e presenze (5%).',
-      'Con poche presenze l’overall resta vicino al neutro 65; senza presenze è provvisorio.',
-      'Carta Oro da 80, Argento da 70, Bronzo da 60; sotto 60 o forma recente sotto 5,5 è Carta Crisi.',
+      'I sei parametri FIFA li votano i compagni, non le pagelle: movimento VEL velocità, TIR tiro, PAS passaggio, DRI dribbling, DIF difesa, FIS fisico.',
+      'Portiere fisso o ruolo principale POR: TUF tuffo, PRE presa, RIN rinvio, RIF riflessi, VEL velocità, POS posizionamento.',
+      'Ogni membro attivo può valutare ogni altro membro da 40 a 99, mai sé stesso, e modificare la valutazione quando vuole dalla scheda Classifiche o da Profilo → Valuta compagni.',
+      'Sulla carta compare, per ogni parametro, la media aritmetica arrotondata dei voti ricevuti e il numero di votanti; i voti singoli non vengono mostrati. Overall = media dei sei parametri finali.',
+      'Senza valutazioni la carta è provvisoria con valori base dal ruolo. Carta Oro da 80, Argento da 70, Bronzo da 60, Crisi sotto 60.',
     ],
   },
 ];

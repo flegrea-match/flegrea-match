@@ -126,8 +126,10 @@ colori voto (<6 rosso, 6–6,5 giallo, >6,5 verde) in pagelle concluse,
 Top 5/Flop 5 giornata, Classifiche (ordinamento Fantavoto), popup,
 Profilo e immagine/testo WhatsApp.
 **Beta 1.0 divertimento**: carta giocatore stile FIFA in Profilo e
-popup Classifiche (overall trasparente da media voto, fantavoto, gol,
-forma, MVP e presenze; tier oro/argento/bronzo/crisi), squadre
+popup Classifiche, con sei parametri votati dai compagni (movimento
+VEL/TIR/PAS/DRI/DIF/FIS; portiere fisso/POR TUF/PRE/RIN/RIF/VEL/POS),
+media aritmetica arrotondata per parametro, overall media dei sei parametri finali, provvisoria da ruolo
+senza valutazioni e tier oro/argento/bronzo/crisi; squadre
 equilibrate automatiche 5v5 dal dettaglio partita (anteprima
 Bianchi/Neri con forza media e differenza, conferma di tutti i membri
 prima della fine) e pagella ironica condivisibile a pagelle concluse

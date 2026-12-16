@@ -8,6 +8,7 @@ import {
 import {
   addDoc,
   collection,
+  deleteDoc,
   deleteField,
   doc,
   getDocs,
@@ -16,6 +17,7 @@ import {
   getDoc,
   runTransaction,
   serverTimestamp,
+  setDoc,
   Timestamp,
   writeBatch,
   where,
@@ -117,6 +119,13 @@ import type {
 } from '../../domain/types';
 import { getFirebaseAuth, getFirebaseDb } from '../firebase/client';
 import type { BalancedTeamsProposal } from '../../domain/balancedTeams';
+import {
+  canRateCard,
+  cardRatingId,
+  cardRatingKindForPlayer,
+  validateCardRatingValues,
+  type CardRating,
+} from '../../domain/playerCard';
 import type { Repositories, Unsubscribe } from './ports';
 
 function asError(error: unknown): Error {
@@ -334,6 +343,19 @@ function avatarOccupiedError(preset: AvatarPreset): Error & { code: string } {
   error.name = 'AvatarOccupiedError';
   error.code = 'avatar-occupied';
   return error;
+}
+
+function mapCardRating(snapshot: QueryDocumentSnapshot<DocumentData>): CardRating | null {
+  const data = snapshot.data();
+  const voterUid = stringValue(data.voterUid);
+  const targetUid = stringValue(data.targetUid);
+  const kind = data.kind === 'goalkeeper' ? 'goalkeeper' : data.kind === 'outfield' ? 'outfield' : null;
+  if (!kind || !canRateCard(voterUid, targetUid) || snapshot.id !== cardRatingId(voterUid, targetUid)) return null;
+  const rawValues = typeof data.values === 'object' && data.values !== null && !Array.isArray(data.values)
+    ? numberRecord(data.values) : {};
+  const validated = validateCardRatingValues(kind, rawValues);
+  if (!validated.ok) return null;
+  return { id: snapshot.id, groupId: stringValue(data.groupId, 'brotherhood'), voterUid, targetUid, kind, values: validated.values };
 }
 
 function mapPlayer(snapshot: QueryDocumentSnapshot<DocumentData>): Player {
@@ -3180,6 +3202,62 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
       },
     },
 
+    cardRatings: {
+      observeGroupCardRatings(groupId, onChange, onError) {
+        const ratingsQuery = query(collection(getFirebaseDb(), 'cardRatings'), where('groupId', '==', groupId));
+        return onSnapshot(ratingsQuery, (snapshot) => onChange(snapshot.docs.flatMap((item) => {
+          const rating = mapCardRating(item);
+          return rating ? [rating] : [];
+        })), (error) => onError(asError(error)));
+      },
+      async saveCardRating(input) {
+        const actor = await currentActor();
+        if (actor.uid !== input.voterUid) throw new Error('Puoi salvare solo la tua valutazione.');
+        if (!canRateCard(input.voterUid, input.targetUid)) throw new Error('Non puoi valutare te stesso.');
+        const validated = validateCardRatingValues(input.kind, input.values);
+        if (!validated.ok) throw new Error(validated.error);
+        const db = getFirebaseDb();
+        const [voterSnap, targetSnap] = await Promise.all([
+          getDoc(doc(db, 'users', input.voterUid)),
+          getDoc(doc(db, 'users', input.targetUid)),
+        ]);
+        const voter = voterSnap.exists() ? mapProfile(input.voterUid, voterSnap.data()) : null;
+        const target = targetSnap.exists() ? mapProfile(input.targetUid, targetSnap.data()) : null;
+        if (!voter?.isProfileCompleted || voter.suspended || voter.groupId !== input.groupId) throw new Error('Solo un membro attivo può valutare i compagni.');
+        if (!target?.isProfileCompleted || target.suspended || target.groupId !== input.groupId) throw new Error('Compagno non attivo o non trovato.');
+        if (cardRatingKindForPlayer(target) !== input.kind) throw new Error('Parametri non coerenti con il ruolo del compagno.');
+        const ref = doc(db, 'cardRatings', cardRatingId(input.voterUid, input.targetUid));
+        const existing = await getDoc(ref);
+        await setDoc(ref, {
+          groupId: input.groupId,
+          voterUid: input.voterUid,
+          targetUid: input.targetUid,
+          kind: input.kind,
+          values: validated.values,
+          ...(existing.exists() && existing.data().createdAt ? {} : { createdAt: serverTimestamp() }),
+          updatedAt: serverTimestamp(),
+        }, { merge: true });
+      },
+      async deleteOwnCardRating(voterUid, targetUid) {
+        const actor = await currentActor();
+        if (actor.uid !== voterUid) throw new Error('Puoi eliminare solo la tua valutazione.');
+        await deleteDoc(doc(getFirebaseDb(), 'cardRatings', cardRatingId(voterUid, targetUid)));
+      },
+      async adminResetCardRatings(filter) {
+        const actor = await currentActor();
+        if (!isAdminEmail(actor.email)) throw new Error('Solo l’admin può azzerare le valutazioni carta.');
+        if (!filter.targetUid && !filter.voterUid) throw new Error('Scegli un compagno da azzerare.');
+        const db = getFirebaseDb();
+        const field = filter.targetUid ? 'targetUid' : 'voterUid';
+        const value = filter.targetUid ?? filter.voterUid as string;
+        const snapshot = await getDocs(query(collection(db, 'cardRatings'), where(field, '==', value)));
+        const batch = writeBatch(db);
+        snapshot.docs.forEach((item) => batch.delete(item.ref));
+        await batch.commit();
+        return snapshot.size;
+      },
+    },
+
     backup: {
       async exportGroupBackup(groupId) {
         const actor = await currentActor();
@@ -3187,13 +3265,14 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           throw new Error('Solo l’admin Domenico può scaricare il backup dati.');
         }
         const nowMs = Date.now();
-        const [users, avatarClaims, groups, matchDocs, pollDocs] =
+        const [users, avatarClaims, groups, matchDocs, pollDocs, cardRatingDocs] =
           await Promise.all([
             readBackupCollection(['users']),
             readBackupCollection(['avatarClaims']),
             readBackupCollection(['groups']),
             readBackupCollection(['matches']),
             readBackupCollection(['polls']),
+            readBackupCollection(['cardRatings']),
           ]);
         const matches = await Promise.all(
           matchDocs
@@ -3224,6 +3303,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           groups: groups.filter((group) => group.id === groupId),
           matches,
           polls,
+          cardRatings: cardRatingDocs.filter((rating) => rating.data.groupId === groupId),
         });
       },
     },

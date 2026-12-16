@@ -1,0 +1,87 @@
+/**
+ * Changelog mostrato dal tasto "Novità" in alto.
+ * Per una nuova versione aggiungi una voce in testa all'array:
+ * la prima voce è quella con badge NEW.
+ */
+export interface ChangelogItem {
+  title: string;
+  description: string;
+}
+
+export interface ChangelogEntry {
+  version: string;
+  title: string;
+  items: ChangelogItem[];
+}
+
+export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'Beta 1.0',
+    title: 'Carte FIFA, squadre equilibrate e pagella ironica',
+    items: [
+      {
+        title: 'Carte giocatore stile FIFA',
+        description:
+          'Ogni compagno vota i 6 parametri degli altri (VEL, TIR, PAS, DRI, DIF, FIS; portieri TUF, PRE, RIN, RIF, VEL, POS). Sulla carta compare la media aritmetica dei voti ricevuti e l’overall si aggiorna in tempo reale. Puoi modificare le tue valutazioni quando vuoi, da Classifiche o da Profilo → Valuta compagni.',
+      },
+      {
+        title: 'Squadre equilibrate automatiche',
+        description:
+          'Nel dettaglio partita 5v5 un tasto propone Bianchi e Neri bilanciati per overall carta, ruoli preferiti e portieri fissi, con anteprima prima di applicare.',
+      },
+      {
+        title: 'Pagella ironica condivisibile',
+        description:
+          'A pagelle concluse puoi condividere su WhatsApp l’immagine ironica della serata: MVP, cucchiaio di legno, bomber, muro, fantasma e frase della serata.',
+      },
+      {
+        title: 'Nuovi avatar',
+        description:
+          'Mertens entra tra i campioni selezionabili (21 avatar unici) e Kvaratskhelia è stato aggiornato con un’inquadratura più zoommata.',
+      },
+      {
+        title: 'Novità sempre a portata di mano',
+        description:
+          'Il tasto Novità in alto raccoglie i cambiamenti di ogni aggiornamento. Per uscire, il tasto Esci è in fondo al Profilo.',
+      },
+    ],
+  },
+  {
+    version: 'Beta 0.9',
+    title: 'Flusso partita semplificato e pagelle automatiche',
+    items: [
+      {
+        title: 'Una sola fase chiara',
+        description:
+          'Da giocare → In corso → Risultato da segnare → Gol da dichiarare → Pronta per le pagelle → Pagelle aperte → Conclusa, uguale in Home, Partite, dettaglio e Admin.',
+      },
+      {
+        title: 'Gol da dichiarare entro 12 ore',
+        description:
+          'Risultato solo creatore/admin; ognuno dichiara i propri gol e autogol entro 12 ore, poi i mancanti valgono 0 automatico. Le somme devono quadrare con il risultato.',
+      },
+      {
+        title: 'Pagelle che si chiudono da sole',
+        description:
+          'Slider preimpostati a 6, voti mancanti che valgono 6 implicito e finalizzazione automatica alla scadenza o quando tutti hanno votato.',
+      },
+      {
+        title: 'Fantavoto, MVP e portieri fissi',
+        description:
+          'Fantavoto con bonus gol, MVP e parate clamorose del portiere fisso, malus autogol; Top 5 e Flop 5 a pagelle chiuse e condivisione pagelle come immagine su WhatsApp.',
+      },
+      {
+        title: 'Sondaggi della prossima partita',
+        description:
+          'Giorno/orario, Doccia e Auto riferiti solo alla prossima partita, creabili da tutti i membri, con richiesta passaggio anche a tutti i convocati.',
+      },
+      {
+        title: 'Formazione libera e pannello admin',
+        description:
+          'Tutti possono spostare i giocatori negli slot liberi fino a fine partita; pannello admin a tutto schermo per forfait, tabellini, membri e backup.',
+      },
+    ],
+  },
+];
+
+export const LATEST_CHANGELOG_VERSION = CHANGELOG[0]?.version ?? '';

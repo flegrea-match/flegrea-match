@@ -209,13 +209,19 @@ finché l'utente sceglie preset/iniziale).
   ordinamento Classifiche Fantavoto, Top 5/Flop 5 nel dettaglio a
   pagelle chiuse, colori voto condivisi e modello condivisione
   WhatsApp ordinato per fantavoto con autogol nel dettaglio.
-- Divertimento Beta 1.0, senza nuovi campi Firestore:
-  `domain/playerCard.ts` deriva carta giocatore stile FIFA (overall
-  40-99 da media voto 35%, media fantavoto 30%, gol/partita 15%,
-  forma ultime 5 10%, MVP/partita 5%, presenze 5%; ritiro verso 65
-  con poche presenze, provvisoria senza presenze; tier oro >=80,
-  argento >=70, bronzo >=60, crisi <60 o forma <5,5) mostrata da
-  `components/ui/PlayerCard.tsx` in popup Classifiche e Profilo.
+- Divertimento Beta 1.0: carta FIFA votata dai compagni in
+  `cardRatings/{voterUid}_{targetUid}` (groupId, voterUid, targetUid,
+  kind outfield/goalkeeper, values sei interi 40-99, timestamp).
+  Movimento VEL/TIR/PAS/DRI/DIF/FIS; portiere fisso o POR principale
+  TUF/PRE/RIN/RIF/VEL/POS. `domain/playerCard.ts` aggrega la media aritmetica
+  arrotondata per parametro, overall media dei sei parametri finali, base provvisoria da ruolo
+  senza voti, tier oro >=80/argento >=70/bronzo >=60/crisi <60.
+  Repository realtime; lettura membri attivi per aggregazione client,
+  UI mostra solo media aritmetica e numero votanti, mai voti singoli altrui.
+  Editor slider in popup Classifiche e Profilo → Valuta compagni;
+  admin azzera valutazioni ricevute/date da Pannello admin → Membri.
+  Backup admin v3 include cardRatings. Regole Firestore da pubblicare
+  prima del codice.
   `domain/balancedTeams.ts` propone squadre 5v5 equilibrate con
   ricerca esaustiva deterministica su ripartizioni e slot
   (forza overall + penalità ruolo/portiere, esterni neutri 65);

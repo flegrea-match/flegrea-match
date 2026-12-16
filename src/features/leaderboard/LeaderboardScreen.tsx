@@ -4,6 +4,7 @@ import { useBrotherhood } from '../../app/useBrotherhood';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
 import { PlayerInsightsCard } from '../../components/ui/PlayerInsightsCard';
 import { PlayerCard } from '../../components/ui/PlayerCard';
+import { CardRatingEditor } from '../../components/ui/CardRatingEditor';
 import { GoalkeeperStatsCard, MuroBadge } from '../../components/ui/GoalkeeperStatsCard';
 import { computeHeadToHead, type PlayerInsights } from '../../domain/playerInsights';
 import { isAdminEmail } from '../../domain/matchManagement';
@@ -43,6 +44,7 @@ function PlayerInfoPopup({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
+  const { cardRatings } = useBrotherhood();
   const filterActive = Boolean(filterStartDate || filterEndDate);
   const filterLabel = filterActive
     ? `Statistiche ${filterStartDate ? `dal ${formatFilterDate(filterStartDate)}` : ''}${
@@ -79,9 +81,13 @@ function PlayerInfoPopup({
           favoriteRoles={player.favoriteRoles}
           color={player.color}
           avatarUrl={player.avatarUrl}
-          stats={player.stats}
-          form={insights?.form ?? []}
+          isFixedGoalkeeper={player.isFixedGoalkeeper}
+          ratings={cardRatings}
+          targetUid={player.id}
         />
+        <div className="mt-3">
+          <CardRatingEditor target={player} />
+        </div>
         <h3 id="player-popup-name" className="mt-4 break-words px-8 text-xl font-extrabold tracking-tight text-white">
           #{player.jerseyNumber} {player.name}
         </h3>

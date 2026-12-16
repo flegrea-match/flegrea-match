@@ -37,6 +37,7 @@ import { getOpenVotingMatches, isVotingOpen } from '../domain/voting';
 import { getMatchPhase } from '../domain/matchPhase';
 import { computePlayerStats, rankPlayers, withPlayerHistories } from '../domain/stats';
 import type { BalancedTeamsProposal } from '../domain/balancedTeams';
+import type { CardRating, CardRatingKind, CardRatingValues } from '../domain/playerCard';
 import type {
   AppTab,
   AuthUser,
@@ -130,6 +131,8 @@ export function useBrotherhoodState() {
   );
   const deepLinkHandled = useRef(false);
   const [votesByMatchId, setVotesByMatchId] = useState<Record<string, MatchVote[]>>({});
+  const [cardRatings, setCardRatings] = useState<CardRating[]>([]);
+  const [cardRatingSaving, setCardRatingSaving] = useState(false);
 
   const [newMatchMode, setNewMatchMode] = useState<MatchMode>('5v5');
   const [newMatchDate, setNewMatchDate] = useState(todayIso());
@@ -193,6 +196,7 @@ export function useBrotherhoodState() {
             setAllProfiles([]);
             setPushStatus('unsupported');
             setVotesByMatchId({});
+            setCardRatings([]);
             setDraftVoteOverrides(null);
             setIsEditingProfile(false);
             hydratedProfileUid.current = null;
@@ -252,6 +256,15 @@ export function useBrotherhoodState() {
         setMatchesLoaded(true);
       },
       (error) => setDataError(`Partite: ${error.message}`),
+    );
+  }, [authUid, isSuspended, profile?.isProfileCompleted]);
+
+  useEffect(() => {
+    if (!authUid || !profile?.isProfileCompleted || isSuspended) return undefined;
+    return repositories.cardRatings.observeGroupCardRatings(
+      ACTIVE_GROUP_ID,
+      setCardRatings,
+      (error) => setDataError(`Carte: ${error.message}`),
     );
   }, [authUid, isSuspended, profile?.isProfileCompleted]);
 
@@ -1804,6 +1817,45 @@ export function useBrotherhoodState() {
   };
 
 
+  const handleSaveCardRating = async (
+    targetUid: string,
+    kind: CardRatingKind,
+    values: CardRatingValues,
+  ): Promise<boolean> => {
+    if (!authUser) return false;
+    setCardRatingSaving(true);
+    try {
+      await repositories.cardRatings.saveCardRating({
+        groupId: ACTIVE_GROUP_ID,
+        voterUid: authUser.uid,
+        targetUid,
+        kind,
+        values,
+      });
+      triggerToast('Valutazione carta salvata. Solo la media dei compagni è visibile.');
+      return true;
+    } catch (error) {
+      triggerToast(error instanceof Error ? error.message : 'Valutazione non salvata. Riprova.');
+      return false;
+    } finally {
+      setCardRatingSaving(false);
+    }
+  };
+  const handleDeleteOwnCardRating = async (targetUid: string): Promise<boolean> => {
+    if (!authUser) return false;
+    setCardRatingSaving(true);
+    try {
+      await repositories.cardRatings.deleteOwnCardRating(authUser.uid, targetUid);
+      triggerToast('La tua valutazione carta è stata eliminata.');
+      return true;
+    } catch (error) {
+      triggerToast(error instanceof Error ? error.message : 'Eliminazione non riuscita. Riprova.');
+      return false;
+    } finally {
+      setCardRatingSaving(false);
+    }
+  };
+
   const runAdminAction = async (action: () => Promise<void>, success: string): Promise<boolean> => {
     if (!isAdmin) {
       triggerToast('Sezione riservata all’admin Domenico.');
@@ -1841,6 +1893,14 @@ export function useBrotherhoodState() {
       () => repositories.profiles.adminSetFixedGoalkeeper(uid, enabled),
       enabled ? 'Portiere fisso aggiunto.' : 'Portiere fisso rimosso.',
     );
+  const handleAdminResetCardRatings = (
+    filter: { targetUid?: string; voterUid?: string },
+    label: string,
+  ) =>
+    runAdminAction(async () => {
+      const count = await repositories.cardRatings.adminResetCardRatings(filter);
+      triggerToast(`${count} valutazioni carta azzerate (${label}).`);
+    }, 'Valutazioni carta azzerate.');
   const handleAdminSendPasswordReset = (emailAddress: string) =>
     runAdminAction(
       () => repositories.auth.sendPasswordReset(emailAddress),
@@ -1953,6 +2013,10 @@ export function useBrotherhoodState() {
       profile && avatarPresetFromUrl(profile.avatarUrl) ? avatarClaimWarning : null,
     profileSaving,
     friends,
+    cardRatings,
+    cardRatingSaving,
+    handleSaveCardRating,
+    handleDeleteOwnCardRating,
     matches,
     polls,
     carpoolByPollId,
@@ -2061,6 +2125,7 @@ export function useBrotherhoodState() {
     handleAdminFreeAvatar,
     handleAdminSetSuspended,
     handleAdminSetFixedGoalkeeper,
+    handleAdminResetCardRatings,
     handleAdminSendPasswordReset,
     handleAdminUpdateMatchFormat,
     handleAdminCorrectMatch,

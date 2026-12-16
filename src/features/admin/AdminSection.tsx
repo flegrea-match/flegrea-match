@@ -50,6 +50,7 @@ function MemberCard({ profile }: { profile: UserProfile }) {
     handleAdminFreeAvatar,
     handleAdminSetSuspended,
     handleAdminSetFixedGoalkeeper,
+    handleAdminResetCardRatings,
     handleAdminSendPasswordReset,
   } = useBrotherhood();
   const [name, setName] = useState(profile.name);
@@ -108,6 +109,8 @@ function MemberCard({ profile }: { profile: UserProfile }) {
       <div className="grid grid-cols-2 gap-2">
         <button type="button" disabled={adminSaving || !profile.avatarUrl} onClick={() => setConfirm('avatar')} className="rounded-2xl border border-white/15 bg-white/10 py-2.5 text-xs font-bold text-white disabled:opacity-40">Libera avatar</button>
         <button type="button" disabled={adminSaving || !profile.email} onClick={() => setConfirm('reset')} className="rounded-2xl border border-white/15 bg-white/10 py-2.5 text-xs font-bold text-white disabled:opacity-40">Reset password</button>
+        <button type="button" disabled={adminSaving} onClick={() => setConfirm('resetCardReceived')} className="rounded-2xl border border-cyan-300/35 bg-cyan-400/10 py-2.5 text-xs font-bold text-cyan-100 disabled:opacity-40">Azzera valutazioni carta ricevute</button>
+        <button type="button" disabled={adminSaving} onClick={() => setConfirm('resetCardGiven')} className="rounded-2xl border border-cyan-300/35 bg-cyan-400/10 py-2.5 text-xs font-bold text-cyan-100 disabled:opacity-40">Azzera valutazioni carta date</button>
         {!isSelf && (
           <button type="button" disabled={adminSaving} onClick={() => setConfirm(profile.suspended ? 'activate' : 'suspend')} className={`col-span-2 rounded-2xl border py-2.5 text-xs font-bold ${profile.suspended ? 'border-emerald-300/40 bg-emerald-400/15 text-emerald-100' : 'border-rose-400/40 bg-rose-500/15 text-rose-100'}`}>
             {profile.suspended ? 'Riattiva accesso app' : 'Sospendi accesso app'}
@@ -123,6 +126,8 @@ function MemberCard({ profile }: { profile: UserProfile }) {
             {confirm === 'activate' && `Riattivare ${profile.name}?`}
             {confirm === 'setGoalkeeper' && `Aggiungere ${profile.name} ai portieri fissi? Gli altri designati restano attivi.`}
             {confirm === 'removeGoalkeeper' && `Rimuovere ${profile.name} da portiere fisso? Statistiche e badge Muro non saranno più mostrati.`}
+            {confirm === 'resetCardReceived' && `Azzerare tutte le valutazioni carta ricevute da ${profile.name}? La carta tornerà provvisoria da ruolo.`}
+            {confirm === 'resetCardGiven' && `Azzerare tutte le valutazioni carta date da ${profile.name} ai compagni?`}
           </p>
           <div className="grid grid-cols-2 gap-2">
             <button type="button" onClick={() => setConfirm(null)} className="rounded-2xl border border-white/15 bg-white/10 py-2 text-xs font-bold text-white">Annulla</button>
@@ -135,6 +140,8 @@ function MemberCard({ profile }: { profile: UserProfile }) {
               if (action === 'activate') void handleAdminSetSuspended(profile.uid, false);
               if (action === 'setGoalkeeper') void handleAdminSetFixedGoalkeeper(profile.uid, true);
               if (action === 'removeGoalkeeper') void handleAdminSetFixedGoalkeeper(profile.uid, false);
+              if (action === 'resetCardReceived') void handleAdminResetCardRatings({ targetUid: profile.uid }, `ricevute da ${profile.name}`);
+              if (action === 'resetCardGiven') void handleAdminResetCardRatings({ voterUid: profile.uid }, `date da ${profile.name}`);
             }} className="rounded-2xl bg-amber-400 py-2 text-xs font-extrabold text-slate-950 disabled:opacity-50">Conferma</button>
           </div>
         </div>

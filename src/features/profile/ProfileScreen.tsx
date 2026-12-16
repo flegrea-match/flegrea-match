@@ -3,6 +3,7 @@ import { useBrotherhood } from '../../app/useBrotherhood';
 import { AvatarPicker } from '../../components/ui/AvatarPicker';
 import { PlayerInsightsCard } from '../../components/ui/PlayerInsightsCard';
 import { PlayerCard } from '../../components/ui/PlayerCard';
+import { CardRatingEditor } from '../../components/ui/CardRatingEditor';
 import { GoalkeeperStatsCard, MuroBadge } from '../../components/ui/GoalkeeperStatsCard';
 import { AVATAR_GRADIENTS } from '../../domain/constants';
 import { formatFantavoto } from '../../domain/fantavoto';
@@ -30,6 +31,8 @@ export function ProfileScreen() {
     handleTestPush,
     myStats,
     myInsights,
+    friends,
+    cardRatings,
     openAdminPanel,
   } = useBrotherhood();
 
@@ -77,8 +80,9 @@ export function ProfileScreen() {
                     favoriteRoles={profile?.favoriteRoles ?? []}
                     color={avatarGradient}
                     avatarUrl={avatarPreview}
-                    stats={myStats}
-                    form={myInsights?.form ?? []}
+                    isFixedGoalkeeper={profile?.isFixedGoalkeeper}
+                    ratings={cardRatings}
+                    targetUid={authUser?.uid}
                   />
                 </div>
 
@@ -147,6 +151,17 @@ export function ProfileScreen() {
                       {avatarClaimWarning}
                     </p>
                   )}
+                </div>
+
+                <div className="mt-5 space-y-2 text-left">
+                  <h4 className="text-sm font-extrabold text-white">Valuta compagni</h4>
+                  <p className="text-[11px] leading-relaxed text-slate-400">Parametri FIFA delle carte: movimento VEL/TIR/PAS/DRI/DIF/FIS, portieri TUF/PRE/RIN/RIF/VEL/POS. Vedi solo la tua valutazione; sulla carta compare la media aritmetica dei voti dei compagni.</p>
+                  {friends.filter((player) => player.id !== authUser?.uid && !player.suspended).map((player) => (
+                    <div key={player.id} className="space-y-1.5">
+                      <p className="px-1 text-xs font-bold text-slate-200">#{player.jerseyNumber} {player.name}</p>
+                      <CardRatingEditor target={player} compact />
+                    </div>
+                  ))}
                 </div>
 
                 <button

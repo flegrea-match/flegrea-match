@@ -1,64 +1,84 @@
 import { describe, expect, it } from 'vitest';
-import { computePlayerCard, voteToCardScore } from './playerCard';
-import type { PlayerFormEntry } from './playerInsights';
+import {
+  aggregateCardRatings,
+  canRateCard,
+  cardRatingKindForPlayer,
+  computePlayerCard,
+  validateCardRatingValues,
+  type CardRating,
+} from './playerCard';
 
-const form = (votes: Array<number | null>): PlayerFormEntry[] =>
-  votes.map((vote, index) => ({
-    matchId: `m${index}`,
-    isoDate: '2026-12-15',
-    label: '15 Dic • 5v5',
-    result: 'V',
-    vote,
-    goals: 0,
-    isMvp: false,
-  }));
+const rating = (voterUid: string, values: CardRating['values'], kind: CardRating['kind'] = 'outfield', targetUid = 'target'): CardRating => ({
+  id: `${voterUid}_${targetUid}`, groupId: 'brotherhood', voterUid, targetUid, kind, values,
+});
+const outfield = (base: number) => ({ VEL: base, TIR: base, PAS: base, DRI: base, DIF: base, FIS: base });
 
-describe('carta giocatore', () => {
-  it('scala voto trasparente: 6 neutro, 7 buono, 8 ottimo', () => {
-    expect(voteToCardScore(6)).toBe(65);
-    expect(voteToCardScore(7)).toBe(78);
-    expect(voteToCardScore(8)).toBe(88);
-    expect(voteToCardScore(0)).toBe(65);
+describe('carta FIFA votata dai compagni', () => {
+  it('movimento: sei parametri FIFA, media aritmetica arrotondata e overall media parametri finali', () => {
+    const card = computePlayerCard({
+      favoriteRoles: ['EST'], targetUid: 'target',
+      ratings: [
+        rating('a', { VEL: 40, TIR: 60, PAS: 70, DRI: 71, DIF: 50, FIS: 65 }),
+        rating('b', { VEL: 80, TIR: 80, PAS: 71, DRI: 71, DIF: 60, FIS: 66 }),
+        rating('c', { VEL: 99, TIR: 99, PAS: 71, DRI: 70, DIF: 70, FIS: 67 }),
+      ],
+    });
+    expect(card.stats.map((s) => s.key)).toEqual(['VEL', 'TIR', 'PAS', 'DRI', 'DIF', 'FIS']);
+    // Medie aritmetiche: 73, 79.67→80, 70.67→71, 70.67→71, 60, 66.
+    expect(card.stats.map((s) => s.value)).toEqual([73, 80, 71, 71, 60, 66]);
+    // Overall dai parametri finali già arrotondati: 421 / 6 = 70.17 → 70.
+    expect(card.overall).toBe(70);
+    expect(card.tier).toBe('argento');
+    expect(card.voterCount).toBe(3);
+    expect(card.provisional).toBe(false);
   });
 
-  it('overall alto e tier oro con medie alte e presenze', () => {
-    const card = computePlayerCard(
-      { presenze: 12, gol: 14, mediaVoto: 7.8, mediaFantavoto: 8.2, mvpCount: 4 },
-      form([8, 7.5, 8.5]),
-    );
-    expect(card.overall).toBeGreaterThanOrEqual(80);
-    expect(card.tier).toBe('oro');
-    expect(card.stats.map((s) => s.key)).toEqual(['VOT', 'FV', 'GOL', 'PRE', 'MVP', 'FOR']);
-    expect(card.breakdown.reduce((acc, c) => acc + c.weight, 0)).toBeCloseTo(1);
+  it('media aritmetica di tutti i voti, duplicati votante ignorati', () => {
+    const aggregate = aggregateCardRatings('outfield', [
+      rating('a', outfield(70)), rating('a', outfield(40)), rating('b', outfield(80)), rating('c', outfield(99)),
+    ], 'target');
+    expect(aggregate.voterCount).toBe(3);
+    expect(aggregate.values.VEL).toBe(83); // (70 + 80 + 99) / 3 = 83
   });
 
-  it('senza presenze overall provvisorio neutro, nessun dato inventato', () => {
-    const card = computePlayerCard(
-      { presenze: 0, gol: 0, mediaVoto: 0, mediaFantavoto: 0, mvpCount: 0 },
-      [],
-    );
-    expect(card.overall).toBe(65);
+  it('senza voti parametri provvisori base ruolo', () => {
+    const card = computePlayerCard({ favoriteRoles: ['ATT'] });
     expect(card.provisional).toBe(true);
-    expect(card.stats.find((s) => s.key === 'VOT')?.detail).toBe('—');
+    expect(card.stats.find((s) => s.key === 'TIR')?.value).toBe(76);
+    expect(card.stats.find((s) => s.key === 'DIF')?.value).toBe(50);
   });
 
-  it('forma recente sotto 5,5 = carta crisi', () => {
-    const card = computePlayerCard(
-      { presenze: 6, gol: 1, mediaVoto: 6.4, mediaFantavoto: 6.4, mvpCount: 0 },
-      form([5, 5.5, 5]),
-    );
-    expect(card.tier).toBe('crisi');
+  it('portiere fisso o POR principale: parametri portiere', () => {
+    expect(cardRatingKindForPlayer({ favoriteRoles: ['ATT'], isFixedGoalkeeper: true })).toBe('goalkeeper');
+    expect(cardRatingKindForPlayer({ favoriteRoles: ['POR', 'ATT'] })).toBe('goalkeeper');
+    expect(cardRatingKindForPlayer({ favoriteRoles: ['ATT', 'POR'] })).toBe('outfield');
+    const card = computePlayerCard({
+      favoriteRoles: ['POR'], targetUid: 'gk',
+      ratings: [rating('a', { TUF: 90, PRE: 80, RIN: 70, RIF: 95, VEL: 60, POS: 85 }, 'goalkeeper', 'gk')],
+    });
+    expect(card.stats.map((s) => s.key)).toEqual(['TUF', 'PRE', 'RIN', 'RIF', 'VEL', 'POS']);
+    expect(card.overall).toBe(80);
   });
 
-  it('poche presenze ritirano overall verso il neutro', () => {
-    const oneMatch = computePlayerCard(
-      { presenze: 1, gol: 3, mediaVoto: 9, mediaFantavoto: 10, mvpCount: 1 },
-      form([9]),
-    );
-    const manyMatches = computePlayerCard(
-      { presenze: 15, gol: 30, mediaVoto: 9, mediaFantavoto: 10, mvpCount: 5 },
-      form([9, 9, 9]),
-    );
-    expect(oneMatch.overall).toBeLessThan(manyMatches.overall);
+  it('voti tipo diverso e autovoti non entrano', () => {
+    const card = computePlayerCard({
+      favoriteRoles: ['POR'], targetUid: 'gk',
+      ratings: [
+        rating('a', outfield(99), 'outfield', 'gk'),
+        rating('gk', { TUF: 99, PRE: 99, RIN: 99, RIF: 99, VEL: 99, POS: 99 }, 'goalkeeper', 'gk'),
+      ],
+    });
+    expect(card.provisional).toBe(true);
+    expect(card.voterCount).toBe(0);
+  });
+
+  it('validazione permessi logici e valori 40-99 interi esatti', () => {
+    expect(canRateCard('a', 'b')).toBe(true);
+    expect(canRateCard('a', 'a')).toBe(false);
+    expect(canRateCard(null, 'b')).toBe(false);
+    expect(validateCardRatingValues('outfield', outfield(65)).ok).toBe(true);
+    expect(validateCardRatingValues('outfield', { ...outfield(65), VEL: 39 }).ok).toBe(false);
+    expect(validateCardRatingValues('outfield', { ...outfield(65), VEL: 65.5 }).ok).toBe(false);
+    expect(validateCardRatingValues('goalkeeper', outfield(65)).ok).toBe(false);
   });
 });
