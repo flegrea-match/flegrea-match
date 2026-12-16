@@ -144,7 +144,7 @@ finché l'utente sceglie preset/iniziale).
   Le scelte esplicite hanno precedenza, poi auto-assegnazione deterministica.
 - Permessi Beta 1.0 (`domain/matchManagement.ts`, `domain/admin.ts`, `domain/resultGoals.ts`,
   `domain/voting.ts` + rules su email Auth): solo Domenico admin gestisce
-  Pannello admin (pulsante in Profilo dopo modifica profilo, schermata separata full-screen con dock Admin inferiore Panoramica/Membri/Partite/Sondaggi/Pagelle e freccia indietro a Profilo; pulsante «i» in alto a destra con spiegazione breve e semplice di pagelle/MVP/fantavoto/Top-Flop/pagella ironica/carta Overall; tab sotto
+  Pannello admin (pulsante in Profilo dopo modifica profilo, schermata separata full-screen con dock Admin inferiore Panoramica/Membri/Partite/Sondaggi/Pagelle e freccia indietro a Profilo; pulsante «i» in alto a destra con spiegazione breve e semplice di pagelle/MVP/carta speciale MVP/fantavoto/Top-Flop/pagella ironica/carta Overall; tab sotto
   header: Panoramica/Membri/Partite/Sondaggi/Pagelle), membri/
   sospensioni/avatar, forfait con promozione lista attesa, esterno
   sostituto, correzioni presenze/squadre/slot/tabellini, formato sicuro
@@ -253,6 +253,14 @@ finché l'utente sceglie preset/iniziale).
   generano la pagella ironica PNG (MVP, cucchiaio di legno, bomber,
   muro/portiere, fantasma, frase deterministica) solo da medie
   rivelate a pagelle concluse, nessun voto singolo.
+  `domain/shareMvpCard.ts` deriva la carta speciale oro MVP della serata
+  (uno o più MVP condivisi) da medie rivelate, gol, fantavoto e overall
+  corrente `cardRatings`; `features/matches/MvpSpecialCardSection.tsx`
+  la mostra animata nel dettaglio partita con selettore e rispetto di
+  `prefers-reduced-motion`, mentre
+  `infrastructure/share/mvpCardImage.ts` genera il PNG WhatsApp
+  1080×1350 con fallback download/wa.me. Nessuna scrittura su database
+  e nessuna statistica alterata.
 - Insight Beta 0.8/0.9: `domain/playerInsights.ts` deriva MVP (media più alta,
   spareggio gol, condiviso a parità), forma ultime 5, miglior voto, streak
   e testa a testa 5v5 solo con slot espliciti di entrambi.

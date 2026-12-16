@@ -17,7 +17,7 @@ export interface ChangelogEntry {
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: 'Beta 1.0',
-    title: 'Carte FIFA, squadre equilibrate e pagella ironica',
+    title: 'Carte FIFA, squadre equilibrate, pagella ironica e carta MVP',
     items: [
       {
         title: 'Carte giocatore stile FIFA',
@@ -35,6 +35,11 @@ export const CHANGELOG: ChangelogEntry[] = [
           'A pagelle concluse puoi condividere su WhatsApp l’immagine ironica della serata: MVP, cucchiaio di legno, bomber, muro, fantasma e frase della serata.',
       },
       {
+        title: 'Carta speciale MVP',
+        description:
+          'A pagelle concluse, nel dettaglio partita compare la carta oro animata MVP della serata con avatar, overall, voto, gol, fantavoto, data e risultato. Puoi condividerla su WhatsApp come immagine; se gli MVP sono più di uno, scegli quale carta condividere.',
+      },
+      {
         title: 'Nuovi avatar',
         description:
           'Mertens e Hamšík entrano tra i campioni selezionabili (22 avatar unici) e Kvaratskhelia è stato aggiornato con un’inquadratura più zoommata.',
@@ -47,7 +52,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       {
         title: 'Informazioni più semplici',
         description:
-          'Il tasto i in alto a destra spiega in poche righe pagelle, MVP, fantavoto, Top/Flop, pagella ironica e Overall carta.',
+          'Il tasto i in alto a destra spiega in poche righe pagelle, MVP, carta speciale MVP, fantavoto, Top/Flop, pagella ironica e Overall carta.',
       },
       {
         title: 'Novità sempre a portata di mano',

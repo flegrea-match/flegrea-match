@@ -135,7 +135,11 @@ senza valutazioni e tier oro/argento/bronzo/crisi; squadre
 equilibrate automatiche 5v5 dal dettaglio partita (anteprima
 Bianchi/Neri con forza media e differenza, conferma di tutti i membri
 prima della fine) e pagella ironica condivisibile a pagelle concluse
-(MVP, cucchiaio di legno, bomber, muro e fantasma della serata).
+(MVP, cucchiaio di legno, bomber, muro e fantasma della serata) e carta
+speciale oro animata **MVP della serata** nel dettaglio partita a pagelle
+concluse (avatar, overall carta, voto, gol, fantavoto, data e risultato;
+selettore se MVP condivisi e PNG WhatsApp 1080×1350 con fallback
+download/wa.me, solo dati rivelati e nessuna scrittura su database).
 **Elimina membro (solo admin)**: da Pannello admin → Membri, con nome/email
 e digitazione dell’email per confermare. Prima scarica il backup admin.
 La pulizia rimuove profilo, `avatarClaims`, `cardRatings` date/ricevute,
@@ -208,7 +212,7 @@ storage.rules      Storage non usato: accesso negato
 - [x] Beta 0.6: pagelle −/+, filtri Classifiche, 20 avatar, WhatsApp Gennaro Innaro
 - [x] Beta 0.7: Home con partita più vicina e countdown live, scheda giocatore popup da Classifiche
 - [x] Beta 0.8: MVP/forma/streak/confronto, sondaggi, calendario, Admin completo, pagelle segrete solo admin 3–12h, formazione per tutti i membri, Innaro default 5v5
-- [x] Beta 1.0: carte giocatore stile FIFA, squadre equilibrate automatiche 5v5, pagella ironica condivisibile, 22 avatar con Mertens, Hamšík e Kvaratskhelia aggiornato
+- [x] Beta 1.0: carte giocatore stile FIFA, squadre equilibrate automatiche 5v5, pagella ironica e carta speciale MVP condivisibili, 22 avatar con Mertens, Hamšík e Kvaratskhelia aggiornato
 - [x] Beta 0.9: risultato creatore/admin, gol/autogol propri e somme per squadra, fantavoto con breakdown/Top5-Flop5, Pannello admin in Profilo con panoramica/forfait/pagelle a metà/correzioni tabellini, statistiche portieri fissi designati con badge Muro
 - [x] Altezza PWA iOS da viewport reale (`--app-height`) senza banda nera
 - [x] Avatar campione unici con claim Firestore transazionali

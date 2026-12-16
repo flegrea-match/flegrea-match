@@ -8,6 +8,7 @@ describe('changelog', () => {
     expect(titles).toContain('Carte giocatore');
     expect(titles).toContain('Squadre equilibrate');
     expect(titles).toContain('Pagella ironica');
+    expect(titles).toContain('Carta speciale MVP');
     const descriptions = CHANGELOG[0].items.map((item) => item.description).join(' ');
     expect(descriptions).toContain('scheda giocatore in Classifiche');
     expect(descriptions).toContain('Profilo resta compatto');

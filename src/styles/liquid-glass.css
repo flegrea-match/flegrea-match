@@ -141,3 +141,28 @@
 .vote-slider:focus-visible {
   box-shadow: 0 0 0 3px rgba(52,211,153,0.35);
 }
+
+/* Carta speciale MVP: flip leggero all'ingresso e shine oro continuo. */
+@keyframes mvpCardFlipIn {
+  0% { opacity: 0; transform: perspective(900px) rotateY(-14deg) translateY(10px) scale(0.98); }
+  100% { opacity: 1; transform: perspective(900px) rotateY(0deg) translateY(0) scale(1); }
+}
+@keyframes mvpCardShine {
+  0% { transform: translateX(-130%) skewX(-18deg); opacity: 0; }
+  18% { opacity: 1; }
+  48%, 100% { transform: translateX(240%) skewX(-18deg); opacity: 0; }
+}
+.mvp-special-card {
+  animation: mvpCardFlipIn 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: center;
+}
+.mvp-special-card__shine {
+  animation: mvpCardShine 3.8s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mvp-special-card,
+  .mvp-special-card__shine,
+  .animate-orb {
+    animation: none !important;
+  }
+}

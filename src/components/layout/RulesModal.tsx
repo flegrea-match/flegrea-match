@@ -20,6 +20,7 @@ const SECTIONS: RulesSection[] = [
     items: [
       'MVP: media voto più alta.',
       'A pari media, vince chi ha fatto più gol.',
+      'A pagelle chiuse riceve la carta oro MVP della serata, condivisibile su WhatsApp.',
     ],
   },
   {
