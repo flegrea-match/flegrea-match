@@ -20,6 +20,11 @@ export const CHANGELOG: ChangelogEntry[] = [
     title: 'Carte FIFA, squadre equilibrate, premi divertenti e carta MVP',
     items: [
       {
+        title: 'Simulatore draft stile FIFA',
+        description:
+          'In Partite trovi il Simulatore draft, separato dalle partite reali: scegli un pool di 10 compagni, per ogni slot scegli 1 carta tra 3 proposte guardando overall, ruolo e intesa, poi i 5 rimasti diventano i Neri. La partita simulata dura 90 minuti in circa 40 secondi, con telecronaca assurda e divertente, gol in rovesciata, parate con la faccia, pali che tremano, infortuni rari e frasi specifiche dei compagni; puoi mettere pausa, andare a 2x o saltare al risultato. Non modifica statistiche, pagelle o database.',
+      },
+      {
         title: 'Carte giocatore stile FIFA',
         description:
           'Ogni compagno vota i 6 parametri degli altri (VEL, TIR, PAS, DRI, DIF, FIS; portieri TUF, PRE, RIN, RIF, VEL, POS). Sulla carta compare la media aritmetica dei voti ricevuti e l’overall si aggiorna in tempo reale. Puoi modificare le tue valutazioni quando vuoi dalla scheda giocatore in Classifiche; il Profilo resta compatto, senza la lunga lista dei compagni. In Classifiche puoi anche ordinare tutti per Overall carta; l’ordinamento predefinito è Fantavoto e le statistiche sono sempre sull’intero storico, senza filtro date.',

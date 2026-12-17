@@ -159,9 +159,19 @@
 .mvp-special-card__shine {
   animation: mvpCardShine 3.8s ease-in-out infinite;
 }
+@keyframes simulatorDraftCardIn {
+  0% { opacity: 0; transform: translateY(12px) rotateY(-10deg) scale(0.97); }
+  100% { opacity: 1; transform: translateY(0) rotateY(0deg) scale(1); }
+}
+.simulator-draft-card {
+  animation: simulatorDraftCardIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.simulator-draft-card:nth-child(2) { animation-delay: 0.06s; }
+.simulator-draft-card:nth-child(3) { animation-delay: 0.12s; }
 @media (prefers-reduced-motion: reduce) {
   .mvp-special-card,
   .mvp-special-card__shine,
+  .simulator-draft-card,
   .animate-orb {
     animation: none !important;
   }

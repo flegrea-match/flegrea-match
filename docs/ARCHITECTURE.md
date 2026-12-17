@@ -364,3 +364,5 @@ dedupe; senza apertura app push/persistenza aspettano, derivata resta
 corretta. `notificationVersion` su match/poll e
 `version` su rideRequests incrementano solo a cambi notificabili; regole
 Firestore verificano ID dedupe, stato, attore e versione sorgente.
+
+- Simulatore draft stile FIFA: `domain/matchSimulator.ts` contiene logica pura locale (proposte draft 1-su-3 per slot, intesa ruolo 0-3, valutazione squadra, assegnazione avversari rimasti e motore eventi deterministico per seed). `features/matches/MatchSimulator.tsx` è montato da `MatchesScreen` in una tab separata **Simulatore draft** e usa solo lettura di membri attivi, prossima partita per preselezione pool e `cardRatings` per overall/parametri. Nessun repository, nessuna scrittura Firestore, nessuna statistica reale alterata. Commento eventi assurdo/divertente con frasi specifiche e infortuni rari; playback UI 90' in circa 40s con pausa, velocità 1x/2x e salto al risultato; animazioni carte disattivate con `prefers-reduced-motion`.
