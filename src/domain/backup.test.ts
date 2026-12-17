@@ -63,7 +63,17 @@ describe('backup dati admin', () => {
             { id: 'u1_u2', data: { voterUid: 'u1', targetUid: 'u2', vote: 7 } },
             { id: 'u2_u1', data: { voterUid: 'u2', targetUid: 'u1', vote: 6.5 } },
           ],
+          awardVotes: [{ id: 'u1', data: { voterUid: 'u1', choices: { goffo: 'u2' } } }],
         },
+      ],
+      simulationResults: [
+        { id: 'u1_run1', data: { groupId: 'brotherhood', creatorUid: 'u1' } },
+      ],
+      simulationRooms: [
+        { id: 'room1', data: { groupId: 'brotherhood', hostUid: 'u1', status: 'finished' } },
+      ],
+      simulationTournaments: [
+        { id: 'tournament1', data: { groupId: 'brotherhood', hostUid: 'u1', status: 'finished', championUid: 'u1' } },
       ],
       polls: [
         {
@@ -74,16 +84,21 @@ describe('backup dati admin', () => {
         },
       ],
     });
-    expect(backup.backupVersion).toBe(2);
+    expect(backup.backupVersion).toBe(6);
     expect(backup.counts).toEqual({
       users: 1,
       avatarClaims: 1,
       groups: 1,
       matches: 1,
       matchVotes: 2,
+      matchAwardVotes: 1,
       polls: 1,
       carDrivers: 1,
       rideRequests: 1,
+      cardRatings: 0,
+      simulationResults: 1,
+      simulationRooms: 1,
+      simulationTournaments: 1,
     });
     expect(backup.excluded.join(' ')).toContain('pushSubscriptions');
   });

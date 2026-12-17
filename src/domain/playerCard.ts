@@ -1,167 +1,106 @@
-import type { PlayerFormEntry } from './playerInsights.js';
-import type { PlayerStats } from './types.js';
+import type { Role } from './types.js';
 
 /**
- * Carta giocatore stile FIFA, derivata solo da statistiche reali.
- *
- * Overall (40-99), pesi trasparenti:
- * - media voto 35%, media fantavoto 30%, gol/partita 15%,
- *   forma ultime 5 (media voto) 10%, MVP/partita 5%, presenze 5%.
- * Ogni componente è normalizzato su scala 40-99 (vedi funzioni sotto).
- * Con poche presenze l'overall è "ritirato" verso 65 (neutro):
- * overall = 65 + (grezzo - 65) * presenze / (presenze + 3).
- * Senza presenze: overall provvisorio 65, marcato `provisional`.
- *
- * Tier: oro >= 80, argento 70-79, bronzo 60-69,
- * crisi < 60 oppure forma recente (ultime 5, almeno 2 voti) < 5,5.
+ * Carta giocatore stile FIFA votata dai compagni.
+ * Movimento: VEL/TIR/PAS/DRI/DIF/FIS.
+ * Portiere fisso o ruolo principale POR: TUF/PRE/RIN/RIF/VEL/POS.
+ * Ogni parametro è la media aritmetica arrotondata dei voti
+ * ricevuti; overall = media dei sei parametri finali. Senza voti:
+ * base provvisoria dal ruolo.
+ * Voti di tipo diverso non entrano nell'aggregato corrente.
  */
-
 export type PlayerCardTier = 'oro' | 'argento' | 'bronzo' | 'crisi';
+export type CardRatingKind = 'outfield' | 'goalkeeper';
+export type OutfieldCardStatKey = 'VEL' | 'TIR' | 'PAS' | 'DRI' | 'DIF' | 'FIS';
+export type GoalkeeperCardStatKey = 'TUF' | 'PRE' | 'RIN' | 'RIF' | 'VEL' | 'POS';
+export type PlayerCardStatKey = OutfieldCardStatKey | GoalkeeperCardStatKey;
+export type CardRatingValues = Partial<Record<PlayerCardStatKey, number>>;
 
-export interface PlayerCardStat {
-  key: 'VOT' | 'FV' | 'GOL' | 'PRE' | 'MVP' | 'FOR';
-  /** Valore su scala carta 40-99. */
-  value: number;
-  /** Dato reale mostrato in piccolo, es. "7,25" o "3 gol". */
-  detail: string;
+export interface CardRating {
+  id: string;
+  groupId: string;
+  voterUid: string;
+  targetUid: string;
+  kind: CardRatingKind;
+  values: CardRatingValues;
 }
-
+export interface PlayerCardStat { key: PlayerCardStatKey; label: string; value: number; }
 export interface PlayerCard {
+  kind: CardRatingKind;
   overall: number;
   provisional: boolean;
   tier: PlayerCardTier;
   tierLabel: string;
   stats: PlayerCardStat[];
-  /** Contributi pesati all'overall grezzo, per trasparenza/debug. */
-  breakdown: Array<{ label: string; weight: number; score: number }>;
+  voterCount: number;
 }
-
-const clamp = (value: number, min = 40, max = 99) => Math.min(max, Math.max(min, value));
-
-/** Voto/fantavoto 4-10 -> 40-99 (6 -> 65, 7 -> 78, 8 -> 88). */
-export function voteToCardScore(vote: number): number {
-  if (!Number.isFinite(vote) || vote <= 0) return 65;
-  const points: Array<[number, number]> = [
-    [4, 40],
-    [5, 52],
-    [6, 65],
-    [7, 78],
-    [8, 88],
-    [9, 95],
-    [10, 99],
-  ];
-  if (vote <= points[0][0]) return points[0][1];
-  for (let i = 1; i < points.length; i += 1) {
-    const [x1, y1] = points[i];
-    if (vote <= x1) {
-      const [x0, y0] = points[i - 1];
-      return clamp(y0 + ((vote - x0) / (x1 - x0)) * (y1 - y0));
-    }
+export const CARD_RATING_MIN = 40;
+export const CARD_RATING_MAX = 99;
+export const OUTFIELD_CARD_STATS: Array<{ key: OutfieldCardStatKey; label: string }> = [
+  { key: 'VEL', label: 'Velocità' }, { key: 'TIR', label: 'Tiro' },
+  { key: 'PAS', label: 'Passaggio' }, { key: 'DRI', label: 'Dribbling' },
+  { key: 'DIF', label: 'Difesa' }, { key: 'FIS', label: 'Fisico' },
+];
+export const GOALKEEPER_CARD_STATS: Array<{ key: GoalkeeperCardStatKey; label: string }> = [
+  { key: 'TUF', label: 'Tuffo' }, { key: 'PRE', label: 'Presa' },
+  { key: 'RIN', label: 'Rinvio' }, { key: 'RIF', label: 'Riflessi' },
+  { key: 'VEL', label: 'Velocità' }, { key: 'POS', label: 'Posizionamento' },
+];
+export function cardRatingKindForPlayer(player: { favoriteRoles: Role[]; isFixedGoalkeeper?: boolean }): CardRatingKind {
+  return player.isFixedGoalkeeper || player.favoriteRoles[0] === 'POR' ? 'goalkeeper' : 'outfield';
+}
+const OUTFIELD_BASE: Record<Exclude<Role, 'POR'>, Record<OutfieldCardStatKey, number>> = {
+  DIF: { VEL: 62, TIR: 55, PAS: 64, DRI: 60, DIF: 72, FIS: 70 },
+  EST: { VEL: 76, TIR: 66, PAS: 68, DRI: 74, DIF: 58, FIS: 62 },
+  CEN: { VEL: 68, TIR: 65, PAS: 74, DRI: 72, DIF: 64, FIS: 65 },
+  ATT: { VEL: 74, TIR: 76, PAS: 66, DRI: 74, DIF: 50, FIS: 68 },
+};
+const GOALKEEPER_BASE: Record<GoalkeeperCardStatKey, number> = { TUF: 65, PRE: 65, RIN: 62, RIF: 66, VEL: 58, POS: 65 };
+export function provisionalCardValues(player: { favoriteRoles: Role[]; isFixedGoalkeeper?: boolean }): CardRatingValues {
+  if (cardRatingKindForPlayer(player) === 'goalkeeper') return { ...GOALKEEPER_BASE };
+  const roles = player.favoriteRoles.filter((role): role is Exclude<Role, 'POR'> => role !== 'POR');
+  const used = roles.length ? roles : (['CEN'] as const);
+  return Object.fromEntries(OUTFIELD_CARD_STATS.map(({ key }) => [key, Math.round(used.reduce((sum, role) => sum + OUTFIELD_BASE[role][key], 0) / used.length)]));
+}
+export function isValidCardRatingValue(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= CARD_RATING_MIN && value <= CARD_RATING_MAX;
+}
+export function validateCardRatingValues(kind: CardRatingKind, values: CardRatingValues): { ok: true; values: Record<PlayerCardStatKey, number> } | { ok: false; error: string } {
+  const definitions = kind === 'goalkeeper' ? GOALKEEPER_CARD_STATS : OUTFIELD_CARD_STATS;
+  const allowed = new Set<string>(definitions.map((stat) => stat.key));
+  if (Object.keys(values).some((key) => !allowed.has(key))) return { ok: false, error: 'Parametri carta non validi per questo ruolo.' };
+  const normalized = {} as Record<PlayerCardStatKey, number>;
+  for (const { key, label } of definitions) {
+    const value = values[key];
+    if (!isValidCardRatingValue(value)) return { ok: false, error: `${label}: inserisci un valore intero da 40 a 99.` };
+    normalized[key] = value;
   }
-  return 99;
+  return { ok: true, values: normalized };
 }
-
-function goalsPerMatchScore(goalsPerMatch: number): number {
-  // 0 -> 50, 0,5 -> 68, 1 -> 80, 1,5 -> 89, 2+ -> 95
-  return clamp(50 + 45 * (1 - Math.exp(-goalsPerMatch * 1.1)));
+export function canRateCard(voterUid: string | null | undefined, targetUid: string): boolean {
+  return Boolean(voterUid && voterUid !== targetUid);
 }
-
-function presenzeScore(presenze: number): number {
-  return clamp(55 + 40 * (1 - Math.exp(-presenze / 8)));
+export function cardRatingId(voterUid: string, targetUid: string): string { return `${voterUid}_${targetUid}`; }
+function arithmeticMean(values: number[]): number {
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
 }
-
-function mvpRateScore(mvpCount: number, presenze: number): number {
-  if (presenze <= 0) return 60;
-  return clamp(55 + 88 * Math.min(0.5, mvpCount / presenze));
+export function aggregateCardRatings(kind: CardRatingKind, ratings: readonly CardRating[], targetUid?: string): { values: CardRatingValues; voterCount: number } {
+  const definitions = kind === 'goalkeeper' ? GOALKEEPER_CARD_STATS : OUTFIELD_CARD_STATS;
+  const valid = ratings.filter((rating) => rating.kind === kind && rating.voterUid !== rating.targetUid && (!targetUid || rating.targetUid === targetUid) && validateCardRatingValues(kind, rating.values).ok);
+  const byVoter = new Map<string, CardRating>();
+  valid.forEach((rating) => { if (!byVoter.has(rating.voterUid)) byVoter.set(rating.voterUid, rating); });
+  const unique = [...byVoter.values()];
+  if (!unique.length) return { values: {}, voterCount: 0 };
+  return { voterCount: unique.length, values: Object.fromEntries(definitions.map(({ key }) => [key, Math.round(arithmeticMean(unique.map((rating) => rating.values[key] as number)))])) };
 }
-
-export function formAverageVote(form: readonly PlayerFormEntry[]): number | null {
-  const votes = form
-    .map((entry) => entry.vote)
-    .filter((vote): vote is number => typeof vote === 'number' && Number.isFinite(vote));
-  if (votes.length === 0) return null;
-  return votes.reduce((acc, vote) => acc + vote, 0) / votes.length;
-}
-
-const fmt = (value: number) => value.toFixed(2).replace('.', ',');
-
-export function computePlayerCard(
-  stats: Pick<PlayerStats, 'presenze' | 'gol' | 'mediaVoto' | 'mediaFantavoto' | 'mvpCount'>,
-  form: readonly PlayerFormEntry[] = [],
-): PlayerCard {
-  const presenze = Math.max(0, stats.presenze);
-  const provisional = presenze === 0;
-  const goalsPerMatch = presenze > 0 ? stats.gol / presenze : 0;
-  const formAvg = formAverageVote(form);
-  const formVotes = form.filter((entry) => entry.vote !== null).length;
-
-  const components = [
-    { label: 'Media voto', weight: 0.35, score: voteToCardScore(stats.mediaVoto) },
-    { label: 'Media fantavoto', weight: 0.3, score: voteToCardScore(stats.mediaFantavoto) },
-    { label: 'Gol a partita', weight: 0.15, score: goalsPerMatchScore(goalsPerMatch) },
-    {
-      label: 'Forma ultime 5',
-      weight: 0.1,
-      score: voteToCardScore(formAvg ?? stats.mediaVoto),
-    },
-    { label: 'MVP a partita', weight: 0.05, score: mvpRateScore(stats.mvpCount, presenze) },
-    { label: 'Presenze', weight: 0.05, score: presenzeScore(presenze) },
-  ];
-  const raw = components.reduce((acc, c) => acc + c.weight * c.score, 0);
-  const overall = provisional
-    ? 65
-    : Math.round(clamp(65 + (raw - 65) * (presenze / (presenze + 3))));
-
-  const inCrisi =
-    !provisional && (overall < 60 || (formAvg !== null && formVotes >= 2 && formAvg < 5.5));
-  const tier: PlayerCardTier = inCrisi
-    ? 'crisi'
-    : overall >= 80
-      ? 'oro'
-      : overall >= 70
-        ? 'argento'
-        : 'bronzo';
-  const tierLabel =
-    tier === 'oro'
-      ? 'Carta Oro'
-      : tier === 'argento'
-        ? 'Carta Argento'
-        : tier === 'crisi'
-          ? 'Carta Crisi'
-          : 'Carta Bronzo';
-
-  const cardStats: PlayerCardStat[] = [
-    {
-      key: 'VOT',
-      value: Math.round(voteToCardScore(stats.mediaVoto)),
-      detail: presenze > 0 ? fmt(stats.mediaVoto) : '—',
-    },
-    {
-      key: 'FV',
-      value: Math.round(voteToCardScore(stats.mediaFantavoto)),
-      detail: presenze > 0 ? fmt(stats.mediaFantavoto) : '—',
-    },
-    {
-      key: 'GOL',
-      value: Math.round(goalsPerMatchScore(goalsPerMatch)),
-      detail: `${stats.gol} gol`,
-    },
-    {
-      key: 'PRE',
-      value: Math.round(presenzeScore(presenze)),
-      detail: `${presenze} presenze`,
-    },
-    {
-      key: 'MVP',
-      value: Math.round(mvpRateScore(stats.mvpCount, presenze)),
-      detail: `${stats.mvpCount} MVP`,
-    },
-    {
-      key: 'FOR',
-      value: Math.round(voteToCardScore(formAvg ?? stats.mediaVoto)),
-      detail: formAvg !== null ? fmt(formAvg) : '—',
-    },
-  ];
-
-  return { overall, provisional, tier, tierLabel, stats: cardStats, breakdown: components };
+export function computePlayerCard(input: { favoriteRoles: Role[]; isFixedGoalkeeper?: boolean; ratings?: readonly CardRating[]; targetUid?: string }): PlayerCard {
+  const kind = cardRatingKindForPlayer(input);
+  const aggregate = aggregateCardRatings(kind, input.ratings ?? [], input.targetUid);
+  const provisional = aggregate.voterCount === 0;
+  const values = provisional ? provisionalCardValues(input) : aggregate.values;
+  const definitions = kind === 'goalkeeper' ? GOALKEEPER_CARD_STATS : OUTFIELD_CARD_STATS;
+  const stats = definitions.map(({ key, label }) => ({ key, label, value: values[key] ?? 65 }));
+  const overall = Math.round(stats.reduce((sum, stat) => sum + stat.value, 0) / stats.length);
+  const tier: PlayerCardTier = overall >= 80 ? 'oro' : overall >= 70 ? 'argento' : overall >= 60 ? 'bronzo' : 'crisi';
+  return { kind, overall, provisional, tier, tierLabel: tier === 'oro' ? 'Carta Oro' : tier === 'argento' ? 'Carta Argento' : tier === 'crisi' ? 'Carta Crisi' : 'Carta Bronzo', stats, voterCount: aggregate.voterCount };
 }

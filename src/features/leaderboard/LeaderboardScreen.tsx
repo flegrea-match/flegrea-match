@@ -4,35 +4,40 @@ import { useBrotherhood } from '../../app/useBrotherhood';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
 import { PlayerInsightsCard } from '../../components/ui/PlayerInsightsCard';
 import { PlayerCard } from '../../components/ui/PlayerCard';
+import { CardRatingEditor } from '../../components/ui/CardRatingEditor';
 import { GoalkeeperStatsCard, MuroBadge } from '../../components/ui/GoalkeeperStatsCard';
 import { computeHeadToHead, type PlayerInsights } from '../../domain/playerInsights';
 import { isAdminEmail } from '../../domain/matchManagement';
 import type { RankedPlayer } from '../../domain/types';
 import { formatFantavoto } from '../../domain/fantavoto';
 import { voteBadgeClass, voteColorClass } from '../../domain/voteColor';
+import type { PlayerCardTier } from '../../domain/playerCard';
+import {
+  rankSimulationPlayers,
+  type RankedSimulationPlayer,
+  type SimulationSortKey,
+} from '../../domain/simulationStats';
 
-function formatFilterDate(isoDate: string): string {
-  const [year, month, day] = isoDate.split('-');
-  return year && month && day ? `${day}/${month}/${year}` : isoDate;
-}
+const OVERALL_BADGE_CLASS: Record<PlayerCardTier, string> = {
+  oro: 'border-amber-300/60 bg-amber-400/20 text-amber-100',
+  argento: 'border-slate-200/50 bg-slate-200/15 text-slate-100',
+  bronzo: 'border-orange-300/50 bg-orange-400/15 text-orange-100',
+  crisi: 'border-rose-300/50 bg-rose-500/15 text-rose-100',
+};
 
 /**
- * Popup scheda giocatore da Classifiche: avatar grande, numero/nome,
- * ruoli preferiti, email, badge admin e statistiche coerenti con il
- * filtro date corrente (le stats arrivano già filtrate da rankPlayers).
+ * Popup scheda giocatore da Classifiche: carta FIFA protagonista
+ * (avatar, numero/nome e ruoli già nella carta), email/badge compatti
+ * e statistiche dell'intero storico (da rankPlayers).
  * Chiusura con X, tap fuori o tasto Esc; nessuna modifica da qui.
  */
 function PlayerInfoPopup({
   player,
   insights,
-  filterStartDate,
-  filterEndDate,
   onClose,
 }: {
   player: RankedPlayer;
   insights: PlayerInsights | undefined;
-  filterStartDate: string;
-  filterEndDate: string;
   onClose: () => void;
 }) {
   useEffect(() => {
@@ -43,12 +48,7 @@ function PlayerInfoPopup({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
-  const filterActive = Boolean(filterStartDate || filterEndDate);
-  const filterLabel = filterActive
-    ? `Statistiche ${filterStartDate ? `dal ${formatFilterDate(filterStartDate)}` : ''}${
-        filterStartDate && filterEndDate ? ' ' : ''
-      }${filterEndDate ? `al ${formatFilterDate(filterEndDate)}` : ''}`
-    : 'Statistiche · intero storico';
+  const { cardRatings } = useBrotherhood();
 
   return (
     <div
@@ -59,8 +59,8 @@ function PlayerInfoPopup({
       <div
         role="dialog"
         aria-modal="true"
-        aria-labelledby="player-popup-name"
-        className="liquid-glass relative box-border max-h-[calc(var(--app-height)-env(safe-area-inset-top)-env(safe-area-inset-bottom)-24px)] w-[min(24rem,calc(100vw-24px))] min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain rounded-[32px] p-5 text-center sm:p-6"
+        aria-label={`Scheda giocatore di ${player.name}`}
+        className="liquid-glass relative box-border max-h-[calc(var(--app-height)-env(safe-area-inset-top)-env(safe-area-inset-bottom)-24px)] w-[min(24rem,calc(100vw-24px))] min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain rounded-[32px] p-4 text-center sm:p-5"
         onClick={(event) => event.stopPropagation()}
       >
         <button
@@ -79,25 +79,25 @@ function PlayerInfoPopup({
           favoriteRoles={player.favoriteRoles}
           color={player.color}
           avatarUrl={player.avatarUrl}
-          stats={player.stats}
-          form={insights?.form ?? []}
+          isFixedGoalkeeper={player.isFixedGoalkeeper}
+          ratings={cardRatings}
+          targetUid={player.id}
         />
-        <h3 id="player-popup-name" className="mt-4 break-words px-8 text-xl font-extrabold tracking-tight text-white">
-          #{player.jerseyNumber} {player.name}
-        </h3>
-        <p className="mt-1 text-sm font-medium text-emerald-300">
-          Ruoli preferiti: {player.favoriteRoles.length ? player.favoriteRoles.join(' • ') : player.role}
-        </p>
-        <p className="mt-1 break-all text-sm text-slate-300/80">{player.email}</p>
-
-        {isAdminEmail(player.email) && (
-          <span className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-amber-300/50 bg-amber-400/15 px-3.5 py-1.5 text-[12px] font-extrabold uppercase tracking-wider text-amber-200">
-            <Shield className="h-3.5 w-3.5" /> Admin dell’app
-          </span>
-        )}
+        <div className="mt-3">
+          <CardRatingEditor target={player} />
+        </div>
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5">
+          <span className="min-w-0 break-all text-[12px] text-slate-400">{player.email}</span>
+          {isAdminEmail(player.email) && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/50 bg-amber-400/15 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wide text-amber-200">
+              <Shield className="h-3 w-3" /> Admin dell’app
+            </span>
+          )}
+          {player.isFixedGoalkeeper && <MuroBadge count={player.stats.goalkeeper?.muroCount} />}
+        </div>
 
         <p className="mt-4 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-          {filterLabel}
+          Statistiche · intero storico
         </p>
         <div className="mt-2 grid grid-cols-[repeat(3,minmax(0,1fr))] gap-1.5 rounded-3xl border border-white/10 bg-black/30 p-3 sm:gap-2 sm:p-4">
           <div>
@@ -147,7 +147,7 @@ function PlayerInfoPopup({
           </span>
           {player.stats.matches.length === 0 ? (
             <p className="mt-1.5 text-[12px] text-slate-400">
-              Nessuna partita completata in questo periodo.
+              Nessuna partita completata.
             </p>
           ) : (
             <div className="mt-1.5 max-h-32 space-y-1.5 overflow-y-auto pr-0.5">
@@ -342,19 +342,106 @@ function ComparePlayersModal({
   );
 }
 
+function SimulationPlayerPopup({
+  entry,
+  onClose,
+}: {
+  entry: RankedSimulationPlayer;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+  const { player, stats } = entry;
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-black/60 px-3 pb-[calc(env(safe-area-inset-bottom)+12px)] pt-[calc(env(safe-area-inset-top)+12px)] backdrop-blur-sm"
+      onClick={onClose}
+      role="presentation"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Scheda simulatore di ${player.name}`}
+        className="liquid-glass relative box-border max-h-[calc(var(--app-height)-env(safe-area-inset-top)-env(safe-area-inset-bottom)-24px)] w-[min(24rem,calc(100vw-24px))] min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain rounded-[32px] p-4 text-center sm:p-5"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <button
+          type="button"
+          autoFocus
+          onClick={onClose}
+          aria-label="Chiudi scheda simulatore"
+          className="sticky top-0 z-10 ml-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/15 bg-slate-900/80 text-slate-200 backdrop-blur transition active:scale-95"
+        >
+          <X className="h-4 w-4" />
+        </button>
+        <PlayerAvatar
+          name={player.name}
+          color={player.color}
+          avatarUrl={player.avatarUrl || undefined}
+          className="mx-auto h-20 w-20 text-2xl shadow-xl ring-2 ring-emerald-300/40"
+        />
+        <h3 className="mt-2 text-lg font-black text-white">{player.name}</h3>
+        <p className="text-[11px] font-bold uppercase tracking-wide text-emerald-300">
+          Classifica Simulatore • separata dalle reali
+        </p>
+        <div className="mt-3 grid grid-cols-3 gap-1.5 rounded-3xl border border-white/10 bg-black/30 p-3">
+          <div><span className="block text-2xl font-extrabold text-white">{stats.presenze}</span><span className="text-[11px] text-slate-400">Presenze sim.</span></div>
+          <div><span className="block text-2xl font-extrabold text-emerald-300">{stats.gol}</span><span className="text-[11px] text-slate-400">Gol sim.</span></div>
+          <div><span className="block text-2xl font-extrabold text-amber-200">{stats.mvpCount}</span><span className="text-[11px] text-slate-400">MVP sim.</span></div>
+          <div><span className={`block text-2xl font-extrabold ${voteColorClass(stats.presenze ? stats.mediaVoto : null)}`}>{stats.mediaVoto.toFixed(2)}</span><span className="text-[11px] text-slate-400">Media voto</span></div>
+          <div><span className={`block text-2xl font-extrabold ${voteColorClass(stats.presenze ? stats.mediaFantavoto : null)}`}>{formatFantavoto(stats.mediaFantavoto)}</span><span className="text-[11px] text-slate-400">Media FV</span></div>
+          <div><span className="block text-2xl font-extrabold text-rose-300">{stats.autogol}</span><span className="text-[11px] text-slate-400">Autogol</span></div>
+        </div>
+        <div className="mt-4 text-left">
+          <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            Storico simulato
+          </span>
+          {stats.history.length === 0 ? (
+            <p className="mt-1.5 text-[12px] text-slate-400">Nessuna simulazione completata.</p>
+          ) : (
+            <div className="mt-1.5 max-h-44 space-y-1.5 overflow-y-auto pr-0.5">
+              {stats.history.map((line) => (
+                <div key={line.resultId} className="flex min-w-0 items-center justify-between gap-2 rounded-xl bg-black/30 px-2.5 py-1.5 text-[12px]">
+                  <span className="min-w-0 truncate text-slate-300">
+                    {line.isMvp ? '🏆 ' : ''}{line.label} • {line.side === 'bianchi' ? 'Bianchi' : 'Neri'} {line.slot}
+                    {line.injured ? ' • 🩹' : ''}
+                  </span>
+                  <span className="flex shrink-0 items-center gap-2">
+                    <span className="font-medium text-emerald-300">
+                      {line.goals} gol{line.ownGoals ? ` • ${line.ownGoals} autogol` : ''}
+                    </span>
+                    <span className={`font-bold ${voteColorClass(line.vote, 'text-white')}`}>{line.vote.toFixed(1).replace('.', ',')}</span>
+                    <span className={`font-extrabold ${voteColorClass(line.fantavoto, 'text-white')}`}>FV {formatFantavoto(line.fantavoto)}</span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function LeaderboardScreen() {
   const {
-    filterStartDate,
-    setFilterStartDate,
-    filterEndDate,
-    setFilterEndDate,
     sortBy,
     setSortBy,
     selectedPlayerId,
     setSelectedPlayerId,
     rankedFriends,
     playerInsightsById,
+    friends,
+    simulationResults,
   } = useBrotherhood();
+  const [leaderboardMode, setLeaderboardMode] = useState<'reali' | 'simulatore'>('reali');
+  const [simulationSortBy, setSimulationSortBy] = useState<SimulationSortKey>('mediaFantavoto');
+  const [selectedSimulationPlayerId, setSelectedSimulationPlayerId] = useState<string | null>(null);
   const [compareMode, setCompareMode] = useState(false);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const comparePlayers = compareIds
@@ -370,85 +457,48 @@ export function LeaderboardScreen() {
 
   const selectedPlayer =
     rankedFriends.find((player) => player.id === selectedPlayerId) ?? null;
+  const rankedSimulationPlayers = rankSimulationPlayers(
+    friends,
+    simulationResults,
+    simulationSortBy,
+  );
+  const selectedSimulationPlayer =
+    rankedSimulationPlayers.find((entry) => entry.player.id === selectedSimulationPlayerId) ?? null;
 
   return (
             <div className="space-y-4">
-              {/* Intestazione & Filtro Temporale Data Inizio - Data Fine */}
+              {/* Intestazione e ordinamento: statistiche sempre su intero storico */}
               <div className="liquid-glass rounded-[30px] p-5">
-                <div className="flex items-center justify-between mb-3">
-                  <div>
-                    <h3 className="text-base font-bold text-white">
-                      Classifica Brotherhood
-                    </h3>
-                    <p className="text-[12px] text-slate-400">
-                      {filterStartDate || filterEndDate
-                        ? 'Intervallo personalizzato attivo'
-                        : 'Intero storico • Solo membri fissi'}
-                    </p>
-                  </div>
-
-                  {(filterStartDate || filterEndDate) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFilterStartDate('');
-                        setFilterEndDate('');
-                      }}
-                      className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-semibold text-emerald-300 transition-colors"
-                    >
-                      Reset date
-                    </button>
-                  )}
+                <div className="mb-3">
+                  <h3 className="text-base font-bold text-white">
+                    Classifica Brotherhood
+                  </h3>
+                  <p className="text-[12px] text-slate-400">
+                    {leaderboardMode === 'reali'
+                      ? 'Intero storico • Solo membri fissi'
+                      : 'Voti e fantavoti del simulatore • Separata dalle reali'}
+                  </p>
                 </div>
 
-                {/* Selettore Data Inizio - Data Fine */}
-                <div className="grid grid-cols-2 gap-2 mb-3.5 p-2.5 rounded-2xl bg-black/30 border border-white/10">
-                  <div className="min-w-0">
-                    <label className="block text-[11px] font-medium text-slate-400 mb-1 ml-1">
-                      Data inizio
-                    </label>
-                    <input
-                      type="date"
-                      value={filterStartDate}
-                      max={filterEndDate || undefined}
-                      onChange={(e) => setFilterStartDate(e.target.value)}
-                      className="liquid-input liquid-date-time px-2.5 py-1.5 rounded-xl text-white"
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <label className="block text-[11px] font-medium text-slate-400 mb-1 ml-1">
-                      Data fine
-                    </label>
-                    <input
-                      type="date"
-                      value={filterEndDate}
-                      min={filterStartDate || undefined}
-                      onChange={(e) => setFilterEndDate(e.target.value)}
-                      className="liquid-input liquid-date-time px-2.5 py-1.5 rounded-xl text-white"
-                    />
-                  </div>
-                </div>
-
-                {/* Filtri ordinamento decrescente */}
-                <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Ordina per (dal più alto al più basso)
-                </p>
-                <div className="grid grid-cols-2 gap-2 mb-4 sm:grid-cols-4" role="group" aria-label="Ordina classifica">
+                <div className="mb-4 grid grid-cols-2 gap-1.5 rounded-full border border-white/10 bg-black/25 p-1" role="tablist" aria-label="Tipo classifica">
                   {([
-                    { key: 'mediaVoto', label: 'Media Voto' },
-                    { key: 'mediaFantavoto', label: 'Fantavoto' },
-                    { key: 'gol', label: 'Gol fatti' },
-                    { key: 'presenze', label: 'Presenze' },
+                    { key: 'reali', label: 'Reali' },
+                    { key: 'simulatore', label: 'Simulatore' },
                   ] as const).map((tab) => (
                     <button
                       key={tab.key}
                       type="button"
-                      aria-pressed={sortBy === tab.key}
-                      onClick={() => setSortBy(tab.key)}
-                      className={`py-2 rounded-xl text-xs font-bold transition-all ${
-                        sortBy === tab.key
+                      role="tab"
+                      aria-selected={leaderboardMode === tab.key}
+                      onClick={() => {
+                        setLeaderboardMode(tab.key);
+                        setCompareMode(false);
+                        setCompareIds([]);
+                      }}
+                      className={`rounded-full py-2 text-[12px] font-black transition ${
+                        leaderboardMode === tab.key
                           ? 'liquid-btn-emerald text-white'
-                          : 'bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10'
+                          : 'text-slate-300 hover:bg-white/10'
                       }`}
                     >
                       {tab.label}
@@ -456,12 +506,65 @@ export function LeaderboardScreen() {
                   ))}
                 </div>
 
+                {/* Filtri ordinamento decrescente: una riga di pillole scorrevoli */}
+                <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Ordina per (dal più alto al più basso)
+                </p>
+                <div
+                  className="-mx-1 mb-4 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                  role="group"
+                  aria-label="Ordina classifica"
+                >
+                  {(leaderboardMode === 'reali'
+                    ? ([
+                        { key: 'mediaFantavoto', label: 'Fantavoto' },
+                        { key: 'overall', label: 'Overall' },
+                        { key: 'mediaVoto', label: 'Media Voto' },
+                        { key: 'gol', label: 'Gol' },
+                        { key: 'presenze', label: 'Presenze' },
+                      ] as const)
+                    : ([
+                        { key: 'mediaFantavoto', label: 'Fantavoto' },
+                        { key: 'mediaVoto', label: 'Media Voto' },
+                        { key: 'gol', label: 'Gol' },
+                        { key: 'presenze', label: 'Presenze simulate' },
+                      ] as const)
+                  ).map((tab) => {
+                    const active =
+                      leaderboardMode === 'reali'
+                        ? sortBy === tab.key
+                        : simulationSortBy === tab.key;
+                    return (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() =>
+                          leaderboardMode === 'reali'
+                            ? setSortBy(tab.key as typeof sortBy)
+                            : setSimulationSortBy(tab.key as SimulationSortKey)
+                        }
+                        className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-[12px] font-bold transition-all ${
+                          active
+                            ? 'liquid-btn-emerald text-white'
+                            : 'bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <p className="text-[12px] text-slate-400">
-                    {compareMode
-                      ? `Scegli 2 giocatori da confrontare (${compareIds.length}/2).`
-                      : 'Tocca un giocatore per la scheda, oppure confrontane due.'}
+                    {leaderboardMode === 'simulatore'
+                      ? 'Tocca un giocatore per lo storico simulato.'
+                      : compareMode
+                        ? `Scegli 2 giocatori da confrontare (${compareIds.length}/2).`
+                        : 'Tocca un giocatore per la scheda, oppure confrontane due.'}
                   </p>
+                  {leaderboardMode === 'reali' && (
                   <button
                     type="button"
                     aria-pressed={compareMode}
@@ -477,10 +580,56 @@ export function LeaderboardScreen() {
                   >
                     <Scale className="h-3.5 w-3.5" /> {compareMode ? 'Annulla' : 'Confronta'}
                   </button>
+                  )}
                 </div>
 
                 {/* Lista Giocatori: tap apre la scheda popup o seleziona per confronto */}
                 <div className="space-y-2.5">
+                  {leaderboardMode === 'simulatore' ? (
+                    rankedSimulationPlayers.length === 0 ? (
+                      <p className="text-xs text-slate-300 text-center py-4">Nessun profilo completato nel gruppo.</p>
+                    ) : (
+                      rankedSimulationPlayers.map(({ player, stats }, index) => (
+                        <button
+                          key={player.id}
+                          type="button"
+                          aria-haspopup="dialog"
+                          aria-label={`Apri scheda simulatore di ${player.name}`}
+                          onClick={() => setSelectedSimulationPlayerId(player.id)}
+                          className="w-full text-left p-3 rounded-2xl border transition-all active:scale-[0.99] bg-white/[0.05] hover:bg-white/[0.09] border-white/10"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex min-w-0 items-center gap-3">
+                              <span className="text-xs font-bold text-slate-400 w-4">#{index + 1}</span>
+                              <PlayerAvatar name={player.name} color={player.color} avatarUrl={player.avatarUrl || undefined} className="w-9 h-9 text-xs shadow" />
+                              <div className="min-w-0">
+                                <p className="truncate text-xs font-bold text-white">
+                                  {player.name} <span className="text-[11px] text-slate-400 font-normal">({player.role})</span>
+                                </p>
+                                <p className="text-[12px] text-slate-300/80 mt-0.5">
+                                  <strong className="text-white">{stats.presenze}</strong> presenze sim. •{' '}
+                                  <strong className="text-emerald-300">{stats.gol}</strong> gol
+                                  {stats.autogol > 0 ? <> • <strong className="text-rose-300">{stats.autogol}</strong> autogol</> : null}
+                                  {' '}• <strong className="text-amber-300">{stats.mvpCount}</strong> MVP
+                                </p>
+                              </div>
+                            </div>
+                            <div className="shrink-0 text-right">
+                              <span className={`px-2.5 py-1 rounded-xl border text-xs font-extrabold block ${voteBadgeClass(stats.presenze > 0 ? (simulationSortBy === 'mediaFantavoto' ? stats.mediaFantavoto : stats.mediaVoto) : null)}`}>
+                                {simulationSortBy === 'mediaFantavoto'
+                                  ? formatFantavoto(stats.mediaFantavoto)
+                                  : stats.mediaVoto.toFixed(2)}
+                              </span>
+                              <span className="text-[10px] text-slate-400 mt-0.5 block">
+                                {simulationSortBy === 'mediaFantavoto' ? 'media fantavoto sim.' : 'media voto sim.'}
+                              </span>
+                            </div>
+                          </div>
+                        </button>
+                      ))
+                    )
+                  ) : (
+                    <>
                   {rankedFriends.length === 0 && (
                     <p className="text-xs text-slate-300 text-center py-4">Nessun profilo completato nel gruppo.</p>
                   )}
@@ -546,30 +695,52 @@ export function LeaderboardScreen() {
                             <Check className="h-3.5 w-3.5" />
                           </span>
                         )}
-                        <div className="text-right">
-                          <span className={`px-2.5 py-1 rounded-xl border text-xs font-extrabold block ${voteBadgeClass(player.stats.presenze > 0 ? (sortBy === 'mediaFantavoto' ? player.stats.mediaFantavoto : player.stats.mediaVoto) : null)}`}>
-                            {sortBy === 'mediaFantavoto' ? formatFantavoto(player.stats.mediaFantavoto) : player.stats.mediaVoto.toFixed(2)}
-                          </span>
-                          <span className="text-[10px] text-slate-400 mt-0.5 block">
-                            {sortBy === 'mediaFantavoto' ? 'media fantavoto' : 'media voto'}
-                          </span>
+                        <div className="shrink-0 text-right">
+                          {sortBy === 'overall' ? (
+                            <>
+                              <span className={`px-2.5 py-1 rounded-xl border text-sm font-extrabold block ${OVERALL_BADGE_CLASS[player.card.tier]}`}>
+                                {player.card.overall}{player.card.provisional ? '*' : ''}
+                              </span>
+                              <span className="text-[10px] text-slate-400 mt-0.5 block whitespace-nowrap">
+                                {player.card.tierLabel.replace('Carta ', '')}
+                                {player.card.provisional
+                                  ? ' · provvisoria'
+                                  : ` · ${player.card.voterCount} ${player.card.voterCount === 1 ? 'voto' : 'voti'}`}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <span className={`px-2.5 py-1 rounded-xl border text-xs font-extrabold block ${voteBadgeClass(player.stats.presenze > 0 ? (sortBy === 'mediaFantavoto' ? player.stats.mediaFantavoto : player.stats.mediaVoto) : null)}`}>
+                                {sortBy === 'mediaFantavoto' ? formatFantavoto(player.stats.mediaFantavoto) : player.stats.mediaVoto.toFixed(2)}
+                              </span>
+                              <span className="text-[10px] text-slate-400 mt-0.5 block">
+                                {sortBy === 'mediaFantavoto' ? 'media fantavoto' : 'media voto'}
+                              </span>
+                            </>
+                          )}
                         </div>
                       </div>
                     </button>
                   ))}
+                    </>
+                  )}
                 </div>
               </div>
 
-              {selectedPlayer && (
+              {leaderboardMode === 'simulatore' && selectedSimulationPlayer && (
+                <SimulationPlayerPopup
+                  entry={selectedSimulationPlayer}
+                  onClose={() => setSelectedSimulationPlayerId(null)}
+                />
+              )}
+              {leaderboardMode === 'reali' && selectedPlayer && (
                 <PlayerInfoPopup
                   player={selectedPlayer}
                   insights={playerInsightsById[selectedPlayer.id]}
-                  filterStartDate={filterStartDate}
-                  filterEndDate={filterEndDate}
                   onClose={() => setSelectedPlayerId(null)}
                 />
               )}
-              {compareMode && comparePlayers.length === 2 && (
+              {leaderboardMode === 'reali' && compareMode && comparePlayers.length === 2 && (
                 <ComparePlayersModal
                   first={comparePlayers[0]}
                   second={comparePlayers[1]}

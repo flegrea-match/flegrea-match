@@ -50,13 +50,20 @@ function MemberCard({ profile }: { profile: UserProfile }) {
     handleAdminFreeAvatar,
     handleAdminSetSuspended,
     handleAdminSetFixedGoalkeeper,
+    handleAdminResetCardRatings,
+    handleAdminDeleteMember,
     handleAdminSendPasswordReset,
   } = useBrotherhood();
   const [name, setName] = useState(profile.name);
   const [jerseyNumber, setJerseyNumber] = useState(String(profile.jerseyNumber || ''));
   const [roles, setRoles] = useState<Role[]>(profile.favoriteRoles);
   const [confirm, setConfirm] = useState<string | null>(null);
+  const [deleteConfirmation, setDeleteConfirmation] = useState('');
   const isSelf = authUser?.uid === profile.uid;
+  const deleteConfirmationTarget = profile.email || profile.name;
+  const canConfirmDelete =
+    deleteConfirmation.trim().toLowerCase() ===
+    deleteConfirmationTarget.trim().toLowerCase();
 
   const toggleRole = (role: Role) =>
     setRoles((current) =>
@@ -108,13 +115,96 @@ function MemberCard({ profile }: { profile: UserProfile }) {
       <div className="grid grid-cols-2 gap-2">
         <button type="button" disabled={adminSaving || !profile.avatarUrl} onClick={() => setConfirm('avatar')} className="rounded-2xl border border-white/15 bg-white/10 py-2.5 text-xs font-bold text-white disabled:opacity-40">Libera avatar</button>
         <button type="button" disabled={adminSaving || !profile.email} onClick={() => setConfirm('reset')} className="rounded-2xl border border-white/15 bg-white/10 py-2.5 text-xs font-bold text-white disabled:opacity-40">Reset password</button>
+        <button type="button" disabled={adminSaving} onClick={() => setConfirm('resetCardReceived')} className="rounded-2xl border border-cyan-300/35 bg-cyan-400/10 py-2.5 text-xs font-bold text-cyan-100 disabled:opacity-40">Azzera valutazioni carta ricevute</button>
+        <button type="button" disabled={adminSaving} onClick={() => setConfirm('resetCardGiven')} className="rounded-2xl border border-cyan-300/35 bg-cyan-400/10 py-2.5 text-xs font-bold text-cyan-100 disabled:opacity-40">Azzera valutazioni carta date</button>
         {!isSelf && (
           <button type="button" disabled={adminSaving} onClick={() => setConfirm(profile.suspended ? 'activate' : 'suspend')} className={`col-span-2 rounded-2xl border py-2.5 text-xs font-bold ${profile.suspended ? 'border-emerald-300/40 bg-emerald-400/15 text-emerald-100' : 'border-rose-400/40 bg-rose-500/15 text-rose-100'}`}>
             {profile.suspended ? 'Riattiva accesso app' : 'Sospendi accesso app'}
           </button>
         )}
+        {!isSelf && (
+          <button
+            type="button"
+            disabled={adminSaving}
+            onClick={() => {
+              setDeleteConfirmation('');
+              setConfirm('deleteMember');
+            }}
+            className="col-span-2 inline-flex items-center justify-center gap-2 rounded-2xl border border-rose-400/60 bg-rose-600/25 py-2.5 text-xs font-extrabold text-rose-50 disabled:opacity-40"
+          >
+            <Trash2 className="h-4 w-4" /> Elimina membro dall’app
+          </button>
+        )}
       </div>
-      {confirm && (
+      {confirm === 'deleteMember' && !isSelf && (
+        <div className="space-y-3 rounded-2xl border border-rose-400/60 bg-rose-500/10 p-3" role="alert">
+          <div className="space-y-1">
+            <p className="text-xs font-extrabold text-rose-100">
+              Eliminare definitivamente {profile.name || 'questo membro'} dall’app?
+            </p>
+            <p className="break-all text-[12px] font-bold text-white">
+              {profile.name || 'Profilo incompleto'} · {profile.email || 'email non presente'}
+            </p>
+            <p className="text-[11px] leading-relaxed text-slate-300">
+              Vengono rimossi profilo, avatar occupato, valutazioni carta date e
+              ricevute, notifiche push, convocazioni future, voti nei sondaggi
+              aperti e riferimenti ai passaggi in auto. Sparirà da Classifiche e
+              carte. Partite terminate, tabellini e voti pagelle storici restano
+              intatti. Prima di continuare, scarica un backup dalla Panoramica admin.
+            </p>
+            <p className="text-[11px] font-bold leading-relaxed text-amber-100">
+              L’account di accesso non viene cancellato dall’app: dopo questa
+              operazione eliminalo separatamente in Firebase Console →
+              Authentication.
+            </p>
+          </div>
+          <label className="block text-[12px] font-bold text-slate-200">
+            Scrivi {profile.email ? 'l’email' : 'il nome'} per confermare
+            <input
+              value={deleteConfirmation}
+              onChange={(event) => setDeleteConfirmation(event.target.value)}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              placeholder={deleteConfirmationTarget}
+              className="liquid-input mt-1 w-full px-3 py-2.5 text-xs text-white"
+            />
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteConfirmation('');
+                setConfirm(null);
+              }}
+              className="rounded-2xl border border-white/15 bg-white/10 py-2 text-xs font-bold text-white"
+            >
+              Annulla
+            </button>
+            <button
+              type="button"
+              disabled={adminSaving || !canConfirmDelete}
+              onClick={() => {
+                setConfirm(null);
+                setDeleteConfirmation('');
+                void handleAdminDeleteMember(profile.uid, profile.name || profile.email);
+              }}
+              className="rounded-2xl bg-rose-500 py-2 text-xs font-extrabold text-white disabled:opacity-40"
+            >
+              Elimina definitivamente
+            </button>
+          </div>
+          <a
+            href={FIREBASE_AUTH_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 text-[11px] font-bold text-cyan-200 underline underline-offset-2"
+          >
+            Apri Firebase Authentication <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+        </div>
+      )}
+      {confirm && confirm !== 'deleteMember' && (
         <div className="space-y-2 rounded-2xl border border-amber-300/40 bg-amber-400/10 p-3" role="alert">
           <p className="text-xs font-bold text-amber-100">
             {confirm === 'avatar' && `Liberare l’avatar campione di ${profile.name}?`}
@@ -123,6 +213,8 @@ function MemberCard({ profile }: { profile: UserProfile }) {
             {confirm === 'activate' && `Riattivare ${profile.name}?`}
             {confirm === 'setGoalkeeper' && `Aggiungere ${profile.name} ai portieri fissi? Gli altri designati restano attivi.`}
             {confirm === 'removeGoalkeeper' && `Rimuovere ${profile.name} da portiere fisso? Statistiche e badge Muro non saranno più mostrati.`}
+            {confirm === 'resetCardReceived' && `Azzerare tutte le valutazioni carta ricevute da ${profile.name}? La carta tornerà provvisoria da ruolo.`}
+            {confirm === 'resetCardGiven' && `Azzerare tutte le valutazioni carta date da ${profile.name} ai compagni?`}
           </p>
           <div className="grid grid-cols-2 gap-2">
             <button type="button" onClick={() => setConfirm(null)} className="rounded-2xl border border-white/15 bg-white/10 py-2 text-xs font-bold text-white">Annulla</button>
@@ -135,6 +227,8 @@ function MemberCard({ profile }: { profile: UserProfile }) {
               if (action === 'activate') void handleAdminSetSuspended(profile.uid, false);
               if (action === 'setGoalkeeper') void handleAdminSetFixedGoalkeeper(profile.uid, true);
               if (action === 'removeGoalkeeper') void handleAdminSetFixedGoalkeeper(profile.uid, false);
+              if (action === 'resetCardReceived') void handleAdminResetCardRatings({ targetUid: profile.uid }, `ricevute da ${profile.name}`);
+              if (action === 'resetCardGiven') void handleAdminResetCardRatings({ voterUid: profile.uid }, `date da ${profile.name}`);
             }} className="rounded-2xl bg-amber-400 py-2 text-xs font-extrabold text-slate-950 disabled:opacity-50">Conferma</button>
           </div>
         </div>

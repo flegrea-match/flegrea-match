@@ -19,6 +19,12 @@ import type { FlegreaMatchBackup } from '../../domain/backup';
 import type { AvatarClaim } from '../../domain/avatars';
 import type { PushEventInput, PushStatus } from '../../domain/push';
 import type { BalancedTeamsProposal } from '../../domain/balancedTeams';
+import type { CardRating, CardRatingKind, CardRatingValues } from '../../domain/playerCard';
+import type { AwardChoices, MatchAwardVote } from '../../domain/awardVotes';
+import type { StoredSimulationResult } from '../../domain/simulationStats';
+import type { SimulationRoom } from '../../domain/simulationRooms';
+import type { SimulationTournament } from '../../domain/simulationTournaments';
+import type { SimulatorPlayer } from '../../domain/matchSimulator';
 
 /**
  * Porte verso l'esterno. Stato e feature dipendono solo da queste
@@ -39,6 +45,18 @@ export type EnsureAvatarClaimResult =
   | 'already-mine'
   | 'occupied-by-other'
   | 'not-preset';
+
+export interface AdminDeleteMemberSummary {
+  avatarClaims: number;
+  cardRatings: number;
+  pushSubscriptions: number;
+  futureMatches: number;
+  openPolls: number;
+  carpoolDocuments: number;
+  simulationResults: number;
+  simulationRooms: number;
+  simulationTournaments: number;
+}
 
 export interface ProfileRepository {
   observeProfile(
@@ -76,6 +94,12 @@ export interface ProfileRepository {
   adminSetSuspended(uid: string, suspended: boolean): Promise<void>;
   /** Solo admin Domenico: attiva/disattiva un portiere fisso senza toccare gli altri. */
   adminSetFixedGoalkeeper(uid: string, enabled: boolean): Promise<void>;
+  /**
+   * Solo admin, mai sé stesso/admin: elimina profilo e riferimenti
+   * attivi/futuri. Partite/pagelle storiche restano intatte; account
+   * Firebase Auth va eliminato separatamente in Console.
+   */
+  adminDeleteMember(uid: string): Promise<AdminDeleteMemberSummary>;
 }
 
 export interface PlayerRepository {
@@ -97,6 +121,15 @@ export interface MatchRepository {
     onChange: (votes: MatchVote[]) => void,
     onError: (error: Error) => void,
   ): Unsubscribe;
+  /** Premi divertenti: propri voti a pagelle aperte, tutti a concluse. */
+  observeMatchAwardVotes(
+    matchId: string,
+    revealResults: boolean,
+    onChange: (votes: MatchAwardVote[]) => void,
+    onError: (error: Error) => void,
+  ): Unsubscribe;
+  /** Giocante: salva/modifica premi opzionali, senza autovoto. */
+  submitAwardVotes(matchId: string, voterId: string, choices: AwardChoices): Promise<void>;
   createMatch(groupId: string, match: CreateMatchInput): Promise<string>;
   setRsvp(matchId: string, playerId: string, status: RsvpStatus): Promise<void>;
   /** Solo creatore/admin. Riducendo gli esterni rimuove i loro slot extra. */
@@ -273,13 +306,110 @@ export interface PushRepository {
   notify(event: PushEventInput): Promise<PushNotifyResult>;
 }
 
+export interface SimulationRepository {
+  /** Risultati simulati del gruppo, separati dalle partite reali. */
+  observeGroupSimulationResults(
+    groupId: string,
+    onChange: (results: StoredSimulationResult[]) => void,
+    onError: (error: Error) => void,
+  ): Unsubscribe;
+  /**
+   * Salva una simulazione completata una sola volta: id documento
+   * deterministico creatorUid_runId, rigioca con nuovo runId conta.
+   * Ritorna false se già salvata.
+   */
+  saveSimulationResult(
+    result: Omit<StoredSimulationResult, 'id' | 'createdAtMs'>,
+  ): Promise<boolean>;
+  /** Stanze online aperte/in corso/finite del gruppo, realtime. */
+  observeGroupSimulationRooms(
+    groupId: string,
+    onChange: (rooms: SimulationRoom[]) => void,
+    onError: (error: Error) => void,
+  ): Unsubscribe;
+  /** Crea stanza aperta; una sola stanza attiva per utente. */
+  createSimulationRoom(input: {
+    groupId: string;
+    hostUid: string;
+    poolPlayers: SimulatorPlayer[];
+  }): Promise<string>;
+  /** Entra in una stanza aperta; transazione anti-doppio join. */
+  joinSimulationRoom(roomId: string, uid: string): Promise<void>;
+  setSimulationRoomReady(roomId: string, uid: string, ready: boolean): Promise<void>;
+  /** Scelta manuale del giocatore di turno; transazione anti-doppio pick. */
+  pickSimulationRoomPlayer(roomId: string, uid: string, playerId: string): Promise<void>;
+  /** A deadline scaduta qualsiasi partecipante fa scattare l'auto-pick. */
+  autoPickSimulationRoomPlayer(roomId: string, uid: string): Promise<boolean>;
+  /** Chiudi/esci/abbandona secondo stato e ruolo nella stanza. */
+  leaveSimulationRoom(roomId: string, uid: string): Promise<void>;
+  /** Chiude una stanza open/ready scaduta e libera i partecipanti. */
+  expireSimulationRoom(roomId: string, uid: string): Promise<boolean>;
+  /** Avversario offline da oltre 2 minuti in draft/live: chiudi per abbandono. */
+  claimDisconnectedSimulationRoom(roomId: string, uid: string): Promise<void>;
+  heartbeatSimulationRoom(roomId: string, uid: string): Promise<void>;
+  /**
+   * Fine live sincronizzata: registra il risultato online una sola
+   * volta (id room_<roomId>_<round>) e chiude la stanza in transazione.
+   */
+  finalizeSimulationRoom(
+    roomId: string,
+    uid: string,
+    result: Omit<StoredSimulationResult, 'id' | 'createdAtMs'>,
+  ): Promise<boolean>;
+  /** Rivincita: entrambi pronti = nuovo round/draft nella stessa stanza. */
+  requestSimulationRoomRematch(roomId: string, uid: string): Promise<void>;
+  /** Tornei online da 8 del gruppo: lobby, tabellone e storico, realtime. */
+  observeGroupSimulationTournaments(
+    groupId: string,
+    onChange: (tournaments: SimulationTournament[]) => void,
+    onError: (error: Error) => void,
+  ): Unsubscribe;
+  /** Crea lobby torneo; solo carte complete e una partecipazione attiva. */
+  createSimulationTournament(input: {
+    groupId: string;
+    hostUid: string;
+    poolPlayers: SimulatorPlayer[];
+  }): Promise<string>;
+  joinSimulationTournament(tournamentId: string, uid: string): Promise<void>;
+  /** Lobby: esci. Torneo attivo: ritiro con passaggio dell'avversario. */
+  leaveSimulationTournament(tournamentId: string, uid: string): Promise<void>;
+  /** Solo host con 8 partecipanti: sorteggio e tabellone quarti. */
+  startSimulationTournament(tournamentId: string, uid: string): Promise<void>;
+  /**
+   * Apre/rientra nella stanza online della propria sfida torneo.
+   * Stanza scaduta prima del draft: viene riaperta senza bloccare.
+   */
+  openSimulationTournamentMatch(
+    tournamentId: string,
+    matchId: string,
+    uid: string,
+  ): Promise<string>;
+  /** Avanza vincitore/campione da stanza finita o abbandonata; idempotente. */
+  syncSimulationTournamentMatch(
+    tournamentId: string,
+    matchId: string,
+    uid: string,
+  ): Promise<boolean>;
+  /** Lobby scaduta o torneo attivo oltre il limite: chiudi e libera tutti. */
+  expireSimulationTournament(tournamentId: string, uid: string): Promise<boolean>;
+}
+
 export interface BackupRepository {
   /**
    * Solo admin: esporta i documenti grezzi del gruppo, incluse le
-   * sottocollezioni voti (solo pagelle concluse/scadute), autisti e
+   * sottocollezioni voti/premi divertenti (solo pagelle concluse/scadute), autisti e
    * richieste passaggio. Vedi domain/backup.ts per le esclusioni.
    */
   exportGroupBackup(groupId: string): Promise<FlegreaMatchBackup>;
+}
+
+export interface CardRatingRepository {
+  observeGroupCardRatings(groupId: string, onChange: (ratings: CardRating[]) => void, onError: (error: Error) => void): Unsubscribe;
+  /** Crea/modifica solo la propria valutazione verso un altro membro. */
+  saveCardRating(input: { groupId: string; voterUid: string; targetUid: string; kind: CardRatingKind; values: CardRatingValues }): Promise<void>;
+  deleteOwnCardRating(voterUid: string, targetUid: string): Promise<void>;
+  /** Solo admin: azzera valutazioni ricevute o date. */
+  adminResetCardRatings(filter: { targetUid?: string; voterUid?: string }): Promise<number>;
 }
 
 export interface Repositories {
@@ -288,6 +418,8 @@ export interface Repositories {
   players: PlayerRepository;
   matches: MatchRepository;
   polls: PollRepository;
+  cardRatings: CardRatingRepository;
+  simulations: SimulationRepository;
   backup: BackupRepository;
   push: PushRepository;
 }

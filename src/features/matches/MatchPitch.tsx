@@ -17,6 +17,7 @@ interface PitchSlotProps {
   selectable?: boolean;
   selected?: boolean;
   saving?: boolean;
+  compact?: boolean;
   onMove?: () => void;
   onSelect?: () => void;
 }
@@ -29,6 +30,7 @@ function PitchSlot({
   selectable = false,
   selected = false,
   saving = false,
+  compact = false,
   onMove,
   onSelect,
 }: PitchSlotProps) {
@@ -48,10 +50,10 @@ function PitchSlot({
               name={assignment.player.name}
               color={assignment.player.color}
               avatarUrl={assignment.player.avatarUrl}
-              className={`h-9 w-9 border-2 text-[11px] shadow-lg ${selected ? 'border-amber-200 ring-2 ring-amber-300 ring-offset-2 ring-offset-emerald-950/40' : isOwn ? 'border-emerald-300 ring-2 ring-emerald-300/80 ring-offset-2 ring-offset-emerald-950/40' : 'border-white/70'}`}
+              className={`${compact ? 'h-8 w-8' : 'h-9 w-9'} border-2 text-[11px] shadow-lg ${selected ? 'border-amber-200 ring-2 ring-amber-300 ring-offset-2 ring-offset-emerald-950/40' : isOwn ? 'border-emerald-300 ring-2 ring-emerald-300/80 ring-offset-2 ring-offset-emerald-950/40' : 'border-white/70'}`}
             />
           ) : (
-            <span className={`flex h-9 w-9 items-center justify-center rounded-full text-[11px] font-extrabold shadow-lg ${toneClass} ${selected ? 'ring-2 ring-amber-300 ring-offset-2 ring-offset-emerald-950/40' : isOwn ? 'ring-2 ring-emerald-300 ring-offset-2 ring-offset-emerald-950/40' : ''}`}>
+            <span className={`flex ${compact ? 'h-8 w-8' : 'h-9 w-9'} items-center justify-center rounded-full text-[11px] font-extrabold shadow-lg ${toneClass} ${selected ? 'ring-2 ring-amber-300 ring-offset-2 ring-offset-emerald-950/40' : isOwn ? 'ring-2 ring-emerald-300 ring-offset-2 ring-offset-emerald-950/40' : ''}`}>
               {assignment.player.name.slice(0, 2).toUpperCase()}
             </span>
           )}
@@ -61,8 +63,8 @@ function PitchSlot({
             </span>
           )}
         </span>
-        <span className={`mt-0.5 max-w-[92px] truncate rounded px-1.5 text-[10px] font-semibold text-white ${selected ? 'bg-amber-950/90 ring-1 ring-amber-300' : isOwn ? 'bg-emerald-950/85 ring-1 ring-emerald-300/60' : 'bg-black/60'}`}>
-          {assignment.player.name} • {assignment.slot.label}
+        <span className={`mt-0.5 truncate rounded px-1.5 font-semibold text-white ${compact ? 'max-w-[78px] text-[9px] leading-tight' : 'max-w-[92px] text-[10px]'} ${selected ? 'bg-amber-950/90 ring-1 ring-amber-300' : isOwn ? 'bg-emerald-950/85 ring-1 ring-emerald-300/60' : 'bg-black/60'}`}>
+          {compact ? assignment.player.name : `${assignment.player.name} • ${assignment.slot.label}`}
         </span>
       </>
     );
@@ -90,7 +92,7 @@ function PitchSlot({
   const content = (
     <>
       <span
-        className={`flex h-9 w-9 items-center justify-center rounded-full text-[10px] font-extrabold shadow-lg ${
+        className={`flex ${compact ? 'h-8 w-8' : 'h-9 w-9'} items-center justify-center rounded-full text-[10px] font-extrabold shadow-lg ${
           selected
             ? 'border-2 border-amber-200 bg-amber-300/35 text-amber-50 ring-2 ring-amber-300/70'
             : movable
@@ -100,8 +102,14 @@ function PitchSlot({
       >
         {assignment.kind === 'guest' ? 'EST' : saving ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : '+'}
       </span>
-      <span className={`mt-0.5 max-w-[86px] truncate rounded px-1.5 text-[10px] font-semibold ${selected ? 'bg-amber-950/90 text-amber-100 ring-1 ring-amber-300' : movable ? 'bg-emerald-950/85 text-emerald-100 ring-1 ring-emerald-300/50' : 'bg-black/60 text-amber-100'}`}>
-        {assignment.kind === 'guest' ? `Esterno ${assignment.guestIndex}` : 'Slot libero'} • {assignment.slot.label}
+      <span className={`mt-0.5 truncate rounded px-1.5 font-semibold ${compact ? 'max-w-[72px] text-[9px] leading-tight' : 'max-w-[86px] text-[10px]'} ${selected ? 'bg-amber-950/90 text-amber-100 ring-1 ring-amber-300' : movable ? 'bg-emerald-950/85 text-emerald-100 ring-1 ring-emerald-300/50' : 'bg-black/60 text-amber-100'}`}>
+        {compact
+          ? assignment.kind === 'guest'
+            ? `Est. ${assignment.guestIndex} • ${assignment.slot.label}`
+            : assignment.slot.label
+          : assignment.kind === 'guest'
+            ? `Esterno ${assignment.guestIndex} • ${assignment.slot.label}`
+            : `Slot libero • ${assignment.slot.label}`}
       </span>
     </>
   );
@@ -149,6 +157,15 @@ export interface MatchPitchProps {
   /** false dopo Terminata: formazione in sola lettura. */
   editable: boolean;
   slotSaving: boolean;
+  compact?: boolean;
+  explicitOnly?: boolean;
+  pendingOccupant?: PitchOccupantRef | null;
+  onPendingSlot?: (slotId: string, slotLabel: string) => void;
+  /** Creazione: tap su + apre selettore giocatori/esterni. */
+  onEmptySlotTap?: (slotId: string, slotLabel: string) => void;
+  /** Creazione: tap su occupante apre sposta/sostituisci/rimuovi. */
+  onOccupantTap?: (occupant: PitchOccupantRef, slotId: string, slotLabel: string) => void;
+  hideFormationHint?: boolean;
   onMovePlayer: (
     playerId: string,
     playerName: string,
@@ -170,6 +187,13 @@ export function MatchPitch({
   canManageFormation = true,
   editable,
   slotSaving,
+  compact = false,
+  explicitOnly = false,
+  pendingOccupant = null,
+  onPendingSlot,
+  onEmptySlotTap,
+  onOccupantTap,
+  hideFormationHint = false,
   onMovePlayer,
   onMoveGuest,
 }: MatchPitchProps) {
@@ -178,11 +202,11 @@ export function MatchPitch({
     occupant: PitchOccupantRef;
   } | null>(null);
   const selectedOccupant =
-    editable && selection?.matchId === match.id ? selection.occupant : null;
+    editable && selection?.matchId === match.id ? selection.occupant : pendingOccupant;
   const setSelectedOccupant = (occupant: PitchOccupantRef | null) =>
     setSelection(occupant ? { matchId: match.id, occupant } : null);
 
-  const assignments = assignPitchSlots(match, players);
+  const assignments = assignPitchSlots(match, players, { explicitOnly });
   const slotsForTeam = (team: 'white' | 'black' | 'brotherhood') =>
     assignments.filter((assignment) => assignment.slot.team === team);
   const whiteSlots = slotsForTeam('white');
@@ -218,6 +242,7 @@ export function MatchPitch({
 
   const canSelect = (assignment: PitchSlotAssignment): boolean => {
     if (!editable) return false;
+    if (onOccupantTap && assignment.kind !== 'empty') return true;
     if (assignment.kind === 'player') {
       return canManageFormation;
     }
@@ -227,6 +252,10 @@ export function MatchPitch({
 
   const moveSelectedToSlot = async (assignment: PitchSlotAssignment) => {
     if (assignment.kind !== 'empty') return;
+    if (pendingOccupant && onPendingSlot) {
+      onPendingSlot(assignment.slot.id, assignment.slot.label);
+      return;
+    }
     const occupant =
       selectedOccupant ??
       (ownAssignment
@@ -250,7 +279,7 @@ export function MatchPitch({
     const movable =
       editable &&
       assignment.kind === 'empty' &&
-      Boolean(selectedOccupant || ownAssignment);
+      Boolean(selectedOccupant || ownAssignment || onEmptySlotTap);
     return (
       <PitchSlot
         key={assignment.slot.id}
@@ -261,9 +290,20 @@ export function MatchPitch({
         selectable={selectable}
         selected={isSelected(assignment)}
         saving={slotSaving}
-        onMove={() => void moveSelectedToSlot(assignment)}
+        compact={compact}
+        onMove={() => {
+          if (onEmptySlotTap && !pendingOccupant) {
+            onEmptySlotTap(assignment.slot.id, assignment.slot.label);
+            return;
+          }
+          void moveSelectedToSlot(assignment);
+        }}
         onSelect={() => {
           if (!occupant) return;
+          if (onOccupantTap) {
+            onOccupantTap(occupant, assignment.slot.id, assignment.slot.label);
+            return;
+          }
           setSelectedOccupant(
             selectedOccupant &&
               ((selectedOccupant.kind === 'player' && occupant.kind === 'player' && selectedOccupant.playerId === occupant.playerId) ||
@@ -279,14 +319,14 @@ export function MatchPitch({
   return (
     <div className="space-y-3">
       {match.mode === '5v5' ? (
-        <div className="relative flex h-[540px] w-full flex-col justify-between overflow-hidden rounded-[24px] border border-emerald-400/35 bg-gradient-to-b from-emerald-900/60 via-emerald-800/45 to-emerald-950/85 px-3 py-4">
+        <div className={`relative flex ${compact ? 'h-[560px]' : 'h-[540px]'} w-full flex-col justify-between overflow-hidden rounded-[24px] border border-emerald-400/35 bg-gradient-to-b from-emerald-900/60 via-emerald-800/45 to-emerald-950/85 px-3 py-4`}>
           <div className="pointer-events-none absolute inset-2.5 rounded-[18px] border border-white/20" />
           <div className="pointer-events-none absolute inset-x-2.5 top-1/2 border-t border-white/25" />
           <div className="pointer-events-none absolute left-1/2 top-1/2 h-20 w-20 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/25" />
           <div className="pointer-events-none absolute left-1/2 top-2.5 h-12 w-32 -translate-x-1/2 rounded-b-xl border-x border-b border-white/20" />
           <div className="pointer-events-none absolute bottom-2.5 left-1/2 h-12 w-32 -translate-x-1/2 rounded-t-xl border-x border-t border-white/20" />
 
-          <div className="relative z-10 flex h-[47%] flex-col justify-between pt-0.5">
+          <div className="relative z-10 flex h-[48%] flex-col justify-between pt-1">
             <span className="absolute left-1 top-0 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-950 shadow">
               Bianchi
             </span>
@@ -299,7 +339,7 @@ export function MatchPitch({
             <div className="flex justify-center">{renderPitchSlot(whiteSlots[4], 'white')}</div>
           </div>
 
-          <div className="relative z-10 flex h-[47%] flex-col justify-between pb-1">
+          <div className="relative z-10 flex h-[48%] flex-col justify-between pb-1">
             <span className="absolute bottom-0 right-1 rounded-full border border-emerald-400/60 bg-slate-950 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-300 shadow">
               Neri
             </span>
@@ -313,7 +353,7 @@ export function MatchPitch({
           </div>
         </div>
       ) : (
-        <div className="relative flex h-[480px] w-full flex-col justify-between overflow-hidden rounded-[24px] border border-cyan-400/35 bg-gradient-to-b from-cyan-950/65 via-emerald-900/45 to-emerald-950/85 px-3 py-4">
+        <div className={`relative flex ${compact ? 'h-[500px]' : 'h-[480px]'} w-full flex-col justify-between overflow-hidden rounded-[24px] border border-cyan-400/35 bg-gradient-to-b from-cyan-950/65 via-emerald-900/45 to-emerald-950/85 px-3 py-4`}>
           <div className="pointer-events-none absolute inset-2.5 rounded-[18px] border border-white/20" />
           <div className="pointer-events-none absolute inset-x-2.5 top-[34%] border-t border-white/25" />
           <div className="pointer-events-none absolute left-1/2 top-[34%] h-20 w-20 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/25" />
@@ -349,7 +389,7 @@ export function MatchPitch({
           </div>
         </div>
       )}
-      {editable && selectedOccupant ? (
+      {hideFormationHint ? null : editable && selectedOccupant && !pendingOccupant ? (
         <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-300/35 bg-amber-400/15 px-3 py-2">
           <p className="text-[12px] font-semibold text-amber-100">
             {selectedOccupant.label} selezionato: tocca uno slot libero per spostarlo.

@@ -31,6 +31,7 @@ export const AVATAR_PRESETS: readonly AvatarPreset[] = [
   { id: 'bellingham', label: 'Bellingham', src: '/avatars/bellingham.webp', role: 'CEN' },
   { id: 'fabian-ruiz', label: 'Fabián Ruiz', src: '/avatars/fabian-ruiz.webp', role: 'CEN' },
   { id: 'de-bruyne', label: 'De Bruyne', src: '/avatars/de-bruyne.webp', role: 'CEN' },
+  { id: 'hamsik', label: 'Hamšík', src: '/avatars/hamsik.webp', role: 'CEN' },
   { id: 'haaland', label: 'Haaland', src: '/avatars/haaland.webp', role: 'ATT' },
   { id: 'lautaro-martinez', label: 'Lautaro Martínez', src: '/avatars/lautaro-martinez.webp', role: 'ATT' },
   { id: 'lewandowski', label: 'Lewandowski', src: '/avatars/lewandowski.webp', role: 'ATT' },

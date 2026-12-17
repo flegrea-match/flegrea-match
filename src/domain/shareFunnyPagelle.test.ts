@@ -53,13 +53,23 @@ const players = [
 ];
 
 describe('pagella ironica condivisibile', () => {
-  it('premi MVP, flop, bomber, muro e fantasma con frase deterministica', () => {
-    const model = buildFunnyPagelleModel(match(), players);
+  it('MVP/cucchiaio/bomber automatici, niente portiere/muro automatico, premi votati', () => {
+    const model = buildFunnyPagelleModel(match(), players, [
+      { voterUid: 'a', choices: { goffo: 'd', gasato: 'b', fantasma: 'd', teatrale: 'b', sfortunato: 'd' } },
+      { voterUid: 'b', choices: { goffo: 'd' } },
+    ]);
     expect(model?.awards.map((a) => a.key)).toContain('mvp');
     expect(model?.awards.find((a) => a.key === 'bomber')?.name).toBe('Domenico');
     expect(model?.awards.find((a) => a.key === 'flop')?.name).toBe('Ultimo');
     expect(model?.scoreLine).toBe('Bianchi 1 — 1 Neri');
-    expect(model?.shareText).toContain('Pagella ironica');
+    expect(model?.awards.map((a) => a.key)).toEqual(['mvp', 'flop', 'bomber']);
+    expect(model?.awards.some((a) => a.name === 'Portiere')).toBe(false);
+    expect(model?.votedAwards.map((a) => [a.key, a.name])).toEqual([
+      ['goffo', 'Ultimo'], ['gasato', 'Antonio'], ['fantasma', 'Ultimo'],
+      ['teatrale', 'Antonio'], ['sfortunato', 'Ultimo'],
+    ]);
+    expect(model?.height).toBe(1680);
+    expect(model).not.toHaveProperty('shareText');
     const again = buildFunnyPagelleModel(match(), players);
     expect(again?.phrase).toBe(model?.phrase);
   });

@@ -42,7 +42,8 @@ transazione e senza rubare slot occupati o creare duplicati. Gli esterni
 hanno identità stabile (`guest-1`..`guest-5`). Domenico
 (`domenico.colandrea007@gmail.com`) è l'unico admin: sezione Admin in
 Profilo per membri (nome/numero/ruoli, libera avatar, sospendi/riattiva,
-reset password via email), partite (giorno/ora/campo/formato sicuro,
+reset password via email, elimina membro dall’app con conferma forte),
+partite (giorno/ora/campo/formato sicuro,
 correzioni presenze/giocanti/gol/risultato, elimina), sondaggi e pagelle. Il pulsante «Pannello admin» in Profilo apre una schermata separata full-screen con dock Admin (Panoramica, Membri, Partite, Sondaggi, Pagelle) e freccia indietro verso Profilo; in alto a destra il pulsante «i» apre solo pagelle, MVP, fantavoto e Top/Flop.
 Flusso unico con fase derivata coerente in Home, Partite, dettaglio e
 Admin: **Da giocare → In corso → Risultato da segnare → Gol da
@@ -71,14 +72,14 @@ Nelle card dell'elenco il titolo principale è la data, con tipologia
 5v5/8v8, ora, campo, fase e prossima azione. Una partita finisce un'ora
 dopo l'inizio anche se su Firestore resta `scheduled`; RSVP/formazione
 sono liberi fino a quel momento, poi si passa al tabellino. Gli avatar
-campione preinstallati sono 21 (POR: Donnarumma, Courtois, Neuer; DIF:
+campione preinstallati sono 22 (POR: Donnarumma, Courtois, Neuer; DIF:
 Van Dijk, Sergio Ramos, Maldini; EST: Vinícius Júnior, Lamine Yamal,
 Kvaratskhelia, Neymar, João Félix; CEN: Bellingham, Fabián Ruiz,
-De Bruyne; ATT: Haaland, Lautaro Martínez, Lewandowski, Messi, CR7,
+De Bruyne, Hamšík; ATT: Haaland, Lautaro Martínez, Lewandowski, Messi, CR7,
 Mbappé, Mertens) e sono unici: un campione appartiene a un solo membro e torna
 libero se il proprietario cambia avatar. In Classifiche si ordina in
-modo decrescente per media fantavoto, media voto, gol fatti o presenze, mantenendo il
-filtro date. Beta 0.8 ha aggiunto MVP della partita (media più alta,
+modo decrescente per fantavoto (predefinito), overall carta, media voto, gol o presenze,
+sempre sull’intero storico senza filtro date, con filtri compatti in una riga di pillole. Beta 0.8 ha aggiunto MVP della partita (media più alta,
 spareggio gol, poi MVP condivisi), forma ultime 5 con V/P/S e voto,
 miglior voto, serie presenze consecutive, confronto diretto tra due
 giocatori con testa a testa 5v5 solo da slot espliciti affidabili,
@@ -124,14 +125,33 @@ bloccare le pagelle; dopo le 12 ore anche una differenza positiva da
 dichiarazioni mancanti non blocca. Un eccesso resta invece un errore. Fantavoto con breakdown e
 colori voto (<6 rosso, 6–6,5 giallo, >6,5 verde) in pagelle concluse,
 Top 5/Flop 5 giornata, Classifiche (ordinamento Fantavoto), popup,
-Profilo e immagine/testo WhatsApp.
+Profilo e immagine WhatsApp senza descrizione.
 **Beta 1.0 divertimento**: carta giocatore stile FIFA in Profilo e
-popup Classifiche (overall trasparente da media voto, fantavoto, gol,
-forma, MVP e presenze; tier oro/argento/bronzo/crisi), squadre
+popup Classifiche (valutazione compagni solo dalla scheda giocatore in
+Classifiche, Profilo compatto senza lunga lista; in Home un avviso
+compatto mostra il progresso valutati/totale e con **Valuta ora** apre
+direttamente la scheda del primo compagno non ancora valutato, poi
+sparisce a completamento), con sei parametri votati dai compagni (movimento
+VEL/TIR/PAS/DRI/DIF/FIS; portiere fisso/POR TUF/PRE/RIN/RIF/VEL/POS),
+media aritmetica arrotondata per parametro, overall media dei sei parametri finali, provvisoria da ruolo
+senza valutazioni e tier oro/argento/bronzo/crisi; squadre
 equilibrate automatiche 5v5 dal dettaglio partita (anteprima
 Bianchi/Neri con forza media e differenza, conferma di tutti i membri
 prima della fine) e pagella ironica condivisibile a pagelle concluse
-(MVP, cucchiaio di legno, bomber, muro e fantasma della serata).
+(MVP, cucchiaio di legno e bomber automatici + premi votati Più goffo/gasato/fantasma/teatrale/sfortunato, opzionali e segreti con le pagelle; nessun portiere automatico) e carta
+speciale oro animata **MVP della serata** nel dettaglio partita a pagelle
+concluse (avatar, overall carta, voto, gol, fantavoto, data e risultato;
+selettore se MVP condivisi e PNG WhatsApp 1080×1350 con fallback
+download/WhatsApp senza testo, solo dati rivelati e nessuna scrittura su database).
+**Elimina membro (solo admin)**: da Pannello admin → Membri, con nome/email
+e digitazione dell’email per confermare. Prima scarica il backup admin.
+La pulizia rimuove profilo, `avatarClaims`, `cardRatings` date/ricevute, `simulationResults` creati o giocati,
+`pushSubscriptions`, uid da `groups/brotherhood.memberIds`, convocazioni/
+slot/ruoli solo nelle partite non terminate (lista d’attesa promossa),
+voti nei sondaggi aperti e riferimenti autista/passeggero nei passaggi
+aperti. Non cancella partite terminate/concluse, tabellini o voti pagelle
+storici e non altera le statistiche degli altri. L’account Firebase Auth
+va eliminato separatamente in Firebase Console → Authentication.
 Pulsanti calendario `.ics` e
 Google Calendar (1 ora, Europe/Rome). Campo default creazione/sondaggio:
 **Innaro · solito · 5v5** (attiva WhatsApp Gennaro); Zeus e Maracanà sono
@@ -195,7 +215,8 @@ storage.rules      Storage non usato: accesso negato
 - [x] Beta 0.6: pagelle −/+, filtri Classifiche, 20 avatar, WhatsApp Gennaro Innaro
 - [x] Beta 0.7: Home con partita più vicina e countdown live, scheda giocatore popup da Classifiche
 - [x] Beta 0.8: MVP/forma/streak/confronto, sondaggi, calendario, Admin completo, pagelle segrete solo admin 3–12h, formazione per tutti i membri, Innaro default 5v5
-- [x] Beta 1.0: carte giocatore stile FIFA, squadre equilibrate automatiche 5v5, pagella ironica condivisibile, 21 avatar con Mertens e Kvaratskhelia aggiornato
+- [x] Beta 1.1: simulatore draft stile FIFA a schermata intera, telecronaca compatta 10-14 eventi distanziati con avatar/icona e frasi divertenti, Classifica Simulatore separata per voto/fantavoto/gol/presenze simulate; creazione partita con campo/quota affiancati, presenti, esterni e formazione già impostabili
+- [x] Beta 1.0: carte giocatore stile FIFA, squadre equilibrate automatiche 5v5, pagella ironica con premi divertenti votati e carta speciale MVP condivisibili senza descrizione, 22 avatar con Mertens, Hamšík e Kvaratskhelia aggiornato
 - [x] Beta 0.9: risultato creatore/admin, gol/autogol propri e somme per squadra, fantavoto con breakdown/Top5-Flop5, Pannello admin in Profilo con panoramica/forfait/pagelle a metà/correzioni tabellini, statistiche portieri fissi designati con badge Muro
 - [x] Altezza PWA iOS da viewport reale (`--app-height`) senza banda nera
 - [x] Avatar campione unici con claim Firestore transazionali
@@ -213,9 +234,15 @@ partita; offerta/rifiuto al passeggero; conferma all'autista scelto;
 risultato inserito ai giocanti (dichiara gol entro 12 ore), tabellino
 pronto solo all'admin (apri pagelle), pagelle aperte e
 chiuse/finalizzate solo ai giocanti. Dedupe per versione dell'evento, così
-cambi scelta successivi notificano senza doppioni/spam. Ogni membro le attiva dal
-Profilo sul proprio dispositivo; su iPhone la PWA deve essere aggiunta
-alla schermata Home e aperta dalla sua icona. Le subscription sono
+cambi scelta successivi notificano senza doppioni/spam. Ogni membro le attiva
+sul proprio dispositivo dal Profilo o dall'avviso compatto in Home: se l'app
+è installata e permesso/subscription mancano, il banner propone
+**Attiva notifiche** (il permesso parte solo dal tap, mai in automatico) e
+**Più tardi** lo rimanda di 7 giorni; se già attive non compare, se negate
+indica Impostazioni → Notifiche → FlegreaMatch. Su iPhone la PWA deve essere
+aggiunta alla schermata Home e aperta dalla sua icona; da Safari non
+installata l'avviso ricorda Condividi → Aggiungi alla schermata Home ed è
+chiudibile con lo stesso rimando. Le subscription sono
 salvate su Firestore cifrate in modo ibrido AES-GCM + RSA-OAEP, così in
 database resta solo ciphertext. Stato, attore, destinatari e versione
 sono validati server-side; le regole Firestore compatte proteggono identità, admin e campi sensibili.
@@ -224,3 +251,12 @@ pagelle/dichiarazioni viene finalizzata/notificata dal primo client che
 apre l'app dopo la scadenza, con dedupe server; se nessuno apre l'app,
 la derivata UI/statistiche è comunque corretta ma push e persistenza
 possono aspettare la prima apertura.
+
+**Beta 1.1 — Simulatore draft stile FIFA**: da **Partite → Simulatore draft** si apre una schermata separata a tutto schermo (solo freccia indietro e gioco, senza intestazione Partite/tab/dock), si sceglie un pool di 10 membri attivi (preselezionati convocati prossima 5v5 o primi attivi). Nel draft, per ciascuno dei 5 slot POR/DIF/CEN/EST/ATT si sceglie 1 carta tra 3 proposte con overall, ruolo, parametri e intesa; valutazione e intesa squadra si aggiornano a ogni scelta. I 5 rimasti diventano automaticamente i Neri, assegnati agli slot più sensati. È disponibile anche scelta manuale dei 5. La simulazione locale dura 90 minuti in circa 40 secondi (pausa/riprendi, 1x/2x, salta al risultato), con telecronaca compatta a scroll interno di 10-14 eventi totali distanziati (inclusi inizio/intervallo/fine, gol, infortuni e una sola frase specifica), icone ⚽ gol, 🧤 parata, 🥅 palo/traversa, 🟨 fallo/cartellino, 🩹 infortunio, 😂 evento divertente/tiro assurdo e ⏱️ inizio/fine accanto ad avatar, nome, minuto e bordo squadra del protagonista (nelle parate portiere grande e tiratore piccolo), infortuni rari che lasciano la squadra in quattro, a fine partita solo risultato/telecronaca e tasto Prosegui, poi riepilogo separato full-screen con vincitore, MVP, marcatori, formazioni leggibili, pagelle simulate in una colonna con nomi interi voto/FV, statistiche tiri/possesso/parate, salvataggio/retry e rigioca/cambia draft. Probabilità da overall/parametri carta, ruoli, portiere e intesa. A fine simulazione ogni giocatore riceve voto simulato 4-10 a mezzi voti coerente con prestazione/eventi/gol/autogol/parate/infortunio e fantavoto con la stessa formula reale (gol +0,25 max +3, MVP +0,50, parata clamorosa solo portiere fisso +0,25, autogol −0,50; autogol rari inclusi). Il risultato aggregabile viene salvato una sola volta in `simulationResults/{creatorUid}_{runId}` (creatorUid, squadre/slot, gol/autogol/parate, voti/fantavoti/MVP, overall/intesa draft, timestamp); rigiocare con nuovo runId conta come nuova simulazione. In **Classifiche** le tab **Reali/Simulatore** sono separate: la simulata ordina per Fantavoto, Media Voto, Gol o Presenze simulate, scheda giocatore con storico simulato, niente vittorie/pareggi/sconfitte e nessuna modifica a statistiche/pagelle reali. Backup admin v6 include `simulationResults`, `simulationRooms` e `simulationTournaments`; eliminazione membro rimuove simulazioni create o giocate. **Le nuove regole Firestore `simulationResults` vanno pubblicate prima o insieme al codice.** **Vincolo di accesso:** ogni utente può giocare solo dopo aver valutato, con il tipo corrente, le carte di tutti gli altri membri attivi; se mancano valutazioni il simulatore mostra progresso/mancanti e **Valuta ora** verso il primo compagno, senza draft né simulazione, e si sblocca in tempo reale appena l’ultima valutazione è completa. In Home, se mancano valutazioni, una riga a due box compatti affianca progresso carte/**Valuta ora** (sinistra) e novità Simulatore draft bloccata con accesso diretto (destra); a carte complete il box carte scompare e il Simulatore draft occupa tutta la larghezza orizzontale con la stessa altezza compatta e **Gioca ora**.
+
+**Stanze online (sempre Beta 1.1)**: nel simulatore, modalità **Solo / Stanze online**. Un membro con carte complete crea una stanza aperta in `simulationRooms`, visibile realtime agli altri membri sbloccati; chi tocca **Unisciti** diventa Neri, host Bianchi. Entrambi **Sono pronto** → draft a turni senza doppioni POR/DIF/CEN/EST/ATT, 30 secondi a pick con auto-pick migliore, formazioni/overall/intesa realtime, live sincronizzata con stesso seed e `startAt`, rientro al minuto giusto. Il risultato online è registrato una sola volta in `simulationResults/room_<roomId>_<round>` e alimenta Classifica Simulatore + storico testa a testa; rivincita con primo pick alternato. Una stanza attiva per utente (`simulationRoomMembers/{uid}`), scadenza 10 minuti open/ready, chiudi/esci, abbandono e claim avversario offline da 2 minuti. Home mostra avviso compatto stanza aperta/sfida in corso. Backup admin v6 include `simulationRooms` e `simulationTournaments`; eliminazione membro rimuove stanze/puntatori. **Regole Firestore nuove (`simulationRooms`, `simulationRoomMembers`, campi online `simulationResults`) da pubblicare prima o insieme al codice.**
+
+
+**Torneo online da 8 (sempre Beta 1.1)**: nel simulatore, modalità **Torneo**. Solo utenti con carte complete creano/entrano in una lobby da 8 (`simulationTournaments`, una partecipazione attiva con `simulationTournamentMembers/{uid}`); l'host avvia a 8 e l'app sorteggia quarti/semifinali/finale con tabellone live. Ogni sfida apre una normale stanza online collegata (`tournamentId`/`tournamentMatchId`) con draft a turni e simulazione sincronizzata quando entrambi sono pronti; vincitore avanza automaticamente, pareggio deciso ai rigori deterministici, abbandono/ritiro a tavolino, stanza scaduta prima del draft riapribile, lobby 30 minuti e torneo attivo con scadenza lunga. Risultato registrato una sola volta nella Classifica Simulatore. Campione/coppa e storico restano salvati; solo il campione può condividere su WhatsApp la foto vittoria PNG con tabellone classico completo quarti → semifinali → finale → campione, nomi/risultati/data, solo immagine senza descrizione (share nativo file o fallback download + `wa.me` senza testo). Backup admin v6 include `simulationTournaments`; eliminazione membro pulisce lobby/ritiro attivo e conserva storico finito. **Regole Firestore nuove (`simulationTournaments`, `simulationTournamentMembers`, campi torneo nelle stanze) da pubblicare prima o insieme al codice.**
+
+**Beta 1.1 — Creazione partita con formazione iniziale**: nella schermata **Nuova Partita**, **Campo di gioco** è ristretto a sinistra e **Quota a persona (€)** sta a fianco sulla stessa riga; Innaro/Zeus/Maracanà restano suggerimenti compatti sotto. Il creatore (incluso di default) può già selezionare i membri presenti/convocati fino a capienza, scegliere **0-5 esterni** nel 5v5 e vedere subito il campo con **10 posti** Bianchi/Neri (8 posti Brotherhood nell'8v8): toccando un + sul campo e scegliendo giocatore/esterno stabilisce squadre e ruoli; toccando un occupante può spostarlo, sostituirlo o rimuoverlo. Alla pubblicazione il repository verifica in transazione che i presenti siano membri attivi e salva in modo coerente `attendance.in` nell'ordine scelto, `selectedPlayerIds`, `guestCount`, `slotOverrides`, `guestSlotOverrides` e `roleOverrides` derivati dagli slot; chi non è posizionato esplicitamente viene auto-assegnato dalla lavagna agli slot rimasti e la formazione resta modificabile da tutti fino a fine partita. Il backup admin include già questi campi perché esporta i documenti partita grezzi.

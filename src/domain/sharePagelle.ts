@@ -48,8 +48,6 @@ export interface PagelleShareModel {
   mvpVote: number | null;
   mvpFantavoto: number | null;
   rows: PagelleShareRow[];
-  shareText: string;
-  whatsappUrl: string;
   fileName: string;
   width: number;
   height: number;
@@ -155,17 +153,6 @@ export function buildPagelleShareModel(
   const dateLine = `${match.dateLabel} • ore ${match.time}`;
   const locationLine = match.location;
   const resultLine = scoreLine(match);
-  const shareText = [
-    `⚽ Pagelle FlegreaMatch — Brotherhood`,
-    `${dateLine} • ${locationLine}`,
-    resultLine,
-    `🏆 ${mvpLine}`,
-    '',
-    ...rows.map(
-      (row) =>
-        `${row.rank}. ${row.name} — FV ${formatFantavoto(row.fantavoto)} (voto ${formatVote(row.vote)})${row.goals ? ` • ${row.goals} gol` : ''}${row.ownGoals ? ` • ${row.ownGoals} autogol` : ''}${row.isMvp ? ' • MVP' : ''}${row.isMuro ? ' • 🧱 Muro' : ''}${row.goalkeeperLine ? ` • ${row.goalkeeperLine}` : ''}${row.breakdownText ? `\n   ${row.breakdownText}` : ''}`,
-    ),
-  ].join('\n');
   const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(match.isoDate) ? match.isoDate : 'partita';
 
   return {
@@ -178,8 +165,6 @@ export function buildPagelleShareModel(
     mvpVote: mvps[0]?.vote ?? null,
     mvpFantavoto: mvpRow?.fantavoto ?? null,
     rows,
-    shareText,
-    whatsappUrl: `https://wa.me/?text=${encodeURIComponent(shareText)}`,
     fileName: `flegreamatch-pagelle-${safeDate}.png`,
     width: PAGELLE_IMAGE_WIDTH,
     height: pagelleImageHeight(rows.length),

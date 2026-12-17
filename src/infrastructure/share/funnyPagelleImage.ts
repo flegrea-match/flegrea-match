@@ -163,6 +163,7 @@ export async function renderFunnyPagellePng(model: FunnyPagelleModel): Promise<B
   if (!ctx) throw new Error('Canvas non disponibile su questo dispositivo.');
 
   const avatarImages = await Promise.all(model.awards.map((a) => loadAvatar(a.avatarUrl)));
+  const votedAvatarImages = await Promise.all(model.votedAwards.map((a) => loadAvatar(a.avatarUrl)));
 
   ctx.fillStyle = '#070c16';
   ctx.fillRect(0, 0, model.width, model.height);
@@ -171,74 +172,115 @@ export async function renderFunnyPagellePng(model: FunnyPagelleModel): Promise<B
   glow(ctx, 900, model.height - 80, 560, 'rgba(245,158,11,0.26)');
   glow(ctx, 80, model.height - 360, 460, 'rgba(244,63,94,0.20)');
 
-  fillRounded(ctx, 48, 48, model.width - 96, model.height - 96, 56, 'rgba(255,255,255,0.055)', 'rgba(255,255,255,0.16)');
+  fillRounded(ctx, 40, 40, model.width - 80, model.height - 80, 56, 'rgba(255,255,255,0.055)', 'rgba(255,255,255,0.16)');
 
-  ctx.textBaseline = 'alphabetic';
+  // Header compatto ma arioso: lascia la maggior parte dell'altezza
+  // alle righe premio, così testi e avatar non risultano schiacciati.
+  ctx.textBaseline = 'middle';
   ctx.textAlign = 'center';
   ctx.fillStyle = '#6ee7b7';
   ctx.font = `800 34px ${FONT}`;
-  ctx.fillText('😂  FlegreaMatch', model.width / 2, 122);
+  ctx.fillText('😂  FlegreaMatch', model.width / 2, 102);
   ctx.fillStyle = '#ffffff';
   ctx.font = `900 72px ${FONT}`;
-  ctx.fillText(model.title, model.width / 2, 200);
+  ctx.fillText(model.title, model.width / 2, 168);
   ctx.fillStyle = '#cbd5e1';
   ctx.font = `700 30px ${FONT}`;
-  ctx.fillText(fit(ctx, model.subtitle, 860), model.width / 2, 242);
+  ctx.fillText(fit(ctx, model.subtitle, 880), model.width / 2, 218);
   ctx.fillStyle = '#e2e8f0';
   ctx.font = `700 34px ${FONT}`;
-  ctx.fillText(fit(ctx, `${model.dateLine} • ${model.locationLine}`, 880), model.width / 2, 296);
+  ctx.fillText(fit(ctx, `${model.dateLine} • ${model.locationLine}`, 900), model.width / 2, 264);
 
-  fillRounded(ctx, 212, 320, model.width - 424, 68, 34, 'rgba(0,0,0,0.32)', 'rgba(255,255,255,0.14)');
+  fillRounded(ctx, 212, 292, model.width - 424, 72, 36, 'rgba(0,0,0,0.32)', 'rgba(255,255,255,0.14)');
   ctx.fillStyle = '#ffffff';
   ctx.font = `900 40px ${FONT}`;
-  ctx.fillText(fit(ctx, model.scoreLine, 620), model.width / 2, 365);
+  ctx.fillText(fit(ctx, model.scoreLine, 620), model.width / 2, 329);
 
-  const awardsTop = 424;
-  const rowHeight = 128;
-  model.awards.slice(0, 5).forEach((award, index) => {
-    const y = awardsTop + index * rowHeight;
+  const awards = model.awards.slice(0, 3);
+  const hasVoted = model.votedAwards.length > 0;
+  const awardsAreaTop = 398;
+  const awardsAreaHeight = hasVoted ? 430 : 684;
+  const rowGap = 16;
+  const rowHeight = Math.min(
+    176,
+    Math.floor((awardsAreaHeight - rowGap * Math.max(0, awards.length - 1)) / Math.max(1, awards.length)),
+  );
+  const awardsBlockHeight = awards.length * rowHeight + rowGap * Math.max(0, awards.length - 1);
+  const awardsTop = awardsAreaTop + (awardsAreaHeight - awardsBlockHeight) / 2;
+
+  awards.forEach((award, index) => {
+    const y = awardsTop + index * (rowHeight + rowGap);
+    const centerY = y + rowHeight / 2;
     const isMvp = award.key === 'mvp';
-    fillRounded(
-      ctx,
-      72,
-      y,
-      model.width - 144,
-      rowHeight - 18,
-      34,
+    fillRounded(ctx, 72, y, model.width - 144, rowHeight, 36,
       isMvp ? 'rgba(245,158,11,0.16)' : 'rgba(255,255,255,0.065)',
-      isMvp ? 'rgba(251,191,36,0.55)' : 'rgba(255,255,255,0.13)',
-    );
+      isMvp ? 'rgba(251,191,36,0.55)' : 'rgba(255,255,255,0.13)');
     ctx.textAlign = 'center';
-    ctx.font = `52px ${FONT}`;
-    ctx.fillText(award.emoji, 138, y + 72);
-    drawAvatar(ctx, award, avatarImages[index], 238, y + (rowHeight - 18) / 2, 42);
+    ctx.font = `54px ${FONT}`;
+    ctx.fillText(award.emoji, 140, centerY + 2);
+    drawAvatar(ctx, award, avatarImages[index], 244, centerY, Math.min(50, rowHeight / 2 - 16));
     ctx.textAlign = 'left';
     ctx.fillStyle = isMvp ? '#fbbf24' : '#a5f3fc';
-    ctx.font = `800 27px ${FONT}`;
-    ctx.fillText(fit(ctx, award.title.toUpperCase(), 620), 306, y + 42);
+    ctx.font = `800 28px ${FONT}`;
+    ctx.fillText(fit(ctx, award.title.toUpperCase(), 640), 322, centerY - 44);
     ctx.fillStyle = '#ffffff';
-    ctx.font = `850 40px ${FONT}`;
-    ctx.fillText(fit(ctx, award.name, 620), 306, y + 82);
+    ctx.font = `850 42px ${FONT}`;
+    ctx.fillText(fit(ctx, award.name, 640), 322, centerY + 2);
     ctx.fillStyle = '#cbd5e1';
-    ctx.font = `650 27px ${FONT}`;
-    ctx.fillText(fit(ctx, award.detail, 620), 306, y + 108);
+    ctx.font = `650 28px ${FONT}`;
+    ctx.fillText(fit(ctx, award.detail, 640), 322, centerY + 46);
   });
 
-  const phraseY = awardsTop + Math.min(5, model.awards.length) * rowHeight + 28;
+  if (hasVoted) {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fde68a';
+    ctx.font = `900 36px ${FONT}`;
+    ctx.fillText('😂 PREMI VOTATI DAI COMPAGNI', model.width / 2, 874);
+    const cardW = 452;
+    const cardH = 150;
+    const gap = 20;
+    const startX = (model.width - cardW * 2 - gap) / 2;
+    const startY = 914;
+    model.votedAwards.slice(0, 6).forEach((award, index) => {
+      const col = index % 2;
+      const row = Math.floor(index / 2);
+      const x = startX + col * (cardW + gap);
+      const y = startY + row * (cardH + gap);
+      const centerY = y + cardH / 2;
+      fillRounded(ctx, x, y, cardW, cardH, 32, 'rgba(245,158,11,0.10)', 'rgba(251,191,36,0.35)');
+      ctx.textAlign = 'center';
+      ctx.font = `42px ${FONT}`;
+      ctx.fillText(award.emoji, x + 48, centerY + 2);
+      drawAvatar(ctx, award, votedAvatarImages[index], x + 118, centerY, 42);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#fde68a';
+      ctx.font = `800 24px ${FONT}`;
+      ctx.fillText(fit(ctx, award.title.toUpperCase(), 270), x + 174, centerY - 38);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `850 34px ${FONT}`;
+      ctx.fillText(fit(ctx, award.name, 270), x + 174, centerY + 2);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = `650 24px ${FONT}`;
+      ctx.fillText(fit(ctx, award.detail, 270), x + 174, centerY + 40);
+    });
+  }
+
   ctx.textAlign = 'center';
   ctx.fillStyle = '#fde68a';
-  ctx.font = `italic 700 32px ${FONT}`;
-  wrapText(ctx, `“${model.phrase}”`, 860, 2).forEach((line, index) => {
-    ctx.fillText(line, model.width / 2, phraseY + index * 42);
+  ctx.font = `italic 700 33px ${FONT}`;
+  const phraseLines = wrapText(ctx, `“${model.phrase}”`, 880, 2);
+  const phraseCenterY = hasVoted ? 1478 : 1148;
+  phraseLines.forEach((line, index) => {
+    const offset = (index - (phraseLines.length - 1) / 2) * 44;
+    ctx.fillText(line, model.width / 2, phraseCenterY + offset);
   });
 
-  const footerY = model.height - 92;
   ctx.fillStyle = '#ffffff';
   ctx.font = `850 32px ${FONT}`;
-  ctx.fillText('FlegreaMatch • Brotherhood', model.width / 2, footerY);
+  ctx.fillText('FlegreaMatch • Brotherhood', model.width / 2, hasVoted ? 1568 : 1238);
   ctx.fillStyle = '#94a3b8';
   ctx.font = `650 27px ${FONT}`;
-  ctx.fillText('flegrea-match.vercel.app', model.width / 2, footerY + 40);
+  ctx.fillText('flegrea-match.vercel.app', model.width / 2, hasVoted ? 1610 : 1280);
 
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {

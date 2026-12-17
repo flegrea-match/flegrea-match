@@ -9,47 +9,43 @@ const SECTIONS: RulesSection[] = [
   {
     title: 'Pagelle',
     items: [
-      'Dopo il risultato, ogni giocante ha 12 ore per confermare gol, autogol ed eventuali parate, anche se valgono 0; scadute le 12 ore, le dichiarazioni mancanti valgono 0 automatico e non bloccano le pagelle.',
-      'Le pagelle le apre solo l’admin, con scadenza da 3 a 12 ore.',
-      'Vota solo chi ha giocato: gli slider partono da 6, voto base da 4.0 a 10.0, step 0.5, niente voto a sé stessi o agli esterni.',
-      'I voti sono segreti finché le pagelle sono aperte: si vede solo chi ha votato e la copertura esplicita.',
-      'I voti si possono modificare fino a chiusura o scadenza.',
-      'A chiusura, ogni voto mancante vale 6 implicito per ciascun altro giocante: se nessuno vota, tutti hanno media base 6.',
-      'Il voto base è la media dei voti ricevuti dagli altri giocanti, arrotondata al mezzo voto più vicino: 6,61 diventa 6,5 e 6,76 diventa 7.',
-      'Le pagelle si finalizzano automaticamente quando tutti hanno votato oppure alla scadenza, senza intervento dell’admin; medie, MVP, fantavoti e statistiche contano subito.',
+      'Chi ha giocato vota gli altri da 4 a 10, a mezzi voti.',
+      'I voti restano segreti fino alla chiusura.',
+      'Chi non vota dà 6 a tutti.',
+      'Il tuo voto è la media ricevuta, arrotondata al mezzo voto.',
     ],
   },
   {
     title: 'MVP',
     items: [
-      'MVP è chi ha la media voto base più alta tra chi ha giocato.',
-      'A parità di media spareggiano i gol fatti; se pari anche nei gol, MVP condiviso.',
-      'Il bonus MVP si aggiunge dopo nel fantavoto e non influenza la scelta dell’MVP.',
+      'MVP: media voto più alta.',
+      'A pari media, vince chi ha fatto più gol.',
+      'A pagelle chiuse riceve la carta oro MVP della serata, condivisibile su WhatsApp.',
     ],
   },
   {
-    title: 'Fantavoto: bonus e malus',
+    title: 'Fantavoto',
     items: [
-      'Fantavoto = media voto base + bonus/malus. Il voto base massimo è 10; il fantavoto può superare 10 con i bonus.',
-      'Gol: +0,25 ciascuno, massimo +3.',
-      'MVP: +0,50.',
-      'Parata clamorosa del portiere fisso: +0,25 ciascuna.',
-      'Autogol: −0,50 ciascuno.',
+      'Fantavoto = voto + bonus − malus.',
+      'Gol +0,25 (max +3) • MVP +0,50 • Parata clamorosa +0,25.',
+      'Autogol −0,50.',
     ],
   },
   {
-    title: 'Top 5 e Flop 5',
+    title: 'Top, Flop e pagella ironica',
     items: [
-      'A pagelle chiuse vengono mostrati Top 5 e Flop 5 per fantavoto della partita.',
-      'Puoi condividere anche la pagella ironica: MVP, cucchiaio di legno, bomber, muro e fantasma della serata.',
+      'Top 5 e Flop 5 seguono il fantavoto.',
+      'Con le pagelle voti anche goffo, gasato, fantasma, teatrale e sfortunato.',
+      'Premi opzionali e segreti fino a chiusura; vincitori nella pagella ironica.',
     ],
   },
   {
-    title: 'Carta giocatore',
+    title: 'Carta e Overall',
     items: [
-      'Overall da 40 a 99 derivato da media voto (35%), media fantavoto (30%), gol a partita (15%), forma ultime 5 (10%), MVP a partita (5%) e presenze (5%).',
-      'Con poche presenze l’overall resta vicino al neutro 65; senza presenze è provvisorio.',
-      'Carta Oro da 80, Argento da 70, Bronzo da 60; sotto 60 o forma recente sotto 5,5 è Carta Crisi.',
+      'I compagni votano i tuoi 6 parametri da 40 a 99.',
+      'Ogni parametro è la media dei voti ricevuti.',
+      'Overall = media dei 6 parametri.',
+      'Con * la carta è provvisoria: nessuno ti ha ancora votato.',
     ],
   },
 ];
@@ -57,10 +53,10 @@ const SECTIONS: RulesSection[] = [
 export function RulesModal({ onClose }: { onClose: () => void }) {
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 backdrop-blur-sm sm:items-center"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 px-3 pb-3 pt-[calc(env(safe-area-inset-top)+12px)] backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
-      aria-label="Pagelle"
+      aria-label="Come funzionano i punteggi"
       onClick={onClose}
     >
       <div
@@ -70,29 +66,29 @@ export function RulesModal({ onClose }: { onClose: () => void }) {
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 px-4 py-3">
           <div className="min-w-0">
             <h3 className="truncate text-base font-extrabold text-white">
-              Pagelle
+              Come funzionano i punteggi
             </h3>
-            <p className="text-[11px] text-slate-400">Fantavoto e punteggi</p>
+            <p className="text-[11px] text-slate-400">Pagelle, fantavoto e carte</p>
           </div>
           <button
             type="button"
-            aria-label="Chiudi pagelle e fantavoto"
+            aria-label="Chiudi informazioni punteggi"
             onClick={onClose}
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/10 text-white active:scale-95"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3">
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-3 py-3">
           {SECTIONS.map((section) => (
             <section
               key={section.title}
-              className="rounded-2xl border border-white/10 bg-white/[0.04] p-3"
+              className="rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2.5"
             >
               <h4 className="text-xs font-extrabold uppercase tracking-wider text-emerald-200">
                 {section.title}
               </h4>
-              <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[12px] leading-relaxed text-slate-200">
+              <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[12px] leading-snug text-slate-200">
                 {section.items.map((item) => (
                   <li key={item}>{item}</li>
                 ))}

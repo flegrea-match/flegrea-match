@@ -33,10 +33,18 @@ import {
 } from '../domain/selection';
 import type { AdminMatchCorrectionInput, AdminProfilePatch } from '../domain/admin';
 import { computePlayerInsights, type PlayerInsights } from '../domain/playerInsights';
-import { getOpenVotingMatches, isVotingOpen } from '../domain/voting';
+import { getOpenVotingMatches, isEffectivelyCompleted, isVotingOpen } from '../domain/voting';
+import type { AwardChoices, MatchAwardVote } from '../domain/awardVotes';
 import { getMatchPhase } from '../domain/matchPhase';
 import { computePlayerStats, rankPlayers, withPlayerHistories } from '../domain/stats';
 import type { BalancedTeamsProposal } from '../domain/balancedTeams';
+import type { InitialMatchSetup } from '../domain/createMatchSetup';
+import type { CardRating, CardRatingKind, CardRatingValues } from '../domain/playerCard';
+import type { StoredSimulationResult } from '../domain/simulationStats';
+import type { SimulationRoom } from '../domain/simulationRooms';
+import type { SimulationTournament } from '../domain/simulationTournaments';
+import { isActiveSimulationRoom } from '../domain/simulationRooms';
+import type { SimulatorPlayer } from '../domain/matchSimulator';
 import type {
   AppTab,
   AuthUser,
@@ -63,6 +71,7 @@ import { ACTIVE_GROUP_ID, repositories } from './container';
  */
 
 const EMPTY_VOTES: MatchVote[] = [];
+const EMPTY_AWARD_VOTES: MatchAwardVote[] = [];
 
 function todayIso(): string {
   const now = new Date();
@@ -130,6 +139,14 @@ export function useBrotherhoodState() {
   );
   const deepLinkHandled = useRef(false);
   const [votesByMatchId, setVotesByMatchId] = useState<Record<string, MatchVote[]>>({});
+  const [awardVotesByMatchId, setAwardVotesByMatchId] = useState<Record<string, MatchAwardVote[]>>({});
+  const [draftAwardChoices, setDraftAwardChoices] = useState<{ matchId: string; choices: AwardChoices } | null>(null);
+  const [cardRatings, setCardRatings] = useState<CardRating[]>([]);
+  const [cardRatingSaving, setCardRatingSaving] = useState(false);
+  const [simulationResults, setSimulationResults] = useState<StoredSimulationResult[]>([]);
+  const [simulationRooms, setSimulationRooms] = useState<SimulationRoom[]>([]);
+  const [simulationTournaments, setSimulationTournaments] = useState<SimulationTournament[]>([]);
+  const [simulatorLaunchMode, setSimulatorLaunchMode] = useState<'solo' | 'online' | 'tournament'>('solo');
 
   const [newMatchMode, setNewMatchMode] = useState<MatchMode>('5v5');
   const [newMatchDate, setNewMatchDate] = useState(todayIso());
@@ -147,9 +164,7 @@ export function useBrotherhoodState() {
   const [selectedMatchId, setSelectedMatchId] = useState<string | null>(null);
   const [selectedResultMatchId, setSelectedResultMatchId] = useState<string | null>(null);
 
-  const [filterStartDate, setFilterStartDate] = useState('');
-  const [filterEndDate, setFilterEndDate] = useState('');
-  const [sortBy, setSortBy] = useState<StatSortKey>('mediaVoto');
+  const [sortBy, setSortBy] = useState<StatSortKey>('mediaFantavoto');
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
 
   const triggerToast = useCallback((message: string) => setToastMessage(message), []);
@@ -193,6 +208,12 @@ export function useBrotherhoodState() {
             setAllProfiles([]);
             setPushStatus('unsupported');
             setVotesByMatchId({});
+            setAwardVotesByMatchId({});
+            setDraftAwardChoices(null);
+            setCardRatings([]);
+            setSimulationResults([]);
+            setSimulationRooms([]);
+            setSimulationTournaments([]);
             setDraftVoteOverrides(null);
             setIsEditingProfile(false);
             hydratedProfileUid.current = null;
@@ -254,6 +275,69 @@ export function useBrotherhoodState() {
       (error) => setDataError(`Partite: ${error.message}`),
     );
   }, [authUid, isSuspended, profile?.isProfileCompleted]);
+
+  useEffect(() => {
+    if (!authUid || !profile?.isProfileCompleted || isSuspended) return undefined;
+    return repositories.cardRatings.observeGroupCardRatings(
+      ACTIVE_GROUP_ID,
+      setCardRatings,
+      (error) => setDataError(`Carte: ${error.message}`),
+    );
+  }, [authUid, isSuspended, profile?.isProfileCompleted]);
+
+  useEffect(() => {
+    if (!authUid || !profile?.isProfileCompleted || isSuspended) return undefined;
+    return repositories.simulations.observeGroupSimulationResults(
+      ACTIVE_GROUP_ID,
+      setSimulationResults,
+      (error) => setDataError(`Classifica Simulatore: ${error.message}`),
+    );
+  }, [authUid, isSuspended, profile?.isProfileCompleted]);
+
+  useEffect(() => {
+    if (!authUid || !profile?.isProfileCompleted || isSuspended) return undefined;
+    return repositories.simulations.observeGroupSimulationRooms(
+      ACTIVE_GROUP_ID,
+      setSimulationRooms,
+      (error) => setDataError(`Stanze online: ${error.message}`),
+    );
+  }, [authUid, isSuspended, profile?.isProfileCompleted]);
+
+  useEffect(() => {
+    if (!authUid || !profile?.isProfileCompleted || isSuspended) return undefined;
+    return repositories.simulations.observeGroupSimulationTournaments(
+      ACTIVE_GROUP_ID,
+      setSimulationTournaments,
+      (error) => setDataError(`Torneo online: ${error.message}`),
+    );
+  }, [authUid, isSuspended, profile?.isProfileCompleted]);
+
+  // Presenza stanza online: heartbeat finché l'app è aperta e sono in
+  // una stanza attiva, così l'avversario vede online/offline reale.
+  const myActiveSimulationRoomId = authUid
+    ? simulationRooms.find(
+        (room) => isActiveSimulationRoom(room) && room.participantIds.includes(authUid),
+      )?.id
+    : undefined;
+  useEffect(() => {
+    if (!authUid || !myActiveSimulationRoomId || isSuspended) return undefined;
+    const beat = () => {
+      if (document.visibilityState === 'visible') {
+        void repositories.simulations
+          .heartbeatSimulationRoom(myActiveSimulationRoomId, authUid)
+          .catch(() => undefined);
+      }
+    };
+    beat();
+    const timer = window.setInterval(beat, 15_000);
+    document.addEventListener('visibilitychange', beat);
+    window.addEventListener('focus', beat);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', beat);
+      window.removeEventListener('focus', beat);
+    };
+  }, [authUid, isSuspended, myActiveSimulationRoomId]);
 
   useEffect(() => {
     if (!authUid || !profile?.isProfileCompleted || isSuspended) return undefined;
@@ -493,23 +577,39 @@ export function useBrotherhoodState() {
   const votingMatchId = votingMatch?.id;
   const selectedMatchVotesId =
     selectedMatch && selectedMatch.status !== 'scheduled' ? selectedMatch.id : undefined;
+  const selectedMatchAwardReveal = Boolean(selectedMatch && isEffectivelyCompleted(selectedMatch, now));
   useEffect(() => {
     const matchIds = [...new Set([votingMatchId, selectedMatchVotesId].filter(Boolean))] as string[];
     if (matchIds.length === 0) return undefined;
-    const unsubscribes = matchIds.map((matchId) =>
+    const unsubscribes = matchIds.flatMap((matchId) => [
       repositories.matches.observeMatchVotes(
         matchId,
-        (votes) =>
-          setVotesByMatchId((current) => ({ ...current, [matchId]: votes })),
+        (votes) => setVotesByMatchId((current) => ({ ...current, [matchId]: votes })),
         (error) => setDataError(error.message),
       ),
-    );
+      repositories.matches.observeMatchAwardVotes(
+        matchId,
+        matchId === selectedMatch?.id && selectedMatchAwardReveal,
+        (votes) => setAwardVotesByMatchId((current) => ({ ...current, [matchId]: votes })),
+        (error) => setDataError(error.message),
+      ),
+    ]);
     return () => unsubscribes.forEach((unsubscribe) => unsubscribe());
-  }, [selectedMatchVotesId, votingMatchId]);
+  }, [selectedMatch?.id, selectedMatchAwardReveal, selectedMatchVotesId, votingMatchId]);
   const votingVotes = votingMatchId ? (votesByMatchId[votingMatchId] ?? EMPTY_VOTES) : EMPTY_VOTES;
   const selectedMatchVotes = selectedMatch
     ? (votesByMatchId[selectedMatch.id] ?? EMPTY_VOTES)
     : EMPTY_VOTES;
+  const selectedMatchAwardVotes = selectedMatch
+    ? (awardVotesByMatchId[selectedMatch.id] ?? EMPTY_AWARD_VOTES)
+    : EMPTY_AWARD_VOTES;
+  const selectedMatchDraftAwardChoices: AwardChoices =
+    draftAwardChoices && selectedMatch && draftAwardChoices.matchId === selectedMatch.id
+      ? draftAwardChoices.choices
+      : (selectedMatchAwardVotes.find((vote) => vote.voterUid === authUser?.uid)?.choices ?? {});
+  const setSelectedMatchDraftAwardChoices = useCallback((choices: AwardChoices) => {
+    if (selectedMatch) setDraftAwardChoices({ matchId: selectedMatch.id, choices });
+  }, [selectedMatch]);
 
   const votingPlayerIds = useMemo(
     () => (votingMatch ? getPlayedPlayerIds(votingMatch) : []),
@@ -1176,6 +1276,20 @@ export function useBrotherhoodState() {
     }
   };
 
+
+  const handleSaveAwardVotes = async (matchId: string) => {
+    if (!authUser) return;
+    setMatchSaving(true);
+    try {
+      await repositories.matches.submitAwardVotes(matchId, authUser.uid, selectedMatchDraftAwardChoices);
+      triggerToast('Premi divertenti salvati in segreto. Vincitori a pagelle chiuse.');
+    } catch (error) {
+      triggerToast(error instanceof Error && error.message ? error.message : 'Premi non salvati. Riprova.');
+    } finally {
+      setMatchSaving(false);
+    }
+  };
+
   const handleCloseVoting = async (matchId?: string) => {
     const match = matchId
       ? matches.find((item) => item.id === matchId) ?? null
@@ -1209,7 +1323,7 @@ export function useBrotherhoodState() {
     triggerToast('Nome gruppo Brotherhood copiato!');
   };
 
-  const handleCreateMatchSubmit = async (event: FormEvent) => {
+  const handleCreateMatchSubmit = async (event: FormEvent, initialSetup?: InitialMatchSetup) => {
     event.preventDefault();
     if (!authUser || !profile) return;
     if (!newMatchDate || !newMatchTime || !newMatchLocation.trim()) {
@@ -1227,6 +1341,11 @@ export function useBrotherhoodState() {
         pricePerPerson: Number(newMatchPricePerPerson.replace(',', '.')) || undefined,
         createdBy: authUser.uid,
         createdByName: profile.name,
+        initialAttendanceIn: initialSetup?.attendanceIn,
+        initialGuestCount: initialSetup?.guestCount,
+        initialSlotOverrides: initialSetup?.slotOverrides,
+        initialGuestSlotOverrides: initialSetup?.guestSlotOverrides,
+        initialRoleOverrides: initialSetup?.roleOverrides,
       });
       const notified = await notifyPushBestEffort({ type: 'newMatch', matchId });
       // Schedule separato: fissata la partita, si chiude (derivata subito;
@@ -1804,6 +1923,45 @@ export function useBrotherhoodState() {
   };
 
 
+  const handleSaveCardRating = async (
+    targetUid: string,
+    kind: CardRatingKind,
+    values: CardRatingValues,
+  ): Promise<boolean> => {
+    if (!authUser) return false;
+    setCardRatingSaving(true);
+    try {
+      await repositories.cardRatings.saveCardRating({
+        groupId: ACTIVE_GROUP_ID,
+        voterUid: authUser.uid,
+        targetUid,
+        kind,
+        values,
+      });
+      triggerToast('Valutazione carta salvata. Solo la media dei compagni è visibile.');
+      return true;
+    } catch (error) {
+      triggerToast(error instanceof Error ? error.message : 'Valutazione non salvata. Riprova.');
+      return false;
+    } finally {
+      setCardRatingSaving(false);
+    }
+  };
+  const handleDeleteOwnCardRating = async (targetUid: string): Promise<boolean> => {
+    if (!authUser) return false;
+    setCardRatingSaving(true);
+    try {
+      await repositories.cardRatings.deleteOwnCardRating(authUser.uid, targetUid);
+      triggerToast('La tua valutazione carta è stata eliminata.');
+      return true;
+    } catch (error) {
+      triggerToast(error instanceof Error ? error.message : 'Eliminazione non riuscita. Riprova.');
+      return false;
+    } finally {
+      setCardRatingSaving(false);
+    }
+  };
+
   const runAdminAction = async (action: () => Promise<void>, success: string): Promise<boolean> => {
     if (!isAdmin) {
       triggerToast('Sezione riservata all’admin Domenico.');
@@ -1841,6 +1999,21 @@ export function useBrotherhoodState() {
       () => repositories.profiles.adminSetFixedGoalkeeper(uid, enabled),
       enabled ? 'Portiere fisso aggiunto.' : 'Portiere fisso rimosso.',
     );
+  const handleAdminResetCardRatings = (
+    filter: { targetUid?: string; voterUid?: string },
+    label: string,
+  ) =>
+    runAdminAction(async () => {
+      const count = await repositories.cardRatings.adminResetCardRatings(filter);
+      triggerToast(`${count} valutazioni carta azzerate (${label}).`);
+    }, 'Valutazioni carta azzerate.');
+  const handleAdminDeleteMember = (uid: string, name: string) =>
+    runAdminAction(async () => {
+      const summary = await repositories.profiles.adminDeleteMember(uid);
+      triggerToast(
+        `${name} eliminato dall’app: avatar ${summary.avatarClaims}, valutazioni carta ${summary.cardRatings}, push ${summary.pushSubscriptions}, partite future ${summary.futureMatches}, sondaggi aperti ${summary.openPolls}, simulazioni ${summary.simulationResults}, stanze online ${summary.simulationRooms}, tornei ${summary.simulationTournaments}. Elimina ora anche l’account in Firebase Console → Authentication.`,
+      );
+    }, 'Membro eliminato dall’app.');
   const handleAdminSendPasswordReset = (emailAddress: string) =>
     runAdminAction(
       () => repositories.auth.sendPasswordReset(emailAddress),
@@ -1870,6 +2043,150 @@ export function useBrotherhoodState() {
       await repositories.matches.adminResetVotes(matchId, hours);
       await notifyPushBestEffort({ type: 'votingOpen', matchId });
     }, 'Voti azzerati e pagelle riaperte.');
+  const handleSaveSimulationResult = useCallback(
+    async (result: Omit<StoredSimulationResult, 'id' | 'createdAtMs'>) =>
+      repositories.simulations.saveSimulationResult(result),
+    [],
+  );
+  const openSimulator = useCallback((mode: 'solo' | 'online' | 'tournament' = 'solo') => {
+    setSimulatorLaunchMode(mode);
+    setScreenMode('simulator');
+  }, []);
+  const handleCreateSimulationRoom = useCallback(
+    async (poolPlayers: SimulatorPlayer[]) => {
+      if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
+      return repositories.simulations.createSimulationRoom({
+        groupId: ACTIVE_GROUP_ID,
+        hostUid: authUid,
+        poolPlayers,
+      });
+    },
+    [authUid],
+  );
+  const handleJoinSimulationRoom = useCallback(
+    async (roomId: string) => {
+      if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
+      return repositories.simulations.joinSimulationRoom(roomId, authUid);
+    },
+    [authUid],
+  );
+  const handleSetSimulationRoomReady = useCallback(
+    async (roomId: string, ready: boolean) => {
+      if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
+      return repositories.simulations.setSimulationRoomReady(roomId, authUid, ready);
+    },
+    [authUid],
+  );
+  const handlePickSimulationRoomPlayer = useCallback(
+    async (roomId: string, playerId: string) => {
+      if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
+      return repositories.simulations.pickSimulationRoomPlayer(roomId, authUid, playerId);
+    },
+    [authUid],
+  );
+  const handleAutoPickSimulationRoomPlayer = useCallback(
+    async (roomId: string) => {
+      if (!authUid) return false;
+      return repositories.simulations.autoPickSimulationRoomPlayer(roomId, authUid);
+    },
+    [authUid],
+  );
+  const handleLeaveSimulationRoom = useCallback(
+    async (roomId: string) => {
+      if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
+      return repositories.simulations.leaveSimulationRoom(roomId, authUid);
+    },
+    [authUid],
+  );
+  const handleExpireSimulationRoom = useCallback(
+    async (roomId: string) => {
+      if (!authUid) return false;
+      return repositories.simulations.expireSimulationRoom(roomId, authUid);
+    },
+    [authUid],
+  );
+  const handleClaimDisconnectedSimulationRoom = useCallback(
+    async (roomId: string) => {
+      if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
+      return repositories.simulations.claimDisconnectedSimulationRoom(roomId, authUid);
+    },
+    [authUid],
+  );
+  const handleFinalizeSimulationRoom = useCallback(
+    async (roomId: string, result: Omit<StoredSimulationResult, 'id' | 'createdAtMs'>) => {
+      if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
+      return repositories.simulations.finalizeSimulationRoom(roomId, authUid, result);
+    },
+    [authUid],
+  );
+  const handleRequestSimulationRoomRematch = useCallback(
+    async (roomId: string) => {
+      if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
+      return repositories.simulations.requestSimulationRoomRematch(roomId, authUid);
+    },
+    [authUid],
+  );
+  const handleCreateSimulationTournament = useCallback(
+    async (poolPlayers: SimulatorPlayer[]) => {
+      if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
+      return repositories.simulations.createSimulationTournament({
+        groupId: ACTIVE_GROUP_ID,
+        hostUid: authUid,
+        poolPlayers,
+      });
+    },
+    [authUid],
+  );
+  const handleJoinSimulationTournament = useCallback(
+    async (tournamentId: string) => {
+      if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
+      return repositories.simulations.joinSimulationTournament(tournamentId, authUid);
+    },
+    [authUid],
+  );
+  const handleLeaveSimulationTournament = useCallback(
+    async (tournamentId: string) => {
+      if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
+      return repositories.simulations.leaveSimulationTournament(tournamentId, authUid);
+    },
+    [authUid],
+  );
+  const handleStartSimulationTournament = useCallback(
+    async (tournamentId: string) => {
+      if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
+      return repositories.simulations.startSimulationTournament(tournamentId, authUid);
+    },
+    [authUid],
+  );
+  const handleOpenSimulationTournamentMatch = useCallback(
+    async (tournamentId: string, matchId: string) => {
+      if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
+      return repositories.simulations.openSimulationTournamentMatch(
+        tournamentId,
+        matchId,
+        authUid,
+      );
+    },
+    [authUid],
+  );
+  const handleSyncSimulationTournamentMatch = useCallback(
+    async (tournamentId: string, matchId: string) => {
+      if (!authUid) return false;
+      return repositories.simulations.syncSimulationTournamentMatch(
+        tournamentId,
+        matchId,
+        authUid,
+      );
+    },
+    [authUid],
+  );
+  const handleExpireSimulationTournament = useCallback(
+    async (tournamentId: string) => {
+      if (!authUid) return false;
+      return repositories.simulations.expireSimulationTournament(tournamentId, authUid);
+    },
+    [authUid],
+  );
   const handleAdminExportBackup = async () => {
     if (!isAdmin) {
       triggerToast('Solo l’admin Domenico può scaricare il backup dati.');
@@ -1891,8 +2208,8 @@ export function useBrotherhoodState() {
   };
 
   const rankedFriends = useMemo(
-    () => rankPlayers(friends, sortBy, filterStartDate, filterEndDate, matches),
-    [friends, sortBy, filterStartDate, filterEndDate, matches],
+    () => rankPlayers(friends, sortBy, matches, cardRatings),
+    [friends, sortBy, matches, cardRatings],
   );
   const playerInsightsById = useMemo(
     () =>
@@ -1905,7 +2222,7 @@ export function useBrotherhoodState() {
   const myStats = useMemo(
     () =>
       currentPlayer
-        ? computePlayerStats(currentPlayer, '', '', matches, friends)
+        ? computePlayerStats(currentPlayer, matches, friends)
         : { presenze: 0, gol: 0, autogol: 0, mediaVoto: 0, mediaFantavoto: 0, mvpCount: 0, goalkeeper: null, matches: [] },
     [currentPlayer, friends, matches],
   );
@@ -1953,6 +2270,33 @@ export function useBrotherhoodState() {
       profile && avatarPresetFromUrl(profile.avatarUrl) ? avatarClaimWarning : null,
     profileSaving,
     friends,
+    cardRatings,
+    cardRatingSaving,
+    simulationResults,
+    simulationRooms,
+    simulationTournaments,
+    simulatorLaunchMode,
+    openSimulator,
+    handleSaveSimulationResult,
+    handleCreateSimulationRoom,
+    handleJoinSimulationRoom,
+    handleSetSimulationRoomReady,
+    handlePickSimulationRoomPlayer,
+    handleAutoPickSimulationRoomPlayer,
+    handleLeaveSimulationRoom,
+    handleExpireSimulationRoom,
+    handleClaimDisconnectedSimulationRoom,
+    handleFinalizeSimulationRoom,
+    handleRequestSimulationRoomRematch,
+    handleCreateSimulationTournament,
+    handleJoinSimulationTournament,
+    handleLeaveSimulationTournament,
+    handleStartSimulationTournament,
+    handleOpenSimulationTournamentMatch,
+    handleSyncSimulationTournamentMatch,
+    handleExpireSimulationTournament,
+    handleSaveCardRating,
+    handleDeleteOwnCardRating,
     matches,
     polls,
     carpoolByPollId,
@@ -1966,6 +2310,10 @@ export function useBrotherhoodState() {
     resultMatch,
     selectedMatch,
     selectedMatchVotes,
+    selectedMatchAwardVotes,
+    selectedMatchDraftAwardChoices,
+    setSelectedMatchDraftAwardChoices,
+    handleSaveAwardVotes,
     selectedMatchCanVote,
     selectedMatchVotingTargets,
     selectedMatchDraftVotes,
@@ -1996,10 +2344,6 @@ export function useBrotherhoodState() {
     canVote,
     votingProgress,
     hasVotedLastMatch,
-    filterStartDate,
-    setFilterStartDate,
-    filterEndDate,
-    setFilterEndDate,
     sortBy,
     setSortBy,
     selectedPlayerId,
@@ -2061,6 +2405,8 @@ export function useBrotherhoodState() {
     handleAdminFreeAvatar,
     handleAdminSetSuspended,
     handleAdminSetFixedGoalkeeper,
+    handleAdminResetCardRatings,
+    handleAdminDeleteMember,
     handleAdminSendPasswordReset,
     handleAdminUpdateMatchFormat,
     handleAdminCorrectMatch,

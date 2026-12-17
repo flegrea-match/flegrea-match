@@ -9,9 +9,9 @@ export type Role = 'POR' | 'DIF' | 'EST' | 'CEN' | 'ATT';
 export type MatchMode = '5v5' | '8v8';
 export type MatchStatus = 'scheduled' | 'voting' | 'completed';
 export type RsvpStatus = 'in' | 'maybe' | 'out';
-export type ScreenMode = 'auth' | 'onboarding' | 'app' | 'admin' | 'matchDetail' | 'createMatch' | 'result' | 'suspended';
+export type ScreenMode = 'auth' | 'onboarding' | 'app' | 'admin' | 'matchDetail' | 'createMatch' | 'result' | 'simulator' | 'suspended';
 export type AppTab = 'home' | 'matches' | 'stats' | 'profile';
-export type StatSortKey = 'mediaVoto' | 'mediaFantavoto' | 'gol' | 'presenze';
+export type StatSortKey = 'overall' | 'mediaVoto' | 'mediaFantavoto' | 'gol' | 'presenze';
 
 export interface AuthUser {
   uid: string;
@@ -85,6 +85,8 @@ export interface PlayerStats {
 
 export interface RankedPlayer extends Player {
   stats: PlayerStats;
+  /** Carta FIFA corrente (overall votato dai compagni o provvisorio da ruolo). */
+  card: import('./playerCard.js').PlayerCard;
 }
 
 export interface MatchAttendance {
@@ -216,6 +218,12 @@ export interface CreateMatchInput {
   pricePerPerson?: number;
   createdBy: string;
   createdByName: string;
+  /** Formazione iniziale scelta dal creatore; assente = solo creatore. */
+  initialAttendanceIn?: string[];
+  initialGuestCount?: number;
+  initialSlotOverrides?: Record<string, string>;
+  initialGuestSlotOverrides?: Record<string, string>;
+  initialRoleOverrides?: Record<string, Role>;
 }
 
 export interface EditMatchInput {

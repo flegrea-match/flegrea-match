@@ -1,104 +1,104 @@
-import { computePlayerCard, type PlayerCardTier } from '../../domain/playerCard';
-import type { PlayerFormEntry } from '../../domain/playerInsights';
-import type { PlayerStats, Role } from '../../domain/types';
+import { computePlayerCard, type CardRating, type PlayerCardTier } from '../../domain/playerCard';
+import type { Role } from '../../domain/types';
 import { PlayerAvatar } from './PlayerAvatar';
 
-const TIER_STYLES: Record<PlayerCardTier, { card: string; accent: string; chip: string }> = {
+const TIER_STYLES: Record<PlayerCardTier, { card: string; accent: string; line: string; glow: string }> = {
   oro: {
-    card: 'border-amber-300/60 bg-gradient-to-br from-amber-400/30 via-yellow-500/15 to-orange-600/25',
-    accent: 'text-amber-200',
-    chip: 'border-amber-300/50 bg-amber-400/20 text-amber-100',
+    card: 'border-amber-200/70 bg-[linear-gradient(155deg,rgba(251,191,36,.42),rgba(8,47,46,.88)_42%,rgba(146,64,14,.48))]',
+    accent: 'text-amber-100', line: 'bg-amber-200/50', glow: 'bg-amber-300/30',
   },
   argento: {
-    card: 'border-slate-200/50 bg-gradient-to-br from-slate-200/25 via-slate-400/15 to-slate-600/25',
-    accent: 'text-slate-100',
-    chip: 'border-slate-200/50 bg-slate-300/20 text-slate-100',
+    card: 'border-slate-100/60 bg-[linear-gradient(155deg,rgba(226,232,240,.34),rgba(8,47,73,.9)_44%,rgba(71,85,105,.5))]',
+    accent: 'text-slate-50', line: 'bg-slate-100/45', glow: 'bg-cyan-200/25',
   },
   bronzo: {
-    card: 'border-orange-300/40 bg-gradient-to-br from-orange-500/25 via-amber-700/15 to-stone-700/25',
-    accent: 'text-orange-200',
-    chip: 'border-orange-300/40 bg-orange-500/20 text-orange-100',
+    card: 'border-orange-200/50 bg-[linear-gradient(155deg,rgba(249,115,22,.34),rgba(6,45,42,.92)_44%,rgba(124,45,18,.48))]',
+    accent: 'text-orange-100', line: 'bg-orange-200/45', glow: 'bg-emerald-300/25',
   },
   crisi: {
-    card: 'border-rose-400/50 bg-gradient-to-br from-rose-600/30 via-rose-800/20 to-slate-900/40',
-    accent: 'text-rose-200',
-    chip: 'border-rose-300/50 bg-rose-500/20 text-rose-100',
+    card: 'border-rose-300/55 bg-[linear-gradient(155deg,rgba(244,63,94,.34),rgba(30,27,75,.92)_46%,rgba(8,47,73,.55))]',
+    accent: 'text-rose-100', line: 'bg-rose-200/45', glow: 'bg-rose-400/25',
   },
 };
 
 /**
- * Carta giocatore stile FIFA: overall e statistiche derivati solo da
- * dati reali (formula in domain/playerCard.ts). Compatta, Liquid Glass.
+ * Carta riconoscibile stile FIFA, senza asset EA: overall/ruolo in
+ * alto a sinistra, avatar grande, nome, divisore e sei parametri in
+ * due colonne. Parametri votati dai compagni (media aritmetica), provvisori
+ * da ruolo finché nessuno ha valutato.
  */
 export function PlayerCard({
   name,
   jerseyNumber,
   favoriteRoles,
+  isFixedGoalkeeper,
   color,
   avatarUrl,
-  stats,
-  form = [],
+  ratings = [],
+  targetUid,
 }: {
   name: string;
   jerseyNumber: number;
   favoriteRoles: Role[];
+  isFixedGoalkeeper?: boolean;
   color: string;
   avatarUrl?: string | null;
-  stats: Pick<PlayerStats, 'presenze' | 'gol' | 'mediaVoto' | 'mediaFantavoto' | 'mvpCount'>;
-  form?: readonly PlayerFormEntry[];
+  ratings?: readonly CardRating[];
+  targetUid?: string;
 }) {
-  const card = computePlayerCard(stats, form);
+  const card = computePlayerCard({ favoriteRoles, isFixedGoalkeeper, ratings, targetUid });
   const style = TIER_STYLES[card.tier];
+  const primaryRole = card.kind === 'goalkeeper' ? 'POR' : (favoriteRoles.find((role) => role !== 'POR') ?? 'CEN');
   return (
     <div
-      className={`relative overflow-hidden rounded-[28px] border p-4 text-left shadow-[0_18px_50px_rgba(0,0,0,0.35)] backdrop-blur-xl ${style.card}`}
-      aria-label={`Carta giocatore di ${name}: overall ${card.overall}, ${card.tierLabel}`}
+      className={`relative mx-auto w-full max-w-[340px] overflow-hidden rounded-[30px] border p-4 text-left shadow-[0_22px_55px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.28)] backdrop-blur-xl ${style.card}`}
+      aria-label={`Carta giocatore di ${name}: overall ${card.overall}, ${card.tierLabel}, ${card.provisional ? 'provvisoria' : `${card.voterCount} valutazioni dei compagni`}`}
     >
-      <div className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-white/15 blur-2xl" />
-      <div className="relative flex items-start gap-3">
-        <div className="text-center">
-          <span className={`block text-4xl font-black leading-none ${style.accent}`}>
-            {card.overall}
-            {card.provisional ? '*' : ''}
+      <div className={`pointer-events-none absolute -right-12 -top-14 h-44 w-44 rounded-full blur-3xl ${style.glow}`} />
+      <div className="pointer-events-none absolute -bottom-20 -left-12 h-44 w-44 rounded-full bg-cyan-400/20 blur-3xl" />
+      <div className="pointer-events-none absolute inset-x-8 top-0 h-px bg-white/60" />
+      <div className="relative flex min-h-[150px] items-start gap-2">
+        <div className="w-[68px] shrink-0 pt-1 text-center">
+          <span className={`block text-[52px] font-black leading-[0.9] tracking-tighter drop-shadow ${style.accent}`}>
+            {card.overall}{card.provisional ? <span className="align-top text-2xl">*</span> : null}
           </span>
-          <span className="mt-1 block text-[11px] font-extrabold uppercase tracking-wider text-white/85">
-            {favoriteRoles[0] ?? 'CEN'}
-          </span>
-          <span className="block text-[11px] font-bold text-white/60">#{jerseyNumber}</span>
+          <span className="mt-1.5 block text-sm font-black uppercase tracking-[0.18em] text-white">{primaryRole}</span>
+          <span className={`mx-auto my-2 block h-px w-9 ${style.line}`} />
+          <span className="block text-xs font-extrabold text-white/75">#{jerseyNumber}</span>
+          <span className="mt-1 block text-[9px] font-bold uppercase tracking-wider text-white/55">{card.tierLabel.replace('Carta ', '')}</span>
         </div>
-        <PlayerAvatar
-          name={name}
-          color={color}
-          avatarUrl={avatarUrl || undefined}
-          className="h-20 w-20 text-2xl shadow-2xl ring-2 ring-white/40"
-        />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-base font-extrabold text-white">{name}</p>
-          <p className="text-[11px] font-semibold text-white/75">
-            {favoriteRoles.length ? favoriteRoles.join(' • ') : 'Ruolo da impostare'}
-          </p>
-          <span
-            className={`mt-2 inline-flex rounded-full border px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider ${style.chip}`}
-          >
-            {card.tierLabel}
-            {card.provisional ? ' · provvisoria' : ''}
-          </span>
+        <div className="flex min-w-0 flex-1 justify-center pt-1">
+          <PlayerAvatar
+            name={name}
+            color={color}
+            avatarUrl={avatarUrl || undefined}
+            className="h-[142px] w-[142px] max-w-full text-4xl shadow-[0_18px_38px_rgba(0,0,0,0.42)] ring-2 ring-white/45"
+          />
+        </div>
+        <div className="w-[42px] shrink-0 text-right text-[9px] font-black uppercase leading-tight tracking-wider text-white/60">
+          Flegrea<br />Match
         </div>
       </div>
-      <div className="relative mt-3 grid grid-cols-3 gap-x-3 gap-y-1.5 border-t border-white/20 pt-3">
+      <div className="relative mt-1 text-center">
+        <p className="truncate px-2 text-[22px] font-black uppercase tracking-wide text-white drop-shadow">{name}</p>
+        <p className="mt-0.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-white/60">
+          {favoriteRoles.length ? favoriteRoles.join(' • ') : 'Ruolo da impostare'}
+          {isFixedGoalkeeper ? ' • Portiere fisso' : ''}
+        </p>
+      </div>
+      <div className={`relative mx-auto my-3 h-px w-[86%] ${style.line}`} />
+      <div className="relative grid grid-cols-2 gap-x-8 gap-y-1.5 px-3">
         {card.stats.map((stat) => (
-          <div key={stat.key} className="flex items-baseline gap-1.5">
-            <span className="text-base font-black text-white">{stat.value}</span>
-            <span className="text-[11px] font-extrabold uppercase tracking-wide text-white/80">
-              {stat.key}
-            </span>
-            <span className="truncate text-[10px] text-white/55">{stat.detail}</span>
+          <div key={stat.key} className="flex items-baseline gap-2" title={stat.label}>
+            <span className="w-8 text-right text-[22px] font-black leading-none text-white">{stat.value}</span>
+            <span className="text-sm font-black uppercase tracking-wider text-white/85">{stat.key}</span>
           </div>
         ))}
       </div>
-      <p className="relative mt-2 text-[10px] leading-relaxed text-white/55">
-        Overall da media voto, fantavoto, gol, forma, MVP e presenze.
-        {card.provisional ? ' *Provvisorio finché non giochi la prima partita.' : ''}
+      <p className="relative mt-3 text-center text-[10px] font-medium text-white/55">
+        {card.provisional
+          ? '* Provvisoria da ruolo · in attesa delle valutazioni dei compagni'
+          : `Media di ${card.voterCount} ${card.voterCount === 1 ? 'valutazione' : 'valutazioni'} dei compagni · voti singoli non mostrati`}
       </p>
     </div>
   );

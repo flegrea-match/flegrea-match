@@ -4,13 +4,11 @@ import {
   Clock,
   MapPin,
   Swords,
-  Trophy,
   Users,
 } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { AddToCalendarButtons } from '../../components/ui/AddToCalendarButtons';
 import { formatPricePerPerson } from '../../domain/locations';
-import { getMatchMvps } from '../../domain/playerInsights';
 import { getDerivedMatchState } from '../../domain/matchState';
 import { getMatchPhase } from '../../domain/matchPhase';
 import { getEffectiveMatchRole, sortPlayersByMatchRole } from '../../domain/matchRoles';
@@ -28,7 +26,7 @@ import { ShareFormationButton } from './ShareFormationButton';
 import { BalancedTeamsButton } from './BalancedTeamsButton';
 import { MatchVideoSection } from './MatchVideoSection';
 import { ResultGoalsSection } from './ResultGoalsSection';
-import { voteColorClass } from '../../domain/voteColor';
+import { MvpSpecialCardSection } from './MvpSpecialCardSection';
 
 export function MatchDetailScreen() {
   const {
@@ -86,7 +84,6 @@ export function MatchDetailScreen() {
     match.mode === '5v5'
       ? { teamA: 'Bianchi', teamB: 'Neri' }
       : { teamA: 'Brotherhood', teamB: 'Esterni' };
-  const mvps = getMatchMvps(match);
 
   return (
     <div className="relative z-10 flex flex-1 flex-col overflow-hidden">
@@ -169,25 +166,9 @@ export function MatchDetailScreen() {
             />
           )}
 
-          {mvps.length > 0 && (
-            <div className="mt-4 flex items-center gap-3 rounded-2xl border border-amber-300/40 bg-amber-400/15 px-4 py-3">
-              <Trophy className="h-6 w-6 shrink-0 text-amber-300" />
-              <div className="min-w-0">
-                <p className="text-[11px] font-extrabold uppercase tracking-wider text-amber-200">
-                  {mvps.length > 1 ? 'MVP condivisi' : 'MVP della partita'}
-                </p>
-                <p className="truncate text-sm font-bold text-white">
-                  {mvps.map((mvp) => playerById.get(mvp.playerId)?.name ?? 'Membro').join(' • ')}
-                  <span className={`ml-2 ${voteColorClass(mvps[0].vote)}`}>{mvps[0].vote.toFixed(2)}</span>
-                </p>
-                <p className="text-[11px] text-amber-100/70">
-                  Media più alta; a parità spareggiano i gol, poi MVP condiviso.
-                </p>
-              </div>
-            </div>
-          )}
-
         </section>
+
+        <MvpSpecialCardSection match={match} players={friends} />
 
         <section className="liquid-glass rounded-[30px] p-4">
           <div className="mb-3 flex items-center justify-between gap-3 px-1">

@@ -8,7 +8,6 @@ import {
   type BalancedTeamsProposal,
 } from '../../domain/balancedTeams';
 import { computePlayerCard } from '../../domain/playerCard';
-import { computePlayerStats } from '../../domain/stats';
 import type { MatchRecord, Player } from '../../domain/types';
 
 /**
@@ -25,7 +24,7 @@ export function BalancedTeamsButton({
   players: Player[];
   disabled?: boolean;
 }) {
-  const { friends, matches, playerInsightsById, handleApplyBalancedTeams, slotSavingMatchId } =
+  const { cardRatings, handleApplyBalancedTeams, slotSavingMatchId } =
     useBrotherhood();
   const [proposal, setProposal] = useState<BalancedTeamsProposal | null>(null);
   const saving = slotSavingMatchId === match.id;
@@ -33,8 +32,7 @@ export function BalancedTeamsButton({
   const occupants = useMemo<BalancedOccupant[]>(
     () => [
       ...players.map((player) => {
-        const stats = computePlayerStats(player, '', '', matches, friends);
-        const card = computePlayerCard(stats, playerInsightsById[player.id]?.form ?? []);
+        const card = computePlayerCard({ favoriteRoles: player.favoriteRoles, isFixedGoalkeeper: player.isFixedGoalkeeper, ratings: cardRatings, targetUid: player.id });
         return {
           id: player.id,
           kind: 'player' as const,
@@ -46,7 +44,7 @@ export function BalancedTeamsButton({
       }),
       ...guestOccupants(match.guestCount),
     ],
-    [players, matches, friends, playerInsightsById, match.guestCount],
+    [players, cardRatings, match.guestCount],
   );
 
   if (match.mode !== '5v5' || occupants.length < 2) return null;
@@ -126,7 +124,7 @@ export function BalancedTeamsButton({
             ))}
           </div>
           <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
-            Bilancia overall carta, ruoli preferiti e portieri. Gli esterni valgono forza neutra.
+            Bilancia overall carta votato dai compagni (provvisorio da ruolo senza valutazioni), ruoli preferiti e portieri. Gli esterni valgono forza neutra.
             Confermando sostituisci gli slot attuali; potrai sempre spostare i giocatori a mano.
           </p>
           <div className="mt-2.5 grid grid-cols-2 gap-2">

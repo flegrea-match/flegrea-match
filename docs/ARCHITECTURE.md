@@ -91,6 +91,10 @@ polls/{pollId}/rideRequests/{passengerUid}
 matches/{matchId}/votes/{voterUid}_{targetUid}
                             voterUid, targetUid, vote (4.0..10.0),
                             createdAt, updatedAt
+matches/{matchId}/awardVotes/{voterUid}
+                            voterUid, choices {goffo|gasato|fantasma|
+                            teatrale|sfortunato: targetUid}, playedPlayerIds,
+                            createdAt, updatedAt
 pushSubscriptions/{sha256(endpoint)}
                             uid, ciphertext RSA-OAEP della subscription,
                             userAgent, createdAt, updatedAt
@@ -144,7 +148,7 @@ finché l'utente sceglie preset/iniziale).
   Le scelte esplicite hanno precedenza, poi auto-assegnazione deterministica.
 - Permessi Beta 1.0 (`domain/matchManagement.ts`, `domain/admin.ts`, `domain/resultGoals.ts`,
   `domain/voting.ts` + rules su email Auth): solo Domenico admin gestisce
-  Pannello admin (pulsante in Profilo dopo modifica profilo, schermata separata full-screen con dock Admin inferiore Panoramica/Membri/Partite/Sondaggi/Pagelle e freccia indietro a Profilo; pulsante «i» in alto a destra solo con pagelle/MVP/fantavoto/Top-Flop; tab sotto
+  Pannello admin (pulsante in Profilo dopo modifica profilo, schermata separata full-screen con dock Admin inferiore Panoramica/Membri/Partite/Sondaggi/Pagelle e freccia indietro a Profilo; pulsante «i» in alto a destra con spiegazione breve e semplice di pagelle/MVP/carta speciale MVP/fantavoto/Top-Flop/pagella ironica/carta Overall; tab sotto
   header: Panoramica/Membri/Partite/Sondaggi/Pagelle), membri/
   sospensioni/avatar, forfait con promozione lista attesa, esterno
   sostituto, correzioni presenze/squadre/slot/tabellini, formato sicuro
@@ -162,6 +166,27 @@ finché l'utente sceglie preset/iniziale).
   (`antoniopalumb34@gmail.com`, `domain/youtubeLinks.ts`) scrive
   `youtubeLinks` (max 10, URL canonici, embed youtube-nocookie); admin e
   altri membri possono solo vedere/aprire i video.
+- Eliminazione membro Beta 1.0 (`domain/memberDeletion.ts` +
+  `profiles.adminDeleteMember`): solo admin Domenico, mai sé stesso o
+  account admin, conferma forte con nome/email e digitazione email in
+  Pannello admin → Membri. Prima va scaricato il backup admin v5
+  (include utenti, avatarClaims, gruppi, partite/voti/premi conclusi, sondaggi/
+  passaggi e cardRatings; esclude push/Auth). Repository raccoglie i
+  riferimenti e li pulisce in batch da massimo 400 operazioni, profilo
+  `users/{uid}` per ultimo per poter ritentare in caso di errore:
+  `avatarClaims` del membro, `cardRatings` date/ricevute,
+  `pushSubscriptions`, `notificationEvents` propri, `simulationResults` creati o giocati, `simulationRooms`/`simulationRoomMembers`,
+  `groups/brotherhood.memberIds`, attendance/selected/slot/role/team
+  solo in partite `scheduled` non terminate con promozione lista
+  d’attesa, voti solo in sondaggi aperti, `carDrivers` e
+  `rideRequests`/responses nei passaggi aperti. Partite terminate,
+  voting/completed, tabellini e `matches/{id}/votes` e awardVotes storici non sono
+  mai toccati. Account Firebase Auth resta separato e va eliminato in
+  Console; senza quel passaggio l’utente potrebbe rifare onboarding.
+  Rules compatte: delete `users` solo admin/non sé/non email admin,
+  update `groups` solo admin su `memberIds/updatedAt`; le altre delete/
+  update admin esistenti coprono la pulizia. Regole da pubblicare prima
+  del codice.
 - Altezza PWA iOS: `src/appHeight.ts` misura innerHeight,
   visualViewport e clientHeight, aggiorna `--app-height` su
   resize/orientation/visualViewport e, in standalone, colma scarti
@@ -209,13 +234,25 @@ finché l'utente sceglie preset/iniziale).
   ordinamento Classifiche Fantavoto, Top 5/Flop 5 nel dettaglio a
   pagelle chiuse, colori voto condivisi e modello condivisione
   WhatsApp ordinato per fantavoto con autogol nel dettaglio.
-- Divertimento Beta 1.0, senza nuovi campi Firestore:
-  `domain/playerCard.ts` deriva carta giocatore stile FIFA (overall
-  40-99 da media voto 35%, media fantavoto 30%, gol/partita 15%,
-  forma ultime 5 10%, MVP/partita 5%, presenze 5%; ritiro verso 65
-  con poche presenze, provvisoria senza presenze; tier oro >=80,
-  argento >=70, bronzo >=60, crisi <60 o forma <5,5) mostrata da
-  `components/ui/PlayerCard.tsx` in popup Classifiche e Profilo.
+- Divertimento Beta 1.0: carta FIFA votata dai compagni in
+  `cardRatings/{voterUid}_{targetUid}` (groupId, voterUid, targetUid,
+  kind outfield/goalkeeper, values sei interi 40-99, timestamp).
+  Movimento VEL/TIR/PAS/DRI/DIF/FIS; portiere fisso o POR principale
+  TUF/PRE/RIN/RIF/VEL/POS. `domain/playerCard.ts` aggrega la media aritmetica
+  arrotondata per parametro, overall media dei sei parametri finali, base provvisoria da ruolo
+  senza voti, tier oro >=80/argento >=70/bronzo >=60/crisi <60.
+  Repository realtime; lettura membri attivi per aggregazione client,
+  UI mostra solo media aritmetica e numero votanti, mai voti singoli altrui.
+  Editor slider solo nel popup/scheda giocatore di Classifiche; Profilo compatto senza sezione Valuta compagni.
+  In Home, `features/home/CardRatingPromptBanner.tsx` +
+  `domain/cardRatingPrompt.ts` mostrano un avviso compatto con progresso
+  personale valutati/totale solo finché mancano compagni attivi da
+  valutare (valutazioni valide per il tipo carta corrente); il tasto
+  **Valuta ora** apre direttamente la scheda del primo compagno non
+  valutato in Classifiche e a completamento l'avviso sparisce.
+  Admin azzera valutazioni ricevute/date da Pannello admin → Membri.
+  Backup admin v6 include cardRatings e simulationResults. Regole Firestore da pubblicare
+  prima del codice.
   `domain/balancedTeams.ts` propone squadre 5v5 equilibrate con
   ricerca esaustiva deterministica su ripartizioni e slot
   (forza overall + penalità ruolo/portiere, esterni neutri 65);
@@ -223,9 +260,23 @@ finché l'utente sceglie preset/iniziale).
   transazione su slotOverrides/guestSlotOverrides/roleOverrides
   esistenti, tutti i membri prima della fine partita.
   `domain/shareFunnyPagelle.ts` + `infrastructure/share/funnyPagelleImage.ts`
-  generano la pagella ironica PNG (MVP, cucchiaio di legno, bomber,
-  muro/portiere, fantasma, frase deterministica) solo da medie
-  rivelate a pagelle concluse, nessun voto singolo.
+  generano la pagella ironica PNG (MVP, cucchiaio di legno e bomber
+  automatici + premi votati goffo/gasato/fantasma/teatrale/sfortunato,
+  frase deterministica) solo a pagelle concluse. Nessun portiere/Muro
+  automatico. `domain/awardVotes.ts` sanitizza/calcola vincitori e
+  pareggi; voti opzionali/segreti/modificabili, senza autovoto e senza
+  bloccare chiusura. Backup include awardVotes solo a pagelle
+  concluse/scadute; admin reset voti/partita elimina anche awardVotes.
+  Tutte le condivisioni foto WhatsApp inviano solo il file PNG, senza
+  titolo/testo; fallback download + wa.me senza testo precompilato.
+  `domain/shareMvpCard.ts` deriva la carta speciale oro MVP della serata
+  (uno o più MVP condivisi) da medie rivelate, gol, fantavoto e overall
+  corrente `cardRatings`; `features/matches/MvpSpecialCardSection.tsx`
+  la mostra animata nel dettaglio partita con selettore e rispetto di
+  `prefers-reduced-motion`, mentre
+  `infrastructure/share/mvpCardImage.ts` genera il PNG WhatsApp
+  1080×1350 con fallback download/WhatsApp senza testo. Nessuna scrittura su database
+  e nessuna statistica alterata.
 - Insight Beta 0.8/0.9: `domain/playerInsights.ts` deriva MVP (media più alta,
   spareggio gol, condiviso a parità), forma ultime 5, miglior voto, streak
   e testa a testa 5v5 solo con slot espliciti di entrambi.
@@ -251,19 +302,19 @@ finché l'utente sceglie preset/iniziale).
 - Scheda giocatore Beta 0.7: in Classifiche il tap su un giocatore apre
   un popup Liquid Glass (`PlayerInfoPopup`) con avatar grande,
   numero/nome, ruoli preferiti, email, badge Admin dell'app solo per
-  l'admin e Presenze/Gol/Media Voto/Media Fantavoto/MVP/Autogol coerenti col filtro date corrente
-  (indicato nel popup), più storico voti compatto. Chiusura X, tap
+  l'admin e Presenze/Gol/Media Voto/Media Fantavoto/MVP/Autogol sull’intero storico, più storico voti compatto. Chiusura X, tap
   fuori o Esc; nessuna modifica dal popup.
 - Classifiche: `rankPlayers` ordina sempre in modo decrescente per
-  media fantavoto, media voto, gol fatti o presenze (filtro date invariato), con le
-  altre metriche come spareggio e nome per stabilità.
+  fantavoto (predefinito), overall carta, media voto, gol o presenze, sempre
+  sull’intero storico senza filtro date; filtri UI compatti in una riga di
+  pillole scorrevoli, altre metriche come spareggio e nome per stabilità.
 - Prenotazione Innaro: `domain/whatsappBooking.ts` riconosce il luogo
   «innaro» case-insensitive e, solo in Home sulla prossima partita,
   mostra «Prenota su WhatsApp» verso Gennaro
   (`GENNARO_WHATSAPP_NUMBER` in `domain/constants.ts`, formato wa.me
   con sole cifre) con messaggio oggi/stasera oppure giorno della
   settimana italiano, data e ora. Numero vuoto = nessun link rotto.
-- Avatar campione unici: 21 preset con ruolo suggerito
+- Avatar campione unici: 22 preset con ruolo suggerito
   POR/DIF/EST/CEN/ATT in `domain/avatars.ts` (file statici
   `public/avatars/*.webp` 512×512); un preset appartiene a un solo
   utente tramite
@@ -286,8 +337,15 @@ Il service worker custom `src/sw.ts` (strategia `injectManifest`)
 mantiene la precache Workbox e gestisce `push`/`notificationclick` con
 deep link Home/sondaggi (`?view=polls`), partita (`?view=matches&matchId=`)
 e pagelle (`?view=voting|pagelle&matchId=`). Il client
-(`src/infrastructure/push`) chiede il permesso solo da tap nel Profilo,
-crea la subscription VAPID e la salva cifrata con la chiave pubblica RSA.
+(`src/infrastructure/push`) chiede il permesso solo da tap esplicito
+(Profilo o avviso Home), crea la subscription VAPID e la salva cifrata con
+la chiave pubblica RSA. L'avviso Home (`features/home/PushPromptBanner.tsx`
++ logica pura `domain/pushPrompt.ts`) compare solo se serve: app standalone
+con stato `default`/`granted-unsubscribed` → **Attiva notifiche**/**Più
+tardi**; standalone `denied` → istruzioni Impostazioni; iOS non installata
+(`needs-install`) → breve Aggiungi alla Home. `subscribed`/`unsupported`
+non mostrano nulla; **Più tardi**/chiusura salvano uno snooze locale per
+utente di 7 giorni, così non diventa spam.
 L'endpoint Vercel `api/send-push.ts` verifica l'ID token Firebase,
 valida evento/stato/attore/destinatari da Firestore, registra
 `notificationEvents/{type}_{entity}_v{version}` per evitare duplicati e
@@ -306,3 +364,10 @@ dedupe; senza apertura app push/persistenza aspettano, derivata resta
 corretta. `notificationVersion` su match/poll e
 `version` su rideRequests incrementano solo a cambi notificabili; regole
 Firestore verificano ID dedupe, stato, attore e versione sorgente.
+
+- Beta 1.1 — Simulatore draft stile FIFA: `domain/matchSimulator.ts` contiene logica pura locale (proposte draft 1-su-3 per slot, intesa ruolo 0-3, valutazione squadra, assegnazione avversari rimasti e motore eventi deterministico per seed). `features/matches/MatchSimulator.tsx` è una `screenMode` dedicata **simulator**, aperta dalla tab in `MatchesScreen` e renderizzata da `App` a tutto schermo senza TopBar, intestazione Partite, tab o dock (solo freccia indietro); layout compatto e telecronaca live/finale a scroll interno, fine partita con solo Prosegui e fase summary separata full-screen scorrevole con riepilogo completo e pagelle in una colonna nomi interi e usa membri attivi, prossima partita per preselezione pool e `cardRatings` per overall/parametri. `domain/matchSimulator.ts` assegna anche `playerLines` a tutti i 10: voto 4-10 a mezzi voti da overall/intesa/prestazione/eventi/gol/autogol rari/parate/infortunio/gol subiti e fantavoto via `computeFantavoto` (gol +0,25 cap +3, MVP +0,50, parate clamorose solo `isFixedGoalkeeper` +0,25, autogol −0,50). A fase finished la UI salva una sola volta tramite `SimulationRepository` in `simulationResults/{creatorUid}_{runId}` (transazione create-if-absent; rigioca genera nuovo runId e conta), con creatorUid, squadre/slot, mappe gol/autogol/parate/parate clamorose/voti/fantavoti, infortunati, MVP, overall/intesa draft e `createdAt` server. Repository valida attore, 10 membri attivi, partizione 5+5, mappe complete, coerenza score/gol/autogol e range voti. `domain/simulationStats.ts` aggrega presenze/gol/autogol/media voto/media fantavoto/MVP/storico senza vittorie/pareggi/sconfitte; `LeaderboardScreen` ha tab Reali/Simulatore, filtri simulati Fantavoto/Media Voto/Gol/Presenze simulate e popup storico simulato. Backup v6 include `simulationResults` e `simulationTournaments`; eliminazione membro elimina documenti creati o giocati. Rules `simulationResults` volutamente leggere: lettura membri attivi, create solo creatore attivo con id deterministico, chiavi esatte, liste 10/5/5, mappe da 10, slot validi, score/draft interi nei range e `createdAt == request.time`; coerenza completa validata dal repository con payload normalizzato (seed int32 positivo, conteggi interi, voto/FV due decimali); update/delete solo admin. **Regole da pubblicare prima o insieme al codice.** Nessuna statistica/pagella reale alterata. Commento eventi assurdo/divertente con budget totale 10-14 schede inclusi inizio/intervallo/fine, minuti giocatore distanziati almeno 5 minuti, una sola frase specifica a partita, tiri assurdi generici e infortuni rari; icone evento da `simulationEventIcon` (⚽/🧤/🥅/🟨/🩹/😂/⏱️) accanto ad avatar/frase; ogni evento giocatore porta protagonista/squadra e, nelle parate, tiratore secondario, così la UI mostra avatar grande con bordo Bianchi/Neri, nome/minuto ed eventuale avatar piccolo; playback UI 90' in circa 40s con pausa, velocità 1x/2x e salto al risultato; animazioni carte disattivate con `prefers-reduced-motion`. Vincolo accesso simulatore: `getCardRatingPromptState(authUid, friends, cardRatings)` (membri attivi = profilo completato/non sospesi, escluso sé stesso, solo valutazioni valide per tipo carta corrente) blocca `MatchSimulator` prima di pool/draft/simulazione con progresso, elenco mancanti e **Valuta ora** verso primo compagno in Classifiche; listener realtime di profili/`cardRatings` sbloccano immediatamente quando mancano zero valutazioni (anche se il vincolo scatta durante una live, la riproduzione si ferma finché resta attivo). In Home, se mancano valutazioni, una riga a due box compatti affianca progresso carte/**Valuta ora** (sinistra) e novità Simulatore draft bloccata con accesso diretto (destra); a carte complete il box carte scompare e il Simulatore draft occupa tutta la larghezza orizzontale con la stessa altezza compatta (`h-[116px]` in entrambi gli stati) e **Gioca ora**.
+- Stanze online simulatore (Beta 1.1): `domain/simulationRooms.ts` contiene tipi/stati, TTL 10 minuti, pick 30 secondi, durata live 40 secondi, seed/run/result deterministici, turni alternati (primo pick alternato in rivincita), validazione pick, auto-pick migliore per intesa/overall, minuto da `startAt`, presenza e claim disconnessione dopo 2 minuti. Firestore `simulationRooms/{roomId}` salva host/guest/participantIds, snapshot pool 10 carte, ready, turnUid/deadline, picks, seed/runId/round, score/winner/resultId, rematch, lastSeen e timestamp; `simulationRoomMembers/{uid}` è il puntatore transazionale una-stanza-attiva-per-utente. Repository crea/join/ready/pick/auto-pick/leave/expire/claim/heartbeat/finalize/rematch in transazioni anti-doppio join/pick, verifica carte complete per create/join/rematch e, alla finalizzazione, ricalcola deterministicamente `simulateMatch` da snapshot/pick/seed prima di creare una sola volta `simulationResults/room_<roomId>_<round>` con mode/host/guest/winner/round. UI `OnlineMatchSimulator` (lobby realtime, Unisciti, Pronto, draft/live/summary, storico testa a testa, rivincita) è integrata in `MatchSimulator` con segmented Solo/Stanze online; Home avvisa stanza aperta/sfida in corso. Backup admin v6 include `simulationRooms` e `simulationTournaments`; eliminazione membro rimuove stanze e puntatori. Rules: lettura membri attivi, create solo host attivo open, update partecipanti/join/expire con core immutabile/transizioni chiuse/pick append-or-rematch-reset, delete admin; puntatori propri o liberati da partecipante/scadenza; risultato online solo partecipante con stanza coerente. **Regole da pubblicare prima o insieme al codice.**
+
+- Torneo online da 8 (Beta 1.1): `domain/simulationTournaments.ts` contiene lobby/tabellone puri, sorteggio deterministico da seed, avanzamento quarti→semifinali→finale, rigori deterministici su pareggio, ritiro/forfait a cascata, scadenza e percorso campione. Firestore `simulationTournaments/{id}` salva host, 8 partecipanti, ritirati, snapshot pool 10 carte, 7 sfide con roomId/score/rigori/winner/resultId, campione e timestamp; `simulationTournamentMembers/{uid}` impone una partecipazione attiva (eliminati/ritirati liberati). Repository crea/join/leave/start/open-match/sync/expire in transazioni, verifica carte complete a create/join/start/open, apre stanze deterministiche `tournament-<id>-<matchId>` riusando draft/live/finalizzazione esistenti e sincronizza avanzamento nella stessa transazione di fine/abbandono/claim stanza; stanza ready scaduta riapribile, risultato `simulationResults` una sola volta. UI `SimulationTournament` full-screen compatta con lobby 8 slot, host avvia, tabellone live, apri/entra sfida, ritiro, campione/storico e avviso Home/rientro; `OnlineMatchSimulator` in modalità torneo nasconde rivincita e torna al tabellone. Solo campione: `domain/shareTournament.ts` + `infrastructure/share/tournamentVictoryImage.ts` generano PNG 1080×1350 coppa/avatar/nome/data e schema classico completo quarti→semifinali→finale→campione con nomi/risultati/rigori/forfait; share nativo solo file o fallback download + `https://wa.me/` senza testo. Backup admin v6 include `simulationTournaments`; eliminazione membro rimuove da lobby, ritira da attivo facendo avanzare avversario e conserva finito. Rules: shape/transizioni torneo chiuse, puntatori propri/partecipante/scadenza, stanza torneo create solo partecipanti torneo attivo con pool coerente, ready>abandoned ed expired>ready, niente rivincita torneo. **Regole da pubblicare prima o insieme al codice.**
+
+- Beta 1.1 — Formazione iniziale alla creazione: `domain/createMatchSetup.ts` contiene logica pura locale per normalizzare presenti/convocati (creatore incluso primo, solo attivi, capienza da formato/esterni), numero esterni 0-5 solo 5v5, posizionamento diretto dal campo (tap + → selettore solo avatar+nome intero, senza ruoli; occupante → sposta/sostituisci/rimuovi), spostamento solo in slot libero e derivazione `roleOverrides` dagli slot espliciti. `features/matches/CreateMatchScreen.tsx` mostra Campo di gioco ristretto a sinistra con Quota a persona (€) a fianco, suggerimenti campo compatti (`LocationChips compact`), selettore esterni e `MatchPitch compact` più alto/proporzionato (560px 5v5, token ridotti, etichette slot solo POR/DC/ES/ED/ATT) con 10 posti 5v5 / 8 posti Brotherhood 8v8. Alla pubblicazione `useBrotherhoodState` passa lo setup a `CreateMatchInput`; il repository Firebase crea la partita in transazione leggendo i profili candidati, scartando non attivi/sospesi/non completati o fuori gruppo, normalizzando di nuovo lo setup e salvando `attendance.in` nell'ordine scelto, `selectedPlayerIds`, `guestCount`, `slotOverrides`, `guestSlotOverrides`, `roleOverrides`. Le regole Firestore `validInitialSetup`/`validNewMatch` richiedono partita `scheduled` pulita, creatore tra i presenti, capienza, `selectedPlayerIds == attendance.in`, slot validi/unici per formato, esterni coerenti e nessun campo tabellino/pagelle precompilato: **vanno pubblicate prima o insieme al codice**. Backup invariato: esporta documenti partita grezzi, quindi include già formazione iniziale.

@@ -7,7 +7,7 @@ import { renderFormationPng } from '../../infrastructure/share/formationImage';
 /**
  * Condivisione formazione come PNG verticale, per tutti i membri.
  * iOS/Android: foglio di condivisione con file (WhatsApp incluso).
- * Fallback: download PNG + testo pronto su wa.me da allegare manualmente.
+ * Fallback: download PNG + WhatsApp senza testo, da allegare manualmente.
  */
 export function ShareFormationButton({
   match,
@@ -43,8 +43,6 @@ export function ShareFormationButton({
       const blob = await renderFormationPng(model);
       const file = new File([blob], model.fileName, { type: 'image/png' });
       const shareData: ShareData = {
-        title: 'Formazione FlegreaMatch',
-        text: model.shareText,
         files: [file],
       };
       if (typeof navigator.share === 'function' && navigator.canShare?.(shareData)) {
@@ -53,7 +51,7 @@ export function ShareFormationButton({
         return;
       }
       downloadPng(blob);
-      const opened = window.open(model.whatsappUrl, '_blank', 'noopener,noreferrer');
+      const opened = window.open('https://wa.me/', '_blank', 'noopener,noreferrer');
       setShowWhatsappFallback(!opened);
       setMessage('Immagine PNG scaricata: allegala nella chat WhatsApp.');
     } catch (error) {
@@ -82,12 +80,12 @@ export function ShareFormationButton({
       )}
       {showWhatsappFallback && (
         <a
-          href={model.whatsappUrl}
+          href="https://wa.me/"
           target="_blank"
           rel="noreferrer"
           className="flex w-full items-center justify-center gap-2 rounded-2xl border border-emerald-300/35 bg-emerald-400/15 py-2.5 text-xs font-bold text-emerald-100"
         >
-          <MessageCircle className="h-4 w-4" /> Apri WhatsApp con testo formazione
+          <MessageCircle className="h-4 w-4" /> Apri WhatsApp
         </a>
       )}
     </div>

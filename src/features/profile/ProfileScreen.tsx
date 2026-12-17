@@ -30,36 +30,27 @@ export function ProfileScreen() {
     handleTestPush,
     myStats,
     myInsights,
+    cardRatings,
     openAdminPanel,
   } = useBrotherhood();
 
   return (
             <div className="space-y-4">
-              <div className="liquid-glass rounded-[32px] p-6 text-center">
-                <div className="relative inline-block">
-                  <div
-                    className={`w-20 h-20 mx-auto rounded-full bg-gradient-to-br ${avatarGradient} flex items-center justify-center text-2xl font-extrabold text-white shadow-xl border-2 border-white/40 overflow-hidden`}
-                  >
-                    {avatarPreview ? (
-                      <img
-                        src={avatarPreview}
-                        alt="Profilo"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      (profile?.name || 'B')[0].toUpperCase()
-                    )}
-                  </div>
+              <div className="liquid-glass rounded-[32px] p-4 text-center sm:p-5">
+                <div className="text-left">
+                  <PlayerCard
+                    name={profile?.name || 'Membro Brotherhood'}
+                    jerseyNumber={profile?.jerseyNumber ?? 0}
+                    favoriteRoles={profile?.favoriteRoles ?? []}
+                    color={avatarGradient}
+                    avatarUrl={avatarPreview}
+                    isFixedGoalkeeper={profile?.isFixedGoalkeeper}
+                    ratings={cardRatings}
+                    targetUid={authUser?.uid}
+                  />
                 </div>
-
-                <h3 className="text-lg font-bold text-white mt-3">
-                  #{profile?.jerseyNumber ?? '—'} {profile?.name || 'Membro Brotherhood'}
-                </h3>
-                <p className="text-xs text-emerald-300 font-medium">
-                  Ruoli preferiti: {profile?.favoriteRoles.join(' • ') || 'Da impostare'}
-                </p>
-                <p className="text-[12px] text-slate-400 mt-0.5">{authUser?.email}</p>
-                <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5">
+                  <span className="min-w-0 break-all text-[12px] text-slate-400">{authUser?.email}</span>
                   {isAdmin && (
                     <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/50 bg-amber-400/15 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wide text-amber-200">
                       <ShieldCheck className="h-3 w-3" /> Admin dell’app
@@ -68,18 +59,6 @@ export function ProfileScreen() {
                   {profile?.isFixedGoalkeeper && (
                     <MuroBadge count={myStats.goalkeeper?.muroCount} />
                   )}
-                </div>
-
-                <div className="mt-4 text-left">
-                  <PlayerCard
-                    name={profile?.name || 'Membro Brotherhood'}
-                    jerseyNumber={profile?.jerseyNumber ?? 0}
-                    favoriteRoles={profile?.favoriteRoles ?? []}
-                    color={avatarGradient}
-                    avatarUrl={avatarPreview}
-                    stats={myStats}
-                    form={myInsights?.form ?? []}
-                  />
                 </div>
 
                 <div className="mt-4 grid grid-cols-3 gap-2 rounded-3xl bg-black/25 border border-white/10 p-4">

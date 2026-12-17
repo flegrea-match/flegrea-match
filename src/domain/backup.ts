@@ -22,6 +22,8 @@ export interface BackupDocument {
 export interface BackupMatch extends BackupDocument {
   /** Voti individuali: solo partite concluse o con scadenza pagelle passata. */
   votes: BackupDocument[];
+  /** Premi divertenti: solo pagelle concluse/scadute, come i voti. */
+  awardVotes?: BackupDocument[];
 }
 
 export interface BackupPoll extends BackupDocument {
@@ -31,7 +33,7 @@ export interface BackupPoll extends BackupDocument {
 
 export interface FlegreaMatchBackup {
   app: 'FlegreaMatch';
-  backupVersion: 2;
+  backupVersion: 6;
   exportedAt: string;
   groupId: string;
   counts: {
@@ -40,9 +42,14 @@ export interface FlegreaMatchBackup {
     groups: number;
     matches: number;
     matchVotes: number;
+    matchAwardVotes: number;
     polls: number;
     carDrivers: number;
     rideRequests: number;
+    cardRatings: number;
+    simulationResults: number;
+    simulationRooms: number;
+    simulationTournaments: number;
   };
   excluded: string[];
   users: BackupDocument[];
@@ -50,6 +57,10 @@ export interface FlegreaMatchBackup {
   groups: BackupDocument[];
   matches: BackupMatch[];
   polls: BackupPoll[];
+  cardRatings: BackupDocument[];
+  simulationResults: BackupDocument[];
+  simulationRooms: BackupDocument[];
+  simulationTournaments: BackupDocument[];
 }
 
 /**
@@ -143,10 +154,14 @@ export function buildBackup(input: {
   groups: BackupDocument[];
   matches: BackupMatch[];
   polls: BackupPoll[];
+  cardRatings?: BackupDocument[];
+  simulationResults?: BackupDocument[];
+  simulationRooms?: BackupDocument[];
+  simulationTournaments?: BackupDocument[];
 }): FlegreaMatchBackup {
   return {
     app: 'FlegreaMatch',
-    backupVersion: 2,
+    backupVersion: 6,
     exportedAt: input.exportedAt,
     groupId: input.groupId,
     counts: {
@@ -158,6 +173,10 @@ export function buildBackup(input: {
         (total, match) => total + match.votes.length,
         0,
       ),
+      matchAwardVotes: input.matches.reduce(
+        (total, match) => total + (match.awardVotes?.length ?? 0),
+        0,
+      ),
       polls: input.polls.length,
       carDrivers: input.polls.reduce(
         (total, poll) => total + poll.carDrivers.length,
@@ -167,17 +186,25 @@ export function buildBackup(input: {
         (total, poll) => total + poll.rideRequests.length,
         0,
       ),
+      cardRatings: input.cardRatings?.length ?? 0,
+      simulationResults: input.simulationResults?.length ?? 0,
+      simulationRooms: input.simulationRooms?.length ?? 0,
+      simulationTournaments: input.simulationTournaments?.length ?? 0,
     },
     excluded: [
       'pushSubscriptions (endpoint cifrati: si riattivano dal Profilo)',
       'notificationEvents (solo deduplica push)',
       'account Auth e password (non esportabili: si ricreano a mano, profili ricollegabili per email)',
-      'voti individuali di pagelle ancora aperte e non scadute (restano segreti)',
+      'voti individuali e premi divertenti di pagelle ancora aperte e non scadute (restano segreti)',
     ],
     users: input.users,
     avatarClaims: input.avatarClaims,
     groups: input.groups,
     matches: input.matches,
     polls: input.polls,
+    cardRatings: input.cardRatings ?? [],
+    simulationResults: input.simulationResults ?? [],
+    simulationRooms: input.simulationRooms ?? [],
+    simulationTournaments: input.simulationTournaments ?? [],
   };
 }

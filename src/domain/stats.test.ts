@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildPlayerHistory, computePlayerStats, mergeMatchVote, rankPlayers } from './stats';
 import type { MatchRecord, Player } from './types';
+import type { CardRating } from './playerCard';
 
 const player: Player = {
   id: 'player-1',
@@ -31,17 +32,7 @@ describe('computePlayerStats', () => {
     expect(stats.mediaVoto).toBeCloseTo((7.6 + 7.2 + 7.8) / 3);
   });
 
-  it('filtra per intervallo di date', () => {
-    const stats = computePlayerStats(player, '2026-12-01', '2026-12-31');
-    expect(stats.presenze).toBe(2);
-    expect(stats.gol).toBe(3);
-    expect(stats.mediaVoto).toBeCloseTo(7.4);
-  });
 
-  it('restituisce zeri se nessuna partita cade nell’intervallo', () => {
-    const stats = computePlayerStats(player, '2027-01-01', '');
-    expect(stats).toMatchObject({ presenze: 0, gol: 0, mediaVoto: 0 });
-  });
 });
 
 describe('rankPlayers', () => {
@@ -90,6 +81,32 @@ describe('rankPlayers', () => {
       'Gamma',
     ]);
     expect(rankPlayers([a, b, c], 'presenze')[0].name).toBe('Gamma');
+  });
+  it('ordina per overall carta decrescente e spareggia con i votanti reali', () => {
+    const mk = (id: string, name: string): Player => ({ ...player, id, uid: id, name, favoriteRoles: ['ATT'], history: [] });
+    const rated = mk('rated', 'Valutato');
+    const provisional = mk('provisional', 'Provvisorio');
+    const low = mk('low', 'Basso');
+    const rating = (voterUid: string, targetUid: string, value: number): CardRating => ({
+      id: `${voterUid}_${targetUid}`,
+      groupId: 'brotherhood',
+      voterUid,
+      targetUid,
+      kind: 'outfield',
+      values: { VEL: value, TIR: value, PAS: value, DRI: value, DIF: value, FIS: value },
+    });
+    // ATT provvisorio = 68: a parità di overall vince chi ha voti reali.
+    const ranked = rankPlayers(
+      [provisional, low, rated],
+      'overall',
+      [],
+      [rating('v1', 'rated', 68), rating('v1', 'low', 52)],
+    );
+    expect(ranked.map((entry) => [entry.name, entry.card.overall, entry.card.provisional])).toEqual([
+      ['Valutato', 68, false],
+      ['Provvisorio', 68, true],
+      ['Basso', 52, false],
+    ]);
   });
 });
 

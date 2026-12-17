@@ -1,17 +1,18 @@
 import { useState } from 'react';
-import { LogOut, Share2 } from 'lucide-react';
+import { Share2, Sparkles } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { APP_VERSION_LABEL } from '../../domain/constants';
 import { RulesModal } from './RulesModal';
+import { ChangelogModal } from './ChangelogModal';
 
 export function TopBar() {
   const {
     profile,
     friends,
     handleCopyInvite,
-    handleSignOut,
   } = useBrotherhood();
   const [showRules, setShowRules] = useState(false);
+  const [showChangelog, setShowChangelog] = useState(false);
 
   return (
     <>
@@ -50,11 +51,16 @@ export function TopBar() {
 
           <div className="flex shrink-0 items-center gap-1.5">
             <button
-              onClick={() => void handleSignOut()}
-              className="liquid-glass-subtle px-2.5 py-2 rounded-full text-[12px] font-medium text-slate-200 hover:text-white flex items-center gap-1.5 active:scale-95 transition-transform"
+              type="button"
+              aria-label="Novità aggiornamenti"
+              onClick={() => setShowChangelog(true)}
+              className="liquid-glass-subtle relative px-2.5 py-2 rounded-full text-[12px] font-medium text-slate-200 hover:text-white flex items-center gap-1.5 active:scale-95 transition-transform"
             >
-              <LogOut className="w-3.5 h-3.5 text-emerald-300" />
-              <span>Esci</span>
+              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+              <span>Novità</span>
+              <span className="absolute -right-1 -top-1 rounded-full border border-amber-300/60 bg-amber-400 px-1 py-px text-[7px] font-extrabold uppercase leading-none tracking-wide text-[#070C16]">
+                New
+              </span>
             </button>
             <button
               type="button"
@@ -67,6 +73,7 @@ export function TopBar() {
           </div>
         </header>
       {showRules && <RulesModal onClose={() => setShowRules(false)} />}
+      {showChangelog && <ChangelogModal onClose={() => setShowChangelog(false)} />}
     </>
   );
 }

@@ -6,8 +6,8 @@ import {
   type User,
 } from 'firebase/auth';
 import {
-  addDoc,
   collection,
+  deleteDoc,
   deleteField,
   doc,
   getDocs,
@@ -16,11 +16,15 @@ import {
   getDoc,
   runTransaction,
   serverTimestamp,
+  setDoc,
+  updateDoc,
   Timestamp,
   writeBatch,
   where,
   type DocumentData,
   type QueryDocumentSnapshot,
+  type Transaction,
+  type WriteBatch,
 } from 'firebase/firestore';
 import {
   AVATAR_PRESETS,
@@ -88,6 +92,13 @@ import {
 import { canChooseBroadcastDriver, canRequestRide, canRespondToBroadcast } from '../../domain/carpool';
 import { validateGoalkeeperDeclaration } from '../../domain/goalkeeper';
 import {
+  canAdminDeleteMember,
+  cleanFutureMatchForDeletedMember,
+  cleanGroupMemberIds,
+  cleanOpenPollVotesForDeletedMember,
+  cleanRideRequestForDeletedMember,
+} from '../../domain/memberDeletion';
+import {
   completeVoterIdsFromVotes,
   computeFinalMatchVotes,
   isVotingExpired,
@@ -95,6 +106,60 @@ import {
   votingDeadlineFromHours,
 } from '../../domain/voting';
 import { canEditYoutubeLinks, sanitizeYoutubeLinks } from '../../domain/youtubeLinks';
+import { sanitizeAwardChoices } from '../../domain/awardVotes';
+import { normalizeInitialMatchSetup } from '../../domain/createMatchSetup';
+import {
+  buildStoredSimulationResult,
+  simulationResultDocumentId,
+  validateStoredSimulationResultPayload,
+  type StoredSimulationResult,
+} from '../../domain/simulationStats';
+import {
+  SIMULATION_SLOTS,
+  simulateMatch,
+  type SimulationSlot,
+  type SimulatorPlayer,
+} from '../../domain/matchSimulator';
+import {
+  SIMULATION_DISCONNECT_CLAIM_MS,
+  SIMULATION_ONLINE_DURATION_MS,
+  SIMULATION_ONLINE_START_DELAY_MS,
+  SIMULATION_PICK_MS,
+  SIMULATION_ROOM_TTL_MS,
+  bestAutoPick,
+  expectedTurnUid,
+  isActiveSimulationRoom,
+  nextSlotForSide,
+  picksForSide,
+  simulationRoomResultId,
+  simulationRoomRunId,
+  simulationRoomSeed,
+  simulationRoomSide,
+  validateSimulationRoomPicks,
+  type SimulationRoom,
+  type SimulationRoomPick,
+  type SimulationRoomStatus,
+} from '../../domain/simulationRooms';
+import {
+  SIMULATION_TOURNAMENT_ACTIVE_TTL_MS,
+  SIMULATION_TOURNAMENT_LOBBY_TTL_MS,
+  SIMULATION_TOURNAMENT_SIZE,
+  createSimulationTournamentBracket,
+  isActiveSimulationTournament,
+  isSimulationTournamentExpired,
+  isTournamentMatchPlayable,
+  simulationTournamentRoomId,
+  simulationTournamentSeed,
+  syncSimulationTournamentRoom,
+  tournamentMatchOpponentUid,
+  withdrawFromSimulationTournament,
+  type SimulationTournament,
+  type SimulationTournamentMatch,
+  type SimulationTournamentMatchStatus,
+  type SimulationTournamentStage,
+  type SimulationTournamentStatus,
+} from '../../domain/simulationTournaments';
+import { getCardRatingPromptState } from '../../domain/cardRatingPrompt';
 import {
   buildBackup,
   serializeBackupDocument,
@@ -117,7 +182,18 @@ import type {
 } from '../../domain/types';
 import { getFirebaseAuth, getFirebaseDb } from '../firebase/client';
 import type { BalancedTeamsProposal } from '../../domain/balancedTeams';
-import type { Repositories, Unsubscribe } from './ports';
+import {
+  canRateCard,
+  cardRatingId,
+  cardRatingKindForPlayer,
+  validateCardRatingValues,
+  type CardRating,
+} from '../../domain/playerCard';
+import type {
+  AdminDeleteMemberSummary,
+  Repositories,
+  Unsubscribe,
+} from './ports';
 
 function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error('Errore imprevisto. Riprova.');
@@ -334,6 +410,478 @@ function avatarOccupiedError(preset: AvatarPreset): Error & { code: string } {
   error.name = 'AvatarOccupiedError';
   error.code = 'avatar-occupied';
   return error;
+}
+
+function mapCardRating(snapshot: QueryDocumentSnapshot<DocumentData>): CardRating | null {
+  const data = snapshot.data();
+  const voterUid = stringValue(data.voterUid);
+  const targetUid = stringValue(data.targetUid);
+  const kind = data.kind === 'goalkeeper' ? 'goalkeeper' : data.kind === 'outfield' ? 'outfield' : null;
+  if (!kind || !canRateCard(voterUid, targetUid) || snapshot.id !== cardRatingId(voterUid, targetUid)) return null;
+  const rawValues = typeof data.values === 'object' && data.values !== null && !Array.isArray(data.values)
+    ? numberRecord(data.values) : {};
+  const validated = validateCardRatingValues(kind, rawValues);
+  if (!validated.ok) return null;
+  return { id: snapshot.id, groupId: stringValue(data.groupId, 'brotherhood'), voterUid, targetUid, kind, values: validated.values };
+}
+
+function simulationSlotRecord(value: unknown): Record<string, SimulationSlot> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, SimulationSlot] =>
+        (SIMULATION_SLOTS as readonly string[]).includes(entry[1] as string),
+    ),
+  );
+}
+
+function mapSimulationResult(
+  snapshot: QueryDocumentSnapshot<DocumentData>,
+): StoredSimulationResult | null {
+  const data = snapshot.data();
+  const playerIds = stringArray(data.playerIds);
+  const bianchiPlayerIds = stringArray(data.bianchiPlayerIds);
+  const neriPlayerIds = stringArray(data.neriPlayerIds);
+  const creatorUid = stringValue(data.creatorUid);
+  const runId = stringValue(data.runId);
+  const mode = data.mode === 'online' ? 'online' : 'solo';
+  const roomId = stringValue(data.roomId);
+  const round = numberValue(data.round);
+  const expectedId =
+    mode === 'online'
+      ? simulationRoomResultId(roomId, round)
+      : simulationResultDocumentId(creatorUid, runId);
+  if (
+    playerIds.length !== 10 ||
+    new Set(playerIds).size !== 10 ||
+    bianchiPlayerIds.length !== 5 ||
+    neriPlayerIds.length !== 5 ||
+    !creatorUid ||
+    !runId ||
+    snapshot.id !== expectedId
+  ) {
+    return null;
+  }
+  return {
+    id: snapshot.id,
+    groupId: stringValue(data.groupId, 'brotherhood'),
+    creatorUid,
+    runId,
+    mode,
+    roomId,
+    hostUid: stringValue(data.hostUid, creatorUid),
+    guestUid: stringValue(data.guestUid),
+    winnerUid: stringValue(data.winnerUid),
+    round,
+    seed: numberValue(data.seed),
+    scoreBianchi: numberValue(data.scoreBianchi),
+    scoreNeri: numberValue(data.scoreNeri),
+    bianchiPlayerIds,
+    neriPlayerIds,
+    playerIds,
+    slotsByPlayer: simulationSlotRecord(data.slotsByPlayer),
+    goalsByPlayer: numberRecord(data.goalsByPlayer),
+    ownGoalsByPlayer: numberRecord(data.ownGoalsByPlayer),
+    savesByPlayer: numberRecord(data.savesByPlayer),
+    spectacularSavesByPlayer: numberRecord(data.spectacularSavesByPlayer),
+    votesByPlayer: numberRecord(data.votesByPlayer),
+    fantavotiByPlayer: numberRecord(data.fantavotiByPlayer),
+    injuredPlayerIds: stringArray(data.injuredPlayerIds),
+    mvpPlayerId: stringValue(data.mvpPlayerId),
+    draftBianchiOverall: numberValue(data.draftBianchiOverall),
+    draftBianchiChemistry: numberValue(data.draftBianchiChemistry),
+    draftNeriOverall: numberValue(data.draftNeriOverall),
+    draftNeriChemistry: numberValue(data.draftNeriChemistry),
+    createdAtMs: timestampMs(data.createdAt),
+  };
+}
+
+const SIMULATION_ROOM_STATUSES: SimulationRoomStatus[] = [
+  'open', 'ready', 'draft', 'live', 'finished', 'cancelled', 'expired', 'abandoned',
+];
+
+function mapSimulatorPlayer(value: unknown): SimulatorPlayer | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const data = value as Record<string, unknown>;
+  const id = stringValue(data.id);
+  const name = stringValue(data.name);
+  const role = isRole(data.role) ? data.role : null;
+  if (!id || !name || !role) return null;
+  return {
+    id,
+    name,
+    role,
+    favoriteRoles: stringArray(data.favoriteRoles).filter(isRole),
+    isFixedGoalkeeper: data.isFixedGoalkeeper === true,
+    overall: Math.min(99, Math.max(40, Math.round(numberValue(data.overall, 65)))),
+    provisional: data.provisional === true,
+    stats: numberRecord(data.stats),
+  };
+}
+
+function mapSimulationRoomPick(value: unknown): SimulationRoomPick | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const data = value as Record<string, unknown>;
+  const slot = (SIMULATION_SLOTS as readonly string[]).includes(stringValue(data.slot))
+    ? (stringValue(data.slot) as SimulationSlot)
+    : null;
+  const side = data.side === 'bianchi' || data.side === 'neri' ? data.side : null;
+  const uid = stringValue(data.uid);
+  const playerId = stringValue(data.playerId);
+  if (!uid || !playerId || !slot || !side) return null;
+  return { uid, side, slot, playerId, auto: data.auto === true };
+}
+
+function mapSimulationRoom(
+  snapshot: QueryDocumentSnapshot<DocumentData> | { id: string; data: () => DocumentData },
+): SimulationRoom | null {
+  const data = snapshot.data();
+  const status = SIMULATION_ROOM_STATUSES.includes(data.status as SimulationRoomStatus)
+    ? (data.status as SimulationRoomStatus)
+    : null;
+  const hostUid = stringValue(data.hostUid);
+  const poolPlayers = Array.isArray(data.poolPlayers)
+    ? data.poolPlayers.flatMap((item) => {
+        const player = mapSimulatorPlayer(item);
+        return player ? [player] : [];
+      })
+    : [];
+  const poolPlayerIds = stringArray(data.poolPlayerIds);
+  if (!status || !hostUid || poolPlayers.length !== 10 || poolPlayerIds.length !== 10) return null;
+  const picks = Array.isArray(data.picks)
+    ? data.picks.flatMap((item) => {
+        const pick = mapSimulationRoomPick(item);
+        return pick ? [pick] : [];
+      })
+    : [];
+  return {
+    id: snapshot.id,
+    groupId: stringValue(data.groupId, 'brotherhood'),
+    hostUid,
+    guestUid: stringValue(data.guestUid),
+    participantIds: stringArray(data.participantIds),
+    status,
+    poolPlayerIds,
+    poolPlayers,
+    hostReady: data.hostReady === true,
+    guestReady: data.guestReady === true,
+    turnUid: stringValue(data.turnUid),
+    picks,
+    seed: numberValue(data.seed),
+    runId: stringValue(data.runId),
+    round: Math.max(1, Math.round(numberValue(data.round, 1))),
+    scoreBianchi: numberValue(data.scoreBianchi),
+    scoreNeri: numberValue(data.scoreNeri),
+    winnerUid: stringValue(data.winnerUid),
+    resultId: stringValue(data.resultId),
+    abandonedBy: stringValue(data.abandonedBy),
+    hostRematchReady: data.hostRematchReady === true,
+    guestRematchReady: data.guestRematchReady === true,
+    tournamentId: stringValue(data.tournamentId),
+    tournamentMatchId: stringValue(data.tournamentMatchId),
+    createdAtMs: timestampMs(data.createdAt),
+    updatedAtMs: timestampMs(data.updatedAt),
+    expiresAtMs: timestampMs(data.expiresAt),
+    turnDeadlineAtMs: timestampMs(data.turnDeadlineAt),
+    startAtMs: timestampMs(data.startAt),
+    hostLastSeenAtMs: timestampMs(data.hostLastSeenAt),
+    guestLastSeenAtMs: timestampMs(data.guestLastSeenAt),
+  };
+}
+
+function simulationRoomData(room: SimulationRoom): Record<string, unknown> {
+  return {
+    groupId: room.groupId,
+    hostUid: room.hostUid,
+    guestUid: room.guestUid,
+    participantIds: room.participantIds,
+    status: room.status,
+    poolPlayerIds: room.poolPlayerIds,
+    poolPlayers: room.poolPlayers.map((player) => ({
+      id: player.id,
+      name: player.name,
+      role: player.role,
+      favoriteRoles: player.favoriteRoles,
+      isFixedGoalkeeper: player.isFixedGoalkeeper === true,
+      overall: player.overall,
+      provisional: player.provisional,
+      stats: player.stats,
+    })),
+    hostReady: room.hostReady,
+    guestReady: room.guestReady,
+    turnUid: room.turnUid,
+    picks: room.picks,
+    seed: room.seed,
+    runId: room.runId,
+    round: room.round,
+    scoreBianchi: room.scoreBianchi,
+    scoreNeri: room.scoreNeri,
+    winnerUid: room.winnerUid,
+    resultId: room.resultId,
+    abandonedBy: room.abandonedBy,
+    hostRematchReady: room.hostRematchReady,
+    guestRematchReady: room.guestRematchReady,
+    tournamentId: room.tournamentId,
+    tournamentMatchId: room.tournamentMatchId,
+    expiresAt: room.expiresAtMs ? Timestamp.fromMillis(room.expiresAtMs) : null,
+    turnDeadlineAt: room.turnDeadlineAtMs ? Timestamp.fromMillis(room.turnDeadlineAtMs) : null,
+    startAt: room.startAtMs ? Timestamp.fromMillis(room.startAtMs) : null,
+    hostLastSeenAt: room.hostLastSeenAtMs ? Timestamp.fromMillis(room.hostLastSeenAtMs) : null,
+    guestLastSeenAt: room.guestLastSeenAtMs ? Timestamp.fromMillis(room.guestLastSeenAtMs) : null,
+    updatedAt: serverTimestamp(),
+  };
+}
+
+const SIMULATION_TOURNAMENT_STATUSES: SimulationTournamentStatus[] = [
+  'lobby', 'active', 'finished', 'cancelled', 'expired',
+];
+const SIMULATION_TOURNAMENT_STAGES: SimulationTournamentStage[] = [
+  'quarter', 'semi', 'final',
+];
+const SIMULATION_TOURNAMENT_MATCH_STATUSES: SimulationTournamentMatchStatus[] = [
+  'waiting', 'ready', 'live', 'finished', 'forfeit',
+];
+
+function mapSimulationTournamentMatch(value: unknown): SimulationTournamentMatch | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const data = value as Record<string, unknown>;
+  const id = stringValue(data.id);
+  const stage = SIMULATION_TOURNAMENT_STAGES.includes(data.stage as SimulationTournamentStage)
+    ? (data.stage as SimulationTournamentStage)
+    : null;
+  const status = SIMULATION_TOURNAMENT_MATCH_STATUSES.includes(
+    data.status as SimulationTournamentMatchStatus,
+  )
+    ? (data.status as SimulationTournamentMatchStatus)
+    : null;
+  if (!id || !stage || !status) return null;
+  return {
+    id,
+    stage,
+    index: Math.max(1, Math.round(numberValue(data.index, 1))),
+    playerAUid: stringValue(data.playerAUid),
+    playerBUid: stringValue(data.playerBUid),
+    roomId: stringValue(data.roomId),
+    status,
+    winnerUid: stringValue(data.winnerUid),
+    loserUid: stringValue(data.loserUid),
+    scoreA: numberValue(data.scoreA),
+    scoreB: numberValue(data.scoreB),
+    penaltyA: numberValue(data.penaltyA),
+    penaltyB: numberValue(data.penaltyB),
+    resultId: stringValue(data.resultId),
+    forfeitedBy: stringValue(data.forfeitedBy),
+    nextMatchId: stringValue(data.nextMatchId),
+    nextSlot: data.nextSlot === 'A' || data.nextSlot === 'B' ? data.nextSlot : '',
+  };
+}
+
+function mapSimulationTournament(
+  snapshot: QueryDocumentSnapshot<DocumentData> | { id: string; data: () => DocumentData },
+): SimulationTournament | null {
+  const data = snapshot.data();
+  const status = SIMULATION_TOURNAMENT_STATUSES.includes(
+    data.status as SimulationTournamentStatus,
+  )
+    ? (data.status as SimulationTournamentStatus)
+    : null;
+  const hostUid = stringValue(data.hostUid);
+  const poolPlayers = Array.isArray(data.poolPlayers)
+    ? data.poolPlayers.flatMap((item) => {
+        const player = mapSimulatorPlayer(item);
+        return player ? [player] : [];
+      })
+    : [];
+  const poolPlayerIds = stringArray(data.poolPlayerIds);
+  if (!status || !hostUid || poolPlayers.length !== 10 || poolPlayerIds.length !== 10) {
+    return null;
+  }
+  const matches = Array.isArray(data.matches)
+    ? data.matches.flatMap((item) => {
+        const match = mapSimulationTournamentMatch(item);
+        return match ? [match] : [];
+      })
+    : [];
+  return {
+    id: snapshot.id,
+    groupId: stringValue(data.groupId, 'brotherhood'),
+    hostUid,
+    participantIds: stringArray(data.participantIds),
+    withdrawnIds: stringArray(data.withdrawnIds),
+    status,
+    poolPlayerIds,
+    poolPlayers,
+    matches,
+    championUid: stringValue(data.championUid),
+    seed: numberValue(data.seed),
+    createdAtMs: timestampMs(data.createdAt),
+    updatedAtMs: timestampMs(data.updatedAt),
+    expiresAtMs: timestampMs(data.expiresAt),
+    startedAtMs: timestampMs(data.startedAt),
+    finishedAtMs: timestampMs(data.finishedAt),
+  };
+}
+
+function simulationTournamentData(
+  tournament: SimulationTournament,
+): Record<string, unknown> {
+  return {
+    groupId: tournament.groupId,
+    hostUid: tournament.hostUid,
+    participantIds: tournament.participantIds,
+    withdrawnIds: tournament.withdrawnIds,
+    status: tournament.status,
+    poolPlayerIds: tournament.poolPlayerIds,
+    poolPlayers: tournament.poolPlayers.map((player) => ({
+      id: player.id,
+      name: player.name,
+      role: player.role,
+      favoriteRoles: player.favoriteRoles,
+      isFixedGoalkeeper: player.isFixedGoalkeeper === true,
+      overall: player.overall,
+      provisional: player.provisional,
+      stats: player.stats,
+    })),
+    matches: tournament.matches,
+    championUid: tournament.championUid,
+    seed: tournament.seed,
+    expiresAt: tournament.expiresAtMs
+      ? Timestamp.fromMillis(tournament.expiresAtMs)
+      : null,
+    startedAt: tournament.startedAtMs
+      ? Timestamp.fromMillis(tournament.startedAtMs)
+      : null,
+    finishedAt: tournament.finishedAtMs
+      ? Timestamp.fromMillis(tournament.finishedAtMs)
+      : null,
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function tournamentParticipantStillActive(
+  tournament: SimulationTournament,
+  uid: string,
+): boolean {
+  if (!isActiveSimulationTournament(tournament)) return false;
+  if (!tournament.participantIds.includes(uid)) return false;
+  if (tournament.withdrawnIds.includes(uid)) return false;
+  if (tournament.matches.some((match) => match.loserUid === uid)) return false;
+  return true;
+}
+
+/**
+ * Una partecipazione torneo attiva per utente. Puntatori di tornei
+ * finiti/scaduti o di partecipanti già eliminati sono stale e vengono
+ * sostituiti nella stessa transazione.
+ */
+async function assertNoOtherActiveTournament(
+  transaction: Transaction,
+  uid: string,
+  exceptTournamentId = '',
+): Promise<void> {
+  const db = getFirebaseDb();
+  const pointerRef = doc(db, 'simulationTournamentMembers', uid);
+  const pointer = await transaction.get(pointerRef);
+  if (!pointer.exists()) return;
+  const existingId = stringValue(pointer.data().tournamentId);
+  if (!existingId || existingId === exceptTournamentId) return;
+  const existingSnap = await transaction.get(
+    doc(db, 'simulationTournaments', existingId),
+  );
+  const existing = existingSnap.exists()
+    ? mapSimulationTournament({
+        id: existingSnap.id,
+        data: () => existingSnap.data(),
+      })
+    : null;
+  if (existing && tournamentParticipantStillActive(existing, uid)) {
+    throw new Error('Sei già in un torneo attivo: rientra o ritirati prima.');
+  }
+}
+
+function deleteTournamentPointers(
+  transaction: Transaction,
+  uids: readonly string[],
+): void {
+  const db = getFirebaseDb();
+  [...new Set(uids.filter(Boolean))].forEach((uid) =>
+    transaction.delete(doc(db, 'simulationTournamentMembers', uid)),
+  );
+}
+
+/**
+ * Dopo una sfida decisa libera gli eliminati; a torneo finito libera
+ * tutti. Il tabellone/storico resta nel documento torneo.
+ */
+function releaseDecidedTournamentPointers(
+  transaction: Transaction,
+  before: SimulationTournament,
+  after: SimulationTournament,
+): void {
+  if (after.status === 'finished' || after.status === 'cancelled' || after.status === 'expired') {
+    deleteTournamentPointers(transaction, after.participantIds);
+    return;
+  }
+  const beforeLosers = new Set(
+    before.matches.map((match) => match.loserUid).filter(Boolean),
+  );
+  const newLosers = after.matches
+    .map((match) => match.loserUid)
+    .filter((uid) => uid && !beforeLosers.has(uid));
+  deleteTournamentPointers(transaction, [
+    ...newLosers,
+    ...after.withdrawnIds.filter((uid) => !before.withdrawnIds.includes(uid)),
+  ]);
+}
+
+/**
+ * Da chiamare dentro la transazione che chiude la stanza: legge il
+ * torneo prima delle scritture e avanza vincitore/campione una volta.
+ */
+async function syncTournamentFromRoomInTransaction(
+  transaction: Transaction,
+  room: SimulationRoom,
+): Promise<void> {
+  if (!room.tournamentId || !room.tournamentMatchId) return;
+  const db = getFirebaseDb();
+  const tournamentRef = doc(db, 'simulationTournaments', room.tournamentId);
+  const snap = await transaction.get(tournamentRef);
+  if (!snap.exists()) return;
+  const tournament = mapSimulationTournament({
+    id: snap.id,
+    data: () => snap.data(),
+  });
+  if (!tournament || tournament.status !== 'active') return;
+  const next = syncSimulationTournamentRoom(tournament, room, Date.now());
+  if (JSON.stringify(next.matches) === JSON.stringify(tournament.matches)) return;
+  transaction.update(tournamentRef, simulationTournamentData(next));
+  releaseDecidedTournamentPointers(transaction, tournament, next);
+}
+
+async function assertSimulationCardsComplete(uid: string): Promise<void> {
+  const db = getFirebaseDb();
+  const [usersSnapshot, ratingsSnapshot] = await Promise.all([
+    getDocs(query(collection(db, 'users'), where('groupId', '==', 'brotherhood'))),
+    getDocs(query(collection(db, 'cardRatings'), where('voterUid', '==', uid))),
+  ]);
+  const players = usersSnapshot.docs.map(mapPlayer);
+  const ratings = ratingsSnapshot.docs.flatMap((item) => {
+    const rating = mapCardRating(item);
+    return rating ? [rating] : [];
+  });
+  const actor = players.find((player) => player.id === uid);
+  if (!actor?.isProfileCompleted || actor.suspended) {
+    throw new Error('Solo un membro attivo può usare le stanze online.');
+  }
+  if (getCardRatingPromptState(uid, players, ratings)) {
+    throw new Error('Valuta tutte le carte dei compagni per giocare online.');
+  }
+}
+
+function newSimulationRoomId(): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
 }
 
 function mapPlayer(snapshot: QueryDocumentSnapshot<DocumentData>): Player {
@@ -876,6 +1424,244 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           }
         });
       },
+
+      async adminDeleteMember(uid): Promise<AdminDeleteMemberSummary> {
+        const actor = await currentActor();
+        const db = getFirebaseDb();
+        const profileRef = doc(db, 'users', uid);
+        const profileSnapshot = await getDoc(profileRef);
+        if (!profileSnapshot.exists()) throw new Error('Profilo membro non trovato.');
+        const profile = mapProfile(uid, profileSnapshot.data());
+        if (
+          !canAdminDeleteMember({
+            actorUid: actor.uid,
+            actorEmail: actor.email,
+            targetUid: uid,
+            targetEmail: profile.email,
+          })
+        ) {
+          throw new Error('Solo l’admin Domenico può eliminare un altro membro.');
+        }
+        if (profile.groupId !== 'brotherhood') {
+          throw new Error('Profilo non appartenente al gruppo Brotherhood.');
+        }
+
+        const [
+          groupSnapshot,
+          avatarClaimsSnapshot,
+          cardRatingsGivenSnapshot,
+          cardRatingsReceivedSnapshot,
+          pushSubscriptionsSnapshot,
+          matchesSnapshot,
+          pollsSnapshot,
+          notificationEventsSnapshot,
+          simulationCreatedSnapshot,
+          simulationPlayedSnapshot,
+          simulationRoomsSnapshot,
+          simulationRoomMembersSnapshot,
+          simulationTournamentsSnapshot,
+          simulationTournamentMembersSnapshot,
+        ] = await Promise.all([
+          getDoc(doc(db, 'groups', 'brotherhood')),
+          getDocs(query(collection(db, 'avatarClaims'), where('uid', '==', uid))),
+          getDocs(query(collection(db, 'cardRatings'), where('voterUid', '==', uid))),
+          getDocs(query(collection(db, 'cardRatings'), where('targetUid', '==', uid))),
+          getDocs(query(collection(db, 'pushSubscriptions'), where('uid', '==', uid))),
+          getDocs(query(collection(db, 'matches'), where('groupId', '==', 'brotherhood'))),
+          getDocs(query(collection(db, 'polls'), where('groupId', '==', 'brotherhood'))),
+          getDocs(query(collection(db, 'notificationEvents'), where('uid', '==', uid))),
+          getDocs(query(collection(db, 'simulationResults'), where('creatorUid', '==', uid))),
+          getDocs(query(collection(db, 'simulationResults'), where('playerIds', 'array-contains', uid))),
+          getDocs(query(collection(db, 'simulationRooms'), where('participantIds', 'array-contains', uid))),
+          getDocs(collection(db, 'simulationRoomMembers')),
+          getDocs(query(collection(db, 'simulationTournaments'), where('participantIds', 'array-contains', uid))),
+          getDocs(collection(db, 'simulationTournamentMembers')),
+        ]);
+
+        const operations: Array<(batch: WriteBatch) => void> = [];
+        const summary: AdminDeleteMemberSummary = {
+          avatarClaims: avatarClaimsSnapshot.size,
+          cardRatings: 0,
+          pushSubscriptions: pushSubscriptionsSnapshot.size,
+          futureMatches: 0,
+          openPolls: 0,
+          carpoolDocuments: 0,
+          simulationResults: 0,
+          simulationRooms: 0,
+          simulationTournaments: 0,
+        };
+
+        avatarClaimsSnapshot.docs.forEach((item) =>
+          operations.push((batch) => batch.delete(item.ref)),
+        );
+
+        const cardRatingRefs = new Map(
+          [...cardRatingsGivenSnapshot.docs, ...cardRatingsReceivedSnapshot.docs].map(
+            (item) => [item.ref.path, item.ref],
+          ),
+        );
+        summary.cardRatings = cardRatingRefs.size;
+        cardRatingRefs.forEach((ref) =>
+          operations.push((batch) => batch.delete(ref)),
+        );
+
+        pushSubscriptionsSnapshot.docs.forEach((item) =>
+          operations.push((batch) => batch.delete(item.ref)),
+        );
+        notificationEventsSnapshot.docs.forEach((item) =>
+          operations.push((batch) => batch.delete(item.ref)),
+        );
+        // Classifica Simulatore separata: elimina le simulazioni
+        // create dal membro o in cui ha giocato, senza riferimenti orfani.
+        const simulationRefs = new Map(
+          [...simulationCreatedSnapshot.docs, ...simulationPlayedSnapshot.docs].map(
+            (item) => [item.ref.path, item.ref],
+          ),
+        );
+        summary.simulationResults = simulationRefs.size;
+        simulationRefs.forEach((ref) =>
+          operations.push((batch) => batch.delete(ref)),
+        );
+        // Stanze online: via stanze del membro e puntatori attivi
+        // collegati (anche dell'avversario), niente lobby orfane.
+        summary.simulationRooms = simulationRoomsSnapshot.size;
+        const deletedRoomIds = new Set(simulationRoomsSnapshot.docs.map((item) => item.id));
+        simulationRoomsSnapshot.docs.forEach((item) =>
+          operations.push((batch) => batch.delete(item.ref)),
+        );
+        simulationRoomMembersSnapshot.docs
+          .filter((item) => item.id === uid || deletedRoomIds.has(stringValue(item.data().roomId)))
+          .forEach((item) => operations.push((batch) => batch.delete(item.ref)));
+
+        // Tornei: lobby senza il membro, attivo con forfait/avanzamento
+        // avversario, finito conservato come storico/coppa. Puntatori
+        // del membro e dei tornei chiusi vengono liberati.
+        const tournamentPointerDeletes = new Set<string>([uid]);
+        simulationTournamentsSnapshot.docs.forEach((item) => {
+          const tournament = mapSimulationTournament(item);
+          if (!tournament) return;
+          summary.simulationTournaments += 1;
+          if (tournament.status === 'lobby') {
+            const participantIds = tournament.participantIds.filter((id) => id !== uid);
+            const next: SimulationTournament = {
+              ...tournament,
+              participantIds,
+              hostUid:
+                tournament.hostUid === uid
+                  ? participantIds[0] ?? tournament.hostUid
+                  : tournament.hostUid,
+              status: participantIds.length ? 'lobby' : 'cancelled',
+            };
+            operations.push((batch) =>
+              batch.update(item.ref, simulationTournamentData(next)),
+            );
+            if (!participantIds.length) {
+              tournament.participantIds.forEach((id) => tournamentPointerDeletes.add(id));
+            }
+          } else if (tournament.status === 'active') {
+            const next = withdrawFromSimulationTournament(tournament, uid, Date.now());
+            operations.push((batch) =>
+              batch.update(item.ref, simulationTournamentData(next)),
+            );
+            if (next.status === 'finished') {
+              next.participantIds.forEach((id) => tournamentPointerDeletes.add(id));
+            }
+          } else if (tournament.status === 'cancelled' || tournament.status === 'expired') {
+            tournament.participantIds.forEach((id) => tournamentPointerDeletes.add(id));
+          }
+        });
+        simulationTournamentMembersSnapshot.docs
+          .filter((item) => tournamentPointerDeletes.has(item.id))
+          .forEach((item) => operations.push((batch) => batch.delete(item.ref)));
+
+        if (groupSnapshot.exists()) {
+          const memberIds = stringArray(groupSnapshot.data().memberIds);
+          const nextMemberIds = cleanGroupMemberIds(memberIds, uid);
+          if (nextMemberIds.length !== memberIds.length) {
+            operations.push((batch) =>
+              batch.update(groupSnapshot.ref, {
+                memberIds: nextMemberIds,
+                updatedAt: serverTimestamp(),
+              }),
+            );
+          }
+        }
+
+        // Solo partite non terminate: storico, tabellini e pagelle
+        // concluse restano esattamente come sono stati giocati/votati.
+        matchesSnapshot.docs.forEach((matchDoc) => {
+          const cleanup = cleanFutureMatchForDeletedMember(mapMatch(matchDoc), uid);
+          if (!cleanup) return;
+          summary.futureMatches += 1;
+          operations.push((batch) =>
+            batch.update(matchDoc.ref, {
+              ...cleanup,
+              updatedAt: serverTimestamp(),
+            }),
+          );
+        });
+
+        const openPolls = pollsSnapshot.docs
+          .map((pollDoc) => ({ pollDoc, poll: mapPoll(pollDoc) }))
+          .filter(({ poll }) => poll.status === 'open');
+        await Promise.all(
+          openPolls.map(async ({ pollDoc, poll }) => {
+            const nextVotes = cleanOpenPollVotesForDeletedMember(poll, uid);
+            if (nextVotes) {
+              summary.openPolls += 1;
+              operations.push((batch) =>
+                batch.update(pollDoc.ref, {
+                  votes: nextVotes,
+                  updatedAt: serverTimestamp(),
+                }),
+              );
+            }
+
+            const [driversSnapshot, requestsSnapshot] = await Promise.all([
+              getDocs(collection(db, 'polls', pollDoc.id, 'carDrivers')),
+              getDocs(collection(db, 'polls', pollDoc.id, 'rideRequests')),
+            ]);
+            driversSnapshot.docs
+              .filter((driverDoc) => driverDoc.id === uid)
+              .forEach((driverDoc) => {
+                summary.carpoolDocuments += 1;
+                operations.push((batch) => batch.delete(driverDoc.ref));
+              });
+            requestsSnapshot.docs.forEach((requestDoc) => {
+              const request = mapRideRequest(requestDoc);
+              if (!request) return;
+              const cleanup = cleanRideRequestForDeletedMember(request, uid);
+              if (!cleanup) return;
+              summary.carpoolDocuments += 1;
+              if (cleanup.action === 'delete') {
+                operations.push((batch) => batch.delete(requestDoc.ref));
+              } else {
+                operations.push((batch) =>
+                  batch.update(requestDoc.ref, {
+                    driverUid: cleanup.driverUid,
+                    status: cleanup.status,
+                    responses: cleanup.responses,
+                    version: cleanup.version,
+                    updatedAt: serverTimestamp(),
+                  }),
+                );
+              }
+            });
+          }),
+        );
+
+        // Batch da massimo 400 operazioni. Il profilo si elimina per
+        // ultimo: se una pulizia fallisce, il membro resta visibile in
+        // Admin e l'operazione si può riprovare senza riferimenti orfani
+        // impossibili da raggiungere dall'interfaccia.
+        for (let index = 0; index < operations.length; index += 400) {
+          const batch = writeBatch(db);
+          operations.slice(index, index + 400).forEach((operation) => operation(batch));
+          await batch.commit();
+        }
+        await deleteDoc(profileRef);
+        return summary;
+      },
     },
 
     players: {
@@ -1035,45 +1821,130 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         };
       },
 
+      observeMatchAwardVotes(matchId, revealResults, onChange, onError) {
+        let unsubscribe: Unsubscribe = () => {};
+        let cancelled = false;
+        getFirebaseAuth().then((auth) => {
+          if (cancelled) return;
+          const user = auth.currentUser;
+          if (!user) { onChange([]); return; }
+          const awardRef = collection(getFirebaseDb(), 'matches', matchId, 'awardVotes');
+          const awardQuery = revealResults || isAdminEmail(user.email)
+            ? awardRef
+            : query(awardRef, where('voterUid', '==', user.uid));
+          unsubscribe = onSnapshot(awardQuery, (snapshot) => onChange(snapshot.docs.map((item) => {
+            const data = item.data();
+            const voterUid = stringValue(data.voterUid);
+            return { voterUid, choices: sanitizeAwardChoices(data.choices, voterUid, data.choices && typeof data.choices === 'object' ? Object.values(data.choices).filter((value): value is string => typeof value === 'string') : []) };
+          })), (error) => onError(asError(error)));
+        }).catch((error) => onError(asError(error)));
+        return () => { cancelled = true; unsubscribe(); };
+      },
+
+      async submitAwardVotes(matchId, voterId, choices) {
+        const actor = await currentActor();
+        if (actor.uid !== voterId) throw new Error('Puoi votare i premi solo a tuo nome.');
+        const db = getFirebaseDb();
+        const matchRef = doc(db, 'matches', matchId);
+        await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(matchRef);
+          if (!snapshot.exists()) throw new Error('Partita non trovata.');
+          const data = snapshot.data();
+          if (data.status !== 'voting' || (timestampMs(data.votingDeadlineAt) ?? Infinity) <= Date.now()) {
+            throw new Error('Premi divertenti chiusi con le pagelle.');
+          }
+          const playedPlayerIds = getPlayedPlayerIds({
+            attendance: mapAttendance(data.attendance),
+            playedPlayerIds: Array.isArray(data.playedPlayerIds) ? stringArray(data.playedPlayerIds) : undefined,
+            selectedPlayerIds: Array.isArray(data.selectedPlayerIds) ? stringArray(data.selectedPlayerIds) : undefined,
+          });
+          if (!playedPlayerIds.includes(voterId)) throw new Error('Solo chi ha giocato vota i premi divertenti.');
+          const clean = sanitizeAwardChoices(choices, voterId, playedPlayerIds);
+          const awardRef = doc(db, 'matches', matchId, 'awardVotes', voterId);
+          const existing = await transaction.get(awardRef);
+          if (Object.keys(clean).length === 0) {
+            if (existing.exists()) transaction.delete(awardRef);
+            return;
+          }
+          transaction.set(awardRef, {
+            voterUid: voterId,
+            choices: clean,
+            playedPlayerIds,
+            ...(existing.exists() && existing.data().createdAt ? {} : { createdAt: serverTimestamp() }),
+            updatedAt: serverTimestamp(),
+          }, { merge: false });
+        });
+      },
+
       async createMatch(groupId, match) {
-        const ref = await addDoc(collection(getFirebaseDb(), 'matches'), {
-          groupId,
-          mode: match.mode,
-          isoDate: match.isoDate,
-          dateLabel: match.dateLabel,
-          time: match.time,
-          location: match.location,
-          ...(match.pricePerPerson && match.pricePerPerson > 0
-            ? { pricePerPerson: match.pricePerPerson }
-            : {}),
-          createdBy: match.createdBy,
-          createdByName: match.createdByName,
-          status: 'scheduled',
-          attendance: { in: [match.createdBy], maybe: [], out: [] },
-          selectedPlayerIds: [match.createdBy],
-          roleOverrides: {},
-          slotOverrides: {},
-          guestSlotOverrides: {},
-          guestCount: 0,
-          youtubeLinks: [],
-          score: { teamA: 0, teamB: 0 },
-          resultEntered: false,
-          goalDeclarationPlayerIds: [],
-          goalsByUser: {},
-          ownGoalsByUser: {},
-          guestGoalsByGuest: {},
-          guestOwnGoalsByGuest: {},
-          savesByUser: {},
-          penaltySavesByUser: {},
-          teamAssignments: {},
-          goalsOverrideReason: '',
-          finalMatchVotes: {},
-          votedPlayerIds: [],
-          completeVoterIds: [],
-          votingAutoClosed: false,
-          notificationVersion: 0,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
+        const actor = await currentActor();
+        if (actor.uid !== match.createdBy) {
+          throw new Error('Puoi creare una partita solo a tuo nome.');
+        }
+        const db = getFirebaseDb();
+        const ref = doc(collection(db, 'matches'));
+        const candidateIds = [...new Set([match.createdBy, ...(match.initialAttendanceIn ?? [])])];
+        await runTransaction(db, async (transaction) => {
+          const profiles = await Promise.all(
+            candidateIds.map((uid) => transaction.get(doc(db, 'users', uid))),
+          );
+          const activePlayerIds = profiles.flatMap((snapshot, index) => {
+            const data = snapshot.exists() ? snapshot.data() : null;
+            return data?.groupId === groupId && data?.isProfileCompleted === true && data?.suspended !== true
+              ? [candidateIds[index]]
+              : [];
+          });
+          if (!activePlayerIds.includes(match.createdBy)) {
+            throw new Error('Profilo creatore non attivo.');
+          }
+          const setup = normalizeInitialMatchSetup({
+            mode: match.mode,
+            creatorId: match.createdBy,
+            activePlayerIds,
+            attendanceIn: match.initialAttendanceIn,
+            guestCount: match.initialGuestCount,
+            slotOverrides: match.initialSlotOverrides,
+            guestSlotOverrides: match.initialGuestSlotOverrides,
+          });
+          transaction.set(ref, {
+            groupId,
+            mode: match.mode,
+            isoDate: match.isoDate,
+            dateLabel: match.dateLabel,
+            time: match.time,
+            location: match.location,
+            ...(match.pricePerPerson && match.pricePerPerson > 0
+              ? { pricePerPerson: match.pricePerPerson }
+              : {}),
+            createdBy: match.createdBy,
+            createdByName: match.createdByName,
+            status: 'scheduled',
+            attendance: { in: setup.attendanceIn, maybe: [], out: [] },
+            selectedPlayerIds: setup.attendanceIn,
+            roleOverrides: setup.roleOverrides,
+            slotOverrides: setup.slotOverrides,
+            guestSlotOverrides: setup.guestSlotOverrides,
+            guestCount: setup.guestCount,
+            youtubeLinks: [],
+            score: { teamA: 0, teamB: 0 },
+            resultEntered: false,
+            goalDeclarationPlayerIds: [],
+            goalsByUser: {},
+            ownGoalsByUser: {},
+            guestGoalsByGuest: {},
+            guestOwnGoalsByGuest: {},
+            savesByUser: {},
+            penaltySavesByUser: {},
+            teamAssignments: {},
+            goalsOverrideReason: '',
+            finalMatchVotes: {},
+            votedPlayerIds: [],
+            completeVoterIds: [],
+            votingAutoClosed: false,
+            notificationVersion: 0,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
         });
         return ref.id;
       },
@@ -1352,12 +2223,14 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         const ref = doc(db, 'matches', matchId);
         const snapshot = await getDoc(ref);
         if (!snapshot.exists()) throw new Error('Partita non trovata.');
-        const [votesSnapshot, eventsSnapshot] = await Promise.all([
+        const [votesSnapshot, awardVotesSnapshot, eventsSnapshot] = await Promise.all([
           getDocs(collection(db, 'matches', matchId, 'votes')),
+          getDocs(collection(db, 'matches', matchId, 'awardVotes')),
           getDocs(query(collection(db, 'notificationEvents'), where('matchId', '==', matchId))),
         ]);
         const batch = writeBatch(db);
         votesSnapshot.docs.forEach((voteDoc) => batch.delete(voteDoc.ref));
+        awardVotesSnapshot.docs.forEach((voteDoc) => batch.delete(voteDoc.ref));
         // Dedupe push collegati (tutti i tipi/versioni): niente orfani.
         eventsSnapshot.docs.forEach((eventDoc) => batch.delete(eventDoc.ref));
         batch.delete(ref);
@@ -2036,6 +2909,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         );
         const batch = writeBatch(db);
         votesSnapshot.docs.forEach((voteDoc) => batch.delete(voteDoc.ref));
+        batch.delete(doc(db, 'matches', matchId, 'awardVotes', voterUid));
         batch.update(ref, {
           votedPlayerIds: (Array.isArray(snapshot.data().votedPlayerIds)
             ? stringArray(snapshot.data().votedPlayerIds)
@@ -2549,9 +3423,13 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             `Pagelle non riapribili: ${resetCheck.blockers.join(' ')} Correggi prima gol/risultato.`,
           );
         }
-        const votesSnapshot = await getDocs(collection(db, 'matches', matchId, 'votes'));
+        const [votesSnapshot, awardVotesSnapshot] = await Promise.all([
+          getDocs(collection(db, 'matches', matchId, 'votes')),
+          getDocs(collection(db, 'matches', matchId, 'awardVotes')),
+        ]);
         const batch = writeBatch(db);
         votesSnapshot.docs.forEach((voteDoc) => batch.delete(voteDoc.ref));
+        awardVotesSnapshot.docs.forEach((voteDoc) => batch.delete(voteDoc.ref));
         batch.update(ref, {
           status: 'voting',
           finalMatchVotes: {},
@@ -3180,6 +4058,1292 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
       },
     },
 
+    cardRatings: {
+      observeGroupCardRatings(groupId, onChange, onError) {
+        const ratingsQuery = query(collection(getFirebaseDb(), 'cardRatings'), where('groupId', '==', groupId));
+        return onSnapshot(ratingsQuery, (snapshot) => onChange(snapshot.docs.flatMap((item) => {
+          const rating = mapCardRating(item);
+          return rating ? [rating] : [];
+        })), (error) => onError(asError(error)));
+      },
+      async saveCardRating(input) {
+        const actor = await currentActor();
+        if (actor.uid !== input.voterUid) throw new Error('Puoi salvare solo la tua valutazione.');
+        if (!canRateCard(input.voterUid, input.targetUid)) throw new Error('Non puoi valutare te stesso.');
+        const validated = validateCardRatingValues(input.kind, input.values);
+        if (!validated.ok) throw new Error(validated.error);
+        const db = getFirebaseDb();
+        const [voterSnap, targetSnap] = await Promise.all([
+          getDoc(doc(db, 'users', input.voterUid)),
+          getDoc(doc(db, 'users', input.targetUid)),
+        ]);
+        const voter = voterSnap.exists() ? mapProfile(input.voterUid, voterSnap.data()) : null;
+        const target = targetSnap.exists() ? mapProfile(input.targetUid, targetSnap.data()) : null;
+        if (!voter?.isProfileCompleted || voter.suspended || voter.groupId !== input.groupId) throw new Error('Solo un membro attivo può valutare i compagni.');
+        if (!target?.isProfileCompleted || target.suspended || target.groupId !== input.groupId) throw new Error('Compagno non attivo o non trovato.');
+        if (cardRatingKindForPlayer(target) !== input.kind) throw new Error('Parametri non coerenti con il ruolo del compagno.');
+        const ref = doc(db, 'cardRatings', cardRatingId(input.voterUid, input.targetUid));
+        const existing = await getDoc(ref);
+        await setDoc(ref, {
+          groupId: input.groupId,
+          voterUid: input.voterUid,
+          targetUid: input.targetUid,
+          kind: input.kind,
+          values: validated.values,
+          ...(existing.exists() && existing.data().createdAt ? {} : { createdAt: serverTimestamp() }),
+          updatedAt: serverTimestamp(),
+        }, { merge: true });
+      },
+      async deleteOwnCardRating(voterUid, targetUid) {
+        const actor = await currentActor();
+        if (actor.uid !== voterUid) throw new Error('Puoi eliminare solo la tua valutazione.');
+        await deleteDoc(doc(getFirebaseDb(), 'cardRatings', cardRatingId(voterUid, targetUid)));
+      },
+      async adminResetCardRatings(filter) {
+        const actor = await currentActor();
+        if (!isAdminEmail(actor.email)) throw new Error('Solo l’admin può azzerare le valutazioni carta.');
+        if (!filter.targetUid && !filter.voterUid) throw new Error('Scegli un compagno da azzerare.');
+        const db = getFirebaseDb();
+        const field = filter.targetUid ? 'targetUid' : 'voterUid';
+        const value = filter.targetUid ?? filter.voterUid as string;
+        const snapshot = await getDocs(query(collection(db, 'cardRatings'), where(field, '==', value)));
+        const batch = writeBatch(db);
+        snapshot.docs.forEach((item) => batch.delete(item.ref));
+        await batch.commit();
+        return snapshot.size;
+      },
+    },
+
+    simulations: {
+      observeGroupSimulationResults(groupId, onChange, onError) {
+        const resultsQuery = query(
+          collection(getFirebaseDb(), 'simulationResults'),
+          where('groupId', '==', groupId),
+        );
+        return onSnapshot(
+          resultsQuery,
+          (snapshot) =>
+            onChange(
+              snapshot.docs
+                .flatMap((item) => {
+                  const result = mapSimulationResult(item);
+                  return result ? [result] : [];
+                })
+                .sort((a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0)),
+            ),
+          (error) => onError(asError(error)),
+        );
+      },
+      async saveSimulationResult(rawInput) {
+        const actor = await currentActor();
+        const validated = validateStoredSimulationResultPayload(rawInput);
+        if (!validated.ok) throw new Error(validated.error);
+        const input = validated.value;
+        if (input.mode !== 'solo') {
+          throw new Error('Le sfide online si registrano dalla stanza.');
+        }
+        if (actor.uid !== input.creatorUid) {
+          throw new Error('Puoi salvare solo le tue simulazioni.');
+        }
+        const db = getFirebaseDb();
+        const profileIds = [...new Set([actor.uid, ...input.playerIds])];
+        const profileSnapshots = await Promise.all(
+          profileIds.map((uid) => getDoc(doc(db, 'users', uid))),
+        );
+        const profiles = profileSnapshots.map((snapshot, index) =>
+          snapshot.exists() ? mapProfile(profileIds[index], snapshot.data()) : null,
+        );
+        if (
+          profiles.some(
+            (profile) =>
+              !profile?.isProfileCompleted || profile.suspended || profile.groupId !== input.groupId,
+          )
+        ) {
+          throw new Error('Simulazione con membri non attivi: risultato non salvato.');
+        }
+        const ref = doc(
+          db,
+          'simulationResults',
+          simulationResultDocumentId(input.creatorUid, input.runId),
+        );
+        return runTransaction(db, async (transaction) => {
+          const existing = await transaction.get(ref);
+          if (existing.exists()) return false;
+          transaction.set(ref, {
+            groupId: input.groupId,
+            creatorUid: input.creatorUid,
+            runId: input.runId,
+            mode: input.mode,
+            roomId: input.roomId,
+            hostUid: input.hostUid,
+            guestUid: input.guestUid,
+            winnerUid: input.winnerUid,
+            round: input.round,
+            seed: input.seed,
+            scoreBianchi: input.scoreBianchi,
+            scoreNeri: input.scoreNeri,
+            bianchiPlayerIds: input.bianchiPlayerIds,
+            neriPlayerIds: input.neriPlayerIds,
+            playerIds: input.playerIds,
+            slotsByPlayer: input.slotsByPlayer,
+            goalsByPlayer: input.goalsByPlayer,
+            ownGoalsByPlayer: input.ownGoalsByPlayer,
+            savesByPlayer: input.savesByPlayer,
+            spectacularSavesByPlayer: input.spectacularSavesByPlayer,
+            votesByPlayer: input.votesByPlayer,
+            fantavotiByPlayer: input.fantavotiByPlayer,
+            injuredPlayerIds: input.injuredPlayerIds,
+            mvpPlayerId: input.mvpPlayerId,
+            draftBianchiOverall: input.draftBianchiOverall,
+            draftBianchiChemistry: input.draftBianchiChemistry,
+            draftNeriOverall: input.draftNeriOverall,
+            draftNeriChemistry: input.draftNeriChemistry,
+            createdAt: serverTimestamp(),
+          });
+          return true;
+        });
+      },
+
+      observeGroupSimulationRooms(groupId, onChange, onError) {
+        const roomsQuery = query(
+          collection(getFirebaseDb(), 'simulationRooms'),
+          where('groupId', '==', groupId),
+        );
+        return onSnapshot(
+          roomsQuery,
+          (snapshot) =>
+            onChange(
+              snapshot.docs
+                .flatMap((item) => {
+                  const room = mapSimulationRoom(item);
+                  return room ? [room] : [];
+                })
+                .sort((a, b) => (b.updatedAtMs ?? b.createdAtMs ?? 0) - (a.updatedAtMs ?? a.createdAtMs ?? 0)),
+            ),
+          (error) => onError(asError(error)),
+        );
+      },
+
+      async createSimulationRoom(input) {
+        const actor = await currentActor();
+        if (actor.uid !== input.hostUid || input.groupId !== 'brotherhood') {
+          throw new Error('Puoi creare una stanza solo a tuo nome.');
+        }
+        const poolPlayers = input.poolPlayers.map((player) => mapSimulatorPlayer(player));
+        if (
+          poolPlayers.some((player) => !player) ||
+          poolPlayers.length !== 10 ||
+          new Set(poolPlayers.map((player) => player?.id)).size !== 10
+        ) {
+          throw new Error('Servono 10 compagni diversi nel pool della stanza.');
+        }
+        await assertSimulationCardsComplete(actor.uid);
+        const db = getFirebaseDb();
+        const profileSnapshots = await Promise.all(
+          poolPlayers.map((player) => getDoc(doc(db, 'users', player!.id))),
+        );
+        if (
+          profileSnapshots.some((snapshot) => {
+            if (!snapshot.exists()) return true;
+            const profile = mapProfile(snapshot.id, snapshot.data());
+            return !profile.isProfileCompleted || profile.suspended || profile.groupId !== 'brotherhood';
+          })
+        ) {
+          throw new Error('Pool con membri non attivi: stanza non creata.');
+        }
+        const roomId = newSimulationRoomId();
+        const nowMs = Date.now();
+        const room: SimulationRoom = {
+          id: roomId,
+          groupId: 'brotherhood',
+          hostUid: actor.uid,
+          guestUid: '',
+          participantIds: [actor.uid],
+          status: 'open',
+          poolPlayerIds: poolPlayers.map((player) => player!.id),
+          poolPlayers: poolPlayers as SimulatorPlayer[],
+          hostReady: false,
+          guestReady: false,
+          turnUid: '',
+          picks: [],
+          seed: simulationRoomSeed(roomId, 1),
+          runId: simulationRoomRunId(roomId, 1),
+          round: 1,
+          scoreBianchi: 0,
+          scoreNeri: 0,
+          winnerUid: '',
+          resultId: '',
+          abandonedBy: '',
+          hostRematchReady: false,
+          guestRematchReady: false,
+          tournamentId: '',
+          tournamentMatchId: '',
+          expiresAtMs: nowMs + SIMULATION_ROOM_TTL_MS,
+          hostLastSeenAtMs: nowMs,
+        };
+        const roomRef = doc(db, 'simulationRooms', roomId);
+        const pointerRef = doc(db, 'simulationRoomMembers', actor.uid);
+        await runTransaction(db, async (transaction) => {
+          const pointer = await transaction.get(pointerRef);
+          if (pointer.exists()) {
+            const existingRoomId = stringValue(pointer.data().roomId);
+            if (existingRoomId && existingRoomId !== roomId) {
+              const existingSnap = await transaction.get(doc(db, 'simulationRooms', existingRoomId));
+              const existing = existingSnap.exists()
+                ? mapSimulationRoom({ id: existingSnap.id, data: () => existingSnap.data() })
+                : null;
+              if (existing && isActiveSimulationRoom(existing)) {
+                const expired =
+                  (existing.status === 'open' || existing.status === 'ready') &&
+                  Boolean(existing.expiresAtMs && existing.expiresAtMs <= nowMs);
+                if (!expired) {
+                  throw new Error('Hai già una stanza o sfida attiva: rientra o chiudila prima.');
+                }
+                transaction.update(existingSnap.ref, {
+                  status: 'expired',
+                  turnUid: '',
+                  updatedAt: serverTimestamp(),
+                });
+                if (existing.guestUid) {
+                  transaction.delete(doc(db, 'simulationRoomMembers', existing.guestUid));
+                }
+              }
+            }
+          }
+          transaction.set(roomRef, {
+            ...simulationRoomData(room),
+            createdAt: serverTimestamp(),
+          });
+          transaction.set(pointerRef, {
+            uid: actor.uid,
+            roomId,
+            groupId: 'brotherhood',
+            updatedAt: serverTimestamp(),
+          });
+        });
+        return roomId;
+      },
+
+      async joinSimulationRoom(roomId, uid) {
+        const actor = await currentActor();
+        if (actor.uid !== uid) throw new Error('Puoi entrare solo a tuo nome.');
+        await assertSimulationCardsComplete(uid);
+        const db = getFirebaseDb();
+        const roomRef = doc(db, 'simulationRooms', roomId);
+        const pointerRef = doc(db, 'simulationRoomMembers', uid);
+        const nowMs = Date.now();
+        await runTransaction(db, async (transaction) => {
+          const [roomSnap, pointerSnap] = await Promise.all([
+            transaction.get(roomRef),
+            transaction.get(pointerRef),
+          ]);
+          if (!roomSnap.exists()) throw new Error('Stanza non trovata.');
+          const room = mapSimulationRoom({ id: roomSnap.id, data: () => roomSnap.data() });
+          if (!room) throw new Error('Stanza non valida.');
+          if (pointerSnap.exists()) {
+            const existingRoomId = stringValue(pointerSnap.data().roomId);
+            if (existingRoomId && existingRoomId !== roomId) {
+              const existingSnap = await transaction.get(doc(db, 'simulationRooms', existingRoomId));
+              const existing = existingSnap.exists()
+                ? mapSimulationRoom({ id: existingSnap.id, data: () => existingSnap.data() })
+                : null;
+              if (existing && isActiveSimulationRoom(existing)) {
+                throw new Error('Hai già una stanza o sfida attiva.');
+              }
+            }
+          }
+          if (room.hostUid === uid) throw new Error('Sei già il creatore di questa stanza.');
+          if (room.status !== 'open' || room.guestUid) {
+            throw new Error('Stanza già occupata o non più aperta.');
+          }
+          if (room.expiresAtMs && room.expiresAtMs <= nowMs) {
+            throw new Error('Stanza scaduta: creane o scegline un’altra.');
+          }
+          const bothReady = room.hostReady;
+          const next: SimulationRoom = {
+            ...room,
+            guestUid: uid,
+            participantIds: [room.hostUid, uid],
+            guestReady: bothReady,
+            status: bothReady ? 'draft' : 'ready',
+            turnUid: bothReady ? expectedTurnUid({ ...room, guestUid: uid }) : '',
+            turnDeadlineAtMs: bothReady ? nowMs + SIMULATION_PICK_MS : undefined,
+            expiresAtMs: nowMs + SIMULATION_ROOM_TTL_MS,
+            guestLastSeenAtMs: nowMs,
+          };
+          transaction.update(roomRef, simulationRoomData(next));
+          transaction.set(pointerRef, {
+            uid,
+            roomId,
+            groupId: 'brotherhood',
+            updatedAt: serverTimestamp(),
+          });
+        });
+      },
+
+      async setSimulationRoomReady(roomId, uid, ready) {
+        const actor = await currentActor();
+        if (actor.uid !== uid) throw new Error('Puoi segnare pronto solo te stesso.');
+        if (ready) await assertSimulationCardsComplete(uid);
+        const db = getFirebaseDb();
+        const roomRef = doc(db, 'simulationRooms', roomId);
+        const nowMs = Date.now();
+        await runTransaction(db, async (transaction) => {
+          const snap = await transaction.get(roomRef);
+          if (!snap.exists()) throw new Error('Stanza non trovata.');
+          const room = mapSimulationRoom({ id: snap.id, data: () => snap.data() });
+          if (!room || !simulationRoomSide(room, uid)) throw new Error('Non sei in questa stanza.');
+          if (room.status !== 'open' && room.status !== 'ready') {
+            throw new Error('La sfida è già partita.');
+          }
+          if (room.expiresAtMs && room.expiresAtMs <= nowMs) throw new Error('Stanza scaduta.');
+          const next: SimulationRoom = {
+            ...room,
+            hostReady: uid === room.hostUid ? ready : room.hostReady,
+            guestReady: uid === room.guestUid ? ready : room.guestReady,
+            expiresAtMs: nowMs + SIMULATION_ROOM_TTL_MS,
+            hostLastSeenAtMs: uid === room.hostUid ? nowMs : room.hostLastSeenAtMs,
+            guestLastSeenAtMs: uid === room.guestUid ? nowMs : room.guestLastSeenAtMs,
+          };
+          if (next.guestUid && next.hostReady && next.guestReady) {
+            next.status = 'draft';
+            next.turnUid = expectedTurnUid(next);
+            next.turnDeadlineAtMs = nowMs + SIMULATION_PICK_MS;
+          } else {
+            next.status = next.guestUid ? 'ready' : 'open';
+            next.turnUid = '';
+            next.turnDeadlineAtMs = undefined;
+          }
+          transaction.update(roomRef, simulationRoomData(next));
+        });
+      },
+
+      async pickSimulationRoomPlayer(roomId, uid, playerId) {
+        const actor = await currentActor();
+        if (actor.uid !== uid) throw new Error('Puoi scegliere solo nel tuo turno.');
+        const db = getFirebaseDb();
+        const roomRef = doc(db, 'simulationRooms', roomId);
+        const nowMs = Date.now();
+        await runTransaction(db, async (transaction) => {
+          const snap = await transaction.get(roomRef);
+          if (!snap.exists()) throw new Error('Stanza non trovata.');
+          const room = mapSimulationRoom({ id: snap.id, data: () => snap.data() });
+          if (!room || room.status !== 'draft') throw new Error('Draft non attivo.');
+          if (room.turnUid !== uid || expectedTurnUid(room) !== uid) {
+            throw new Error('Non è il tuo turno.');
+          }
+          if (room.turnDeadlineAtMs && room.turnDeadlineAtMs <= nowMs) {
+            throw new Error('Tempo scaduto: scatta la scelta automatica.');
+          }
+          const side = simulationRoomSide(room, uid);
+          const slot = side ? nextSlotForSide(room.picks, side) : null;
+          if (!side || !slot) throw new Error('Formazione già completa.');
+          if (!room.poolPlayerIds.includes(playerId) || room.picks.some((pick) => pick.playerId === playerId)) {
+            throw new Error('Giocatore non disponibile nel pool.');
+          }
+          const picks = [...room.picks, { uid, side, slot, playerId, auto: false }];
+          const complete = picks.length === 10;
+          const next: SimulationRoom = {
+            ...room,
+            picks,
+            status: complete ? 'live' : 'draft',
+            turnUid: complete ? '' : expectedTurnUid({ ...room, picks }),
+            turnDeadlineAtMs: complete ? undefined : nowMs + SIMULATION_PICK_MS,
+            startAtMs: complete ? nowMs + SIMULATION_ONLINE_START_DELAY_MS : room.startAtMs,
+            expiresAtMs: nowMs + SIMULATION_ROOM_TTL_MS,
+            hostLastSeenAtMs: uid === room.hostUid ? nowMs : room.hostLastSeenAtMs,
+            guestLastSeenAtMs: uid === room.guestUid ? nowMs : room.guestLastSeenAtMs,
+          };
+          if (!validateSimulationRoomPicks(next)) throw new Error('Scelta draft non valida.');
+          transaction.update(roomRef, simulationRoomData(next));
+        });
+      },
+
+      async autoPickSimulationRoomPlayer(roomId, uid) {
+        const actor = await currentActor();
+        if (actor.uid !== uid) return false;
+        const db = getFirebaseDb();
+        const roomRef = doc(db, 'simulationRooms', roomId);
+        const nowMs = Date.now();
+        return runTransaction(db, async (transaction) => {
+          const snap = await transaction.get(roomRef);
+          if (!snap.exists()) return false;
+          const room = mapSimulationRoom({ id: snap.id, data: () => snap.data() });
+          if (!room || room.status !== 'draft' || !simulationRoomSide(room, uid)) return false;
+          if (!room.turnDeadlineAtMs || room.turnDeadlineAtMs > nowMs) return false;
+          const turnUid = expectedTurnUid(room);
+          const side = simulationRoomSide(room, turnUid);
+          const slot = side ? nextSlotForSide(room.picks, side) : null;
+          const player = slot ? bestAutoPick(room.poolPlayers, room.picks, slot) : null;
+          if (!side || !slot || !player) return false;
+          const picks = [...room.picks, { uid: turnUid, side, slot, playerId: player.id, auto: true }];
+          const complete = picks.length === 10;
+          const next: SimulationRoom = {
+            ...room,
+            picks,
+            status: complete ? 'live' : 'draft',
+            turnUid: complete ? '' : expectedTurnUid({ ...room, picks }),
+            turnDeadlineAtMs: complete ? undefined : nowMs + SIMULATION_PICK_MS,
+            startAtMs: complete ? nowMs + SIMULATION_ONLINE_START_DELAY_MS : room.startAtMs,
+            expiresAtMs: nowMs + SIMULATION_ROOM_TTL_MS,
+          };
+          if (!validateSimulationRoomPicks(next)) return false;
+          transaction.update(roomRef, simulationRoomData(next));
+          return true;
+        });
+      },
+
+      async leaveSimulationRoom(roomId, uid) {
+        const actor = await currentActor();
+        if (actor.uid !== uid) throw new Error('Puoi uscire solo a tuo nome.');
+        const db = getFirebaseDb();
+        const roomRef = doc(db, 'simulationRooms', roomId);
+        const nowMs = Date.now();
+        await runTransaction(db, async (transaction) => {
+          const snap = await transaction.get(roomRef);
+          if (!snap.exists()) {
+            transaction.delete(doc(db, 'simulationRoomMembers', uid));
+            return;
+          }
+          const room = mapSimulationRoom({ id: snap.id, data: () => snap.data() });
+          if (!room || !simulationRoomSide(room, uid)) throw new Error('Non sei in questa stanza.');
+          const hostPointer = doc(db, 'simulationRoomMembers', room.hostUid);
+          const guestPointer = room.guestUid ? doc(db, 'simulationRoomMembers', room.guestUid) : null;
+          const ownPointer = doc(db, 'simulationRoomMembers', uid);
+          const ownPointerSnap = await transaction.get(ownPointer);
+          if (room.status === 'finished') {
+            // La stanza resta finished/rientrabile per riepilogo e
+            // rivincita: uscire archivia solo la vista dell'utente.
+            const next: SimulationRoom = {
+              ...room,
+              hostRematchReady: uid === room.hostUid ? false : room.hostRematchReady,
+              guestRematchReady: uid === room.guestUid ? false : room.guestRematchReady,
+              expiresAtMs: nowMs + 30 * 60 * 1000,
+            };
+            transaction.update(roomRef, simulationRoomData(next));
+            if (ownPointerSnap.exists()) transaction.delete(ownPointer);
+            return;
+          }
+          if (!isActiveSimulationRoom(room)) {
+            if (ownPointerSnap.exists()) transaction.delete(ownPointer);
+            return;
+          }
+          if (room.status === 'ready' && uid === room.guestUid && !room.tournamentId) {
+            const next: SimulationRoom = {
+              ...room,
+              guestUid: '',
+              participantIds: [room.hostUid],
+              guestReady: false,
+              status: 'open',
+              turnUid: '',
+              turnDeadlineAtMs: undefined,
+              guestLastSeenAtMs: undefined,
+              expiresAtMs: nowMs + SIMULATION_ROOM_TTL_MS,
+            };
+            transaction.update(roomRef, simulationRoomData(next));
+            if (guestPointer) transaction.delete(guestPointer);
+            return;
+          }
+          const abandoned =
+            room.status === 'draft' ||
+            room.status === 'live' ||
+            (room.status === 'ready' && Boolean(room.tournamentId));
+          const next: SimulationRoom = {
+            ...room,
+            status: abandoned ? 'abandoned' : 'cancelled',
+            abandonedBy: abandoned ? uid : room.abandonedBy,
+            winnerUid: abandoned ? (uid === room.hostUid ? room.guestUid : room.hostUid) : room.winnerUid,
+            turnUid: '',
+            turnDeadlineAtMs: undefined,
+          };
+          await syncTournamentFromRoomInTransaction(transaction, next);
+          transaction.update(roomRef, simulationRoomData(next));
+          transaction.delete(hostPointer);
+          if (guestPointer) transaction.delete(guestPointer);
+        });
+      },
+
+      async expireSimulationRoom(roomId, uid) {
+        const actor = await currentActor();
+        if (actor.uid !== uid) return false;
+        const db = getFirebaseDb();
+        const roomRef = doc(db, 'simulationRooms', roomId);
+        const nowMs = Date.now();
+        return runTransaction(db, async (transaction) => {
+          const snap = await transaction.get(roomRef);
+          if (!snap.exists()) return false;
+          const room = mapSimulationRoom({ id: snap.id, data: () => snap.data() });
+          if (
+            !room ||
+            (room.status !== 'open' && room.status !== 'ready') ||
+            !room.expiresAtMs ||
+            room.expiresAtMs > nowMs
+          ) return false;
+          transaction.update(roomRef, {
+            status: 'expired',
+            turnUid: '',
+            turnDeadlineAt: null,
+            updatedAt: serverTimestamp(),
+          });
+          transaction.delete(doc(db, 'simulationRoomMembers', room.hostUid));
+          if (room.guestUid) transaction.delete(doc(db, 'simulationRoomMembers', room.guestUid));
+          return true;
+        });
+      },
+
+      async claimDisconnectedSimulationRoom(roomId, uid) {
+        const actor = await currentActor();
+        if (actor.uid !== uid) throw new Error('Puoi chiudere solo la tua sfida.');
+        const db = getFirebaseDb();
+        const roomRef = doc(db, 'simulationRooms', roomId);
+        const nowMs = Date.now();
+        await runTransaction(db, async (transaction) => {
+          const snap = await transaction.get(roomRef);
+          if (!snap.exists()) throw new Error('Stanza non trovata.');
+          const room = mapSimulationRoom({ id: snap.id, data: () => snap.data() });
+          if (!room || (room.status !== 'draft' && room.status !== 'live') || !simulationRoomSide(room, uid)) {
+            throw new Error('Sfida non attiva.');
+          }
+          const opponentUid = uid === room.hostUid ? room.guestUid : room.hostUid;
+          const opponentLastSeen = opponentUid === room.hostUid ? room.hostLastSeenAtMs : room.guestLastSeenAtMs;
+          if (!opponentLastSeen || nowMs - opponentLastSeen < SIMULATION_DISCONNECT_CLAIM_MS) {
+            throw new Error('L’avversario risulta ancora online o è uscito da poco.');
+          }
+          const next: SimulationRoom = {
+            ...room,
+            status: 'abandoned',
+            abandonedBy: opponentUid,
+            winnerUid: uid,
+            turnUid: '',
+            turnDeadlineAtMs: undefined,
+          };
+          await syncTournamentFromRoomInTransaction(transaction, next);
+          transaction.update(roomRef, simulationRoomData(next));
+          transaction.delete(doc(db, 'simulationRoomMembers', room.hostUid));
+          if (room.guestUid) transaction.delete(doc(db, 'simulationRoomMembers', room.guestUid));
+        });
+      },
+
+      async heartbeatSimulationRoom(roomId, uid) {
+        const actor = await currentActor();
+        if (actor.uid !== uid) return;
+        const db = getFirebaseDb();
+        const roomRef = doc(db, 'simulationRooms', roomId);
+        const snap = await getDoc(roomRef);
+        if (!snap.exists()) return;
+        const room = mapSimulationRoom({ id: snap.id, data: () => snap.data() });
+        if (!room || !simulationRoomSide(room, uid) || !isActiveSimulationRoom(room)) return;
+        await updateDoc(roomRef, {
+          [uid === room.hostUid ? 'hostLastSeenAt' : 'guestLastSeenAt']: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      },
+
+      async finalizeSimulationRoom(roomId, uid, rawInput) {
+        const actor = await currentActor();
+        if (actor.uid !== uid) throw new Error('Puoi registrare solo la tua sfida.');
+        const db = getFirebaseDb();
+        const roomRef = doc(db, 'simulationRooms', roomId);
+        const roomSnap = await getDoc(roomRef);
+        if (!roomSnap.exists()) throw new Error('Stanza non trovata.');
+        const room = mapSimulationRoom({ id: roomSnap.id, data: () => roomSnap.data() });
+        if (!room || !simulationRoomSide(room, uid)) throw new Error('Non sei in questa sfida.');
+        if (room.status === 'finished' && room.resultId) return false;
+        if (room.status !== 'live' || room.picks.length !== 10 || !validateSimulationRoomPicks(room)) {
+          throw new Error('Sfida non ancora conclusa.');
+        }
+        if (!room.startAtMs || Date.now() < room.startAtMs + SIMULATION_ONLINE_DURATION_MS - 1000) {
+          throw new Error('La partita online non è ancora finita.');
+        }
+        // Ricalcolo deterministico da snapshot/seed/pick: il payload UI
+        // non può alterare risultato, voti o fantavoti registrati.
+        const simulation = simulateMatch({
+          bianchi: picksForSide(room.picks, 'bianchi'),
+          neri: picksForSide(room.picks, 'neri'),
+          players: room.poolPlayers,
+          seed: room.seed,
+        });
+        const recomputed = buildStoredSimulationResult({
+          groupId: room.groupId,
+          creatorUid: room.hostUid,
+          runId: room.runId,
+          result: simulation,
+          mode: 'online',
+          roomId: room.id,
+          hostUid: room.hostUid,
+          guestUid: room.guestUid,
+          round: room.round,
+        });
+        const validated = validateStoredSimulationResultPayload(recomputed);
+        if (!validated.ok) throw new Error(validated.error);
+        const input = validated.value;
+        if (
+          rawInput.mode !== 'online' ||
+          rawInput.roomId !== room.id ||
+          rawInput.round !== room.round ||
+          rawInput.seed !== room.seed ||
+          rawInput.runId !== room.runId
+        ) {
+          throw new Error('Risultato online non coerente con la stanza.');
+        }
+        const resultId = simulationRoomResultId(room.id, room.round);
+        const resultRef = doc(db, 'simulationResults', resultId);
+        return runTransaction(db, async (transaction) => {
+          const [currentRoomSnap, resultSnap] = await Promise.all([
+            transaction.get(roomRef),
+            transaction.get(resultRef),
+          ]);
+          if (!currentRoomSnap.exists()) throw new Error('Stanza non trovata.');
+          const currentRoom = mapSimulationRoom({
+            id: currentRoomSnap.id,
+            data: () => currentRoomSnap.data(),
+          });
+          if (!currentRoom || !simulationRoomSide(currentRoom, uid)) {
+            throw new Error('Non sei in questa sfida.');
+          }
+          if (currentRoom.status === 'finished' && currentRoom.resultId === resultId) return false;
+          if (
+            currentRoom.status !== 'live' ||
+            currentRoom.round !== room.round ||
+            currentRoom.seed !== room.seed ||
+            currentRoom.runId !== room.runId ||
+            currentRoom.picks.length !== 10
+          ) {
+            throw new Error('La stanza è cambiata: ricarica la sfida.');
+          }
+          const finished: SimulationRoom = {
+            ...currentRoom,
+            status: 'finished',
+            turnUid: '',
+            turnDeadlineAtMs: undefined,
+            scoreBianchi: input.scoreBianchi,
+            scoreNeri: input.scoreNeri,
+            winnerUid: input.winnerUid,
+            resultId,
+            hostRematchReady: false,
+            guestRematchReady: false,
+            expiresAtMs: Date.now() + 30 * 60 * 1000,
+          };
+          await syncTournamentFromRoomInTransaction(transaction, finished);
+          if (!resultSnap.exists()) {
+            transaction.set(resultRef, {
+              groupId: input.groupId,
+              creatorUid: input.creatorUid,
+              runId: input.runId,
+              mode: input.mode,
+              roomId: input.roomId,
+              hostUid: input.hostUid,
+              guestUid: input.guestUid,
+              winnerUid: input.winnerUid,
+              round: input.round,
+              seed: input.seed,
+              scoreBianchi: input.scoreBianchi,
+              scoreNeri: input.scoreNeri,
+              bianchiPlayerIds: input.bianchiPlayerIds,
+              neriPlayerIds: input.neriPlayerIds,
+              playerIds: input.playerIds,
+              slotsByPlayer: input.slotsByPlayer,
+              goalsByPlayer: input.goalsByPlayer,
+              ownGoalsByPlayer: input.ownGoalsByPlayer,
+              savesByPlayer: input.savesByPlayer,
+              spectacularSavesByPlayer: input.spectacularSavesByPlayer,
+              votesByPlayer: input.votesByPlayer,
+              fantavotiByPlayer: input.fantavotiByPlayer,
+              injuredPlayerIds: input.injuredPlayerIds,
+              mvpPlayerId: input.mvpPlayerId,
+              draftBianchiOverall: input.draftBianchiOverall,
+              draftBianchiChemistry: input.draftBianchiChemistry,
+              draftNeriOverall: input.draftNeriOverall,
+              draftNeriChemistry: input.draftNeriChemistry,
+              createdAt: serverTimestamp(),
+            });
+          }
+          transaction.update(roomRef, simulationRoomData(finished));
+          transaction.delete(doc(db, 'simulationRoomMembers', currentRoom.hostUid));
+          if (currentRoom.guestUid) {
+            transaction.delete(doc(db, 'simulationRoomMembers', currentRoom.guestUid));
+          }
+          return !resultSnap.exists();
+        });
+      },
+
+      async requestSimulationRoomRematch(roomId, uid) {
+        const actor = await currentActor();
+        if (actor.uid !== uid) throw new Error('Puoi chiedere rivincita solo a tuo nome.');
+        await assertSimulationCardsComplete(uid);
+        const db = getFirebaseDb();
+        const roomRef = doc(db, 'simulationRooms', roomId);
+        const nowMs = Date.now();
+        await runTransaction(db, async (transaction) => {
+          const roomSnap = await transaction.get(roomRef);
+          if (!roomSnap.exists()) throw new Error('Stanza non trovata.');
+          const room = mapSimulationRoom({ id: roomSnap.id, data: () => roomSnap.data() });
+          if (!room || room.status !== 'finished' || !simulationRoomSide(room, uid)) {
+            throw new Error('Rivincita disponibile solo a sfida conclusa.');
+          }
+          if (room.tournamentId) {
+            throw new Error('Nel torneo non c’è rivincita: torna al tabellone.');
+          }
+          const hostPointerRef = doc(db, 'simulationRoomMembers', room.hostUid);
+          const guestPointerRef = doc(db, 'simulationRoomMembers', room.guestUid);
+          const [hostPointer, guestPointer] = await Promise.all([
+            transaction.get(hostPointerRef),
+            transaction.get(guestPointerRef),
+          ]);
+          const pointerRoomIds = [hostPointer, guestPointer].map((pointer) =>
+            pointer.exists() ? stringValue(pointer.data().roomId) : '',
+          );
+          for (const pointerRoomId of pointerRoomIds) {
+            if (pointerRoomId && pointerRoomId !== roomId) {
+              const otherSnap = await transaction.get(doc(db, 'simulationRooms', pointerRoomId));
+              const other = otherSnap.exists()
+                ? mapSimulationRoom({ id: otherSnap.id, data: () => otherSnap.data() })
+                : null;
+              if (other && isActiveSimulationRoom(other)) {
+                throw new Error('Uno dei due ha già un’altra stanza attiva.');
+              }
+            }
+          }
+          const hostRematchReady = uid === room.hostUid ? true : room.hostRematchReady;
+          const guestRematchReady = uid === room.guestUid ? true : room.guestRematchReady;
+          transaction.set(doc(db, 'simulationRoomMembers', uid), {
+            uid,
+            roomId,
+            groupId: 'brotherhood',
+            updatedAt: serverTimestamp(),
+          });
+          if (!hostRematchReady || !guestRematchReady) {
+            transaction.update(roomRef, simulationRoomData({
+              ...room,
+              hostRematchReady,
+              guestRematchReady,
+              hostLastSeenAtMs: uid === room.hostUid ? nowMs : room.hostLastSeenAtMs,
+              guestLastSeenAtMs: uid === room.guestUid ? nowMs : room.guestLastSeenAtMs,
+              expiresAtMs: nowMs + 30 * 60 * 1000,
+            }));
+            return;
+          }
+          const round = room.round + 1;
+          const next: SimulationRoom = {
+            ...room,
+            status: 'draft',
+            hostReady: true,
+            guestReady: true,
+            picks: [],
+            seed: simulationRoomSeed(room.id, round),
+            runId: simulationRoomRunId(room.id, round),
+            round,
+            scoreBianchi: 0,
+            scoreNeri: 0,
+            winnerUid: '',
+            resultId: '',
+            abandonedBy: '',
+            hostRematchReady: false,
+            guestRematchReady: false,
+            startAtMs: undefined,
+            expiresAtMs: nowMs + SIMULATION_ROOM_TTL_MS,
+            turnDeadlineAtMs: nowMs + SIMULATION_PICK_MS,
+            hostLastSeenAtMs: uid === room.hostUid ? nowMs : room.hostLastSeenAtMs,
+            guestLastSeenAtMs: uid === room.guestUid ? nowMs : room.guestLastSeenAtMs,
+          };
+          next.turnUid = expectedTurnUid(next);
+          transaction.update(roomRef, simulationRoomData(next));
+          transaction.set(hostPointerRef, {
+            uid: room.hostUid,
+            roomId,
+            groupId: 'brotherhood',
+            updatedAt: serverTimestamp(),
+          });
+          transaction.set(guestPointerRef, {
+            uid: room.guestUid,
+            roomId,
+            groupId: 'brotherhood',
+            updatedAt: serverTimestamp(),
+          });
+        });
+      },
+      observeGroupSimulationTournaments(groupId, onChange, onError) {
+        const tournamentsQuery = query(
+          collection(getFirebaseDb(), 'simulationTournaments'),
+          where('groupId', '==', groupId),
+        );
+        return onSnapshot(
+          tournamentsQuery,
+          (snapshot) =>
+            onChange(
+              snapshot.docs
+                .flatMap((item) => {
+                  const tournament = mapSimulationTournament(item);
+                  return tournament ? [tournament] : [];
+                })
+                .sort(
+                  (a, b) =>
+                    (b.updatedAtMs ?? b.createdAtMs ?? 0) -
+                    (a.updatedAtMs ?? a.createdAtMs ?? 0),
+                ),
+            ),
+          (error) => onError(asError(error)),
+        );
+      },
+
+      async createSimulationTournament(input) {
+        const actor = await currentActor();
+        if (actor.uid !== input.hostUid || input.groupId !== 'brotherhood') {
+          throw new Error('Puoi creare un torneo solo a tuo nome.');
+        }
+        const poolPlayers = input.poolPlayers.map((player) => mapSimulatorPlayer(player));
+        if (
+          poolPlayers.some((player) => !player) ||
+          poolPlayers.length !== 10 ||
+          new Set(poolPlayers.map((player) => player?.id)).size !== 10
+        ) {
+          throw new Error('Servono 10 compagni diversi nel pool del torneo.');
+        }
+        await assertSimulationCardsComplete(actor.uid);
+        const db = getFirebaseDb();
+        const profileSnapshots = await Promise.all(
+          poolPlayers.map((player) => getDoc(doc(db, 'users', player!.id))),
+        );
+        if (
+          profileSnapshots.some((snapshot) => {
+            if (!snapshot.exists()) return true;
+            const profile = mapProfile(snapshot.id, snapshot.data());
+            return !profile.isProfileCompleted || profile.suspended || profile.groupId !== 'brotherhood';
+          })
+        ) {
+          throw new Error('Pool con membri non attivi: torneo non creato.');
+        }
+        const tournamentId = newSimulationRoomId();
+        const nowMs = Date.now();
+        const tournament: SimulationTournament = {
+          id: tournamentId,
+          groupId: 'brotherhood',
+          hostUid: actor.uid,
+          participantIds: [actor.uid],
+          withdrawnIds: [],
+          status: 'lobby',
+          poolPlayerIds: poolPlayers.map((player) => player!.id),
+          poolPlayers: poolPlayers as SimulatorPlayer[],
+          matches: [],
+          championUid: '',
+          seed: simulationTournamentSeed(tournamentId),
+          expiresAtMs: nowMs + SIMULATION_TOURNAMENT_LOBBY_TTL_MS,
+        };
+        await runTransaction(db, async (transaction) => {
+          await assertNoOtherActiveTournament(transaction, actor.uid);
+          transaction.set(doc(db, 'simulationTournaments', tournamentId), {
+            ...simulationTournamentData(tournament),
+            createdAt: serverTimestamp(),
+          });
+          transaction.set(doc(db, 'simulationTournamentMembers', actor.uid), {
+            uid: actor.uid,
+            tournamentId,
+            groupId: 'brotherhood',
+            updatedAt: serverTimestamp(),
+          });
+        });
+        return tournamentId;
+      },
+
+      async joinSimulationTournament(tournamentId, uid) {
+        const actor = await currentActor();
+        if (actor.uid !== uid) throw new Error('Puoi entrare solo a tuo nome.');
+        await assertSimulationCardsComplete(uid);
+        const db = getFirebaseDb();
+        const tournamentRef = doc(db, 'simulationTournaments', tournamentId);
+        const nowMs = Date.now();
+        await runTransaction(db, async (transaction) => {
+          await assertNoOtherActiveTournament(transaction, uid, tournamentId);
+          const snap = await transaction.get(tournamentRef);
+          if (!snap.exists()) throw new Error('Torneo non trovato.');
+          const tournament = mapSimulationTournament({
+            id: snap.id,
+            data: () => snap.data(),
+          });
+          if (!tournament || tournament.status !== 'lobby') {
+            throw new Error('Torneo già avviato o non più aperto.');
+          }
+          if (isSimulationTournamentExpired(tournament, nowMs)) {
+            throw new Error('Lobby torneo scaduta: creane o scegline un’altra.');
+          }
+          if (tournament.participantIds.includes(uid)) {
+            throw new Error('Sei già in questo torneo.');
+          }
+          if (tournament.participantIds.length >= SIMULATION_TOURNAMENT_SIZE) {
+            throw new Error('Torneo pieno: 8 partecipanti già dentro.');
+          }
+          const next: SimulationTournament = {
+            ...tournament,
+            participantIds: [...tournament.participantIds, uid],
+            expiresAtMs: nowMs + SIMULATION_TOURNAMENT_LOBBY_TTL_MS,
+          };
+          transaction.update(tournamentRef, simulationTournamentData(next));
+          transaction.set(doc(db, 'simulationTournamentMembers', uid), {
+            uid,
+            tournamentId,
+            groupId: 'brotherhood',
+            updatedAt: serverTimestamp(),
+          });
+        });
+      },
+
+      async leaveSimulationTournament(tournamentId, uid) {
+        const actor = await currentActor();
+        if (actor.uid !== uid) throw new Error('Puoi uscire solo a tuo nome.');
+        const db = getFirebaseDb();
+        const tournamentRef = doc(db, 'simulationTournaments', tournamentId);
+        const nowMs = Date.now();
+        await runTransaction(db, async (transaction) => {
+          const snap = await transaction.get(tournamentRef);
+          if (!snap.exists()) {
+            transaction.delete(doc(db, 'simulationTournamentMembers', uid));
+            return;
+          }
+          const tournament = mapSimulationTournament({
+            id: snap.id,
+            data: () => snap.data(),
+          });
+          if (!tournament || !tournament.participantIds.includes(uid)) {
+            throw new Error('Non sei in questo torneo.');
+          }
+          if (tournament.status === 'lobby') {
+            const participantIds = tournament.participantIds.filter((id) => id !== uid);
+            const next: SimulationTournament = {
+              ...tournament,
+              participantIds,
+              hostUid:
+                tournament.hostUid === uid
+                  ? participantIds[0] ?? tournament.hostUid
+                  : tournament.hostUid,
+              status: participantIds.length ? 'lobby' : 'cancelled',
+              expiresAtMs: nowMs + SIMULATION_TOURNAMENT_LOBBY_TTL_MS,
+            };
+            transaction.update(tournamentRef, simulationTournamentData(next));
+            transaction.delete(doc(db, 'simulationTournamentMembers', uid));
+            return;
+          }
+          if (tournament.status !== 'active') {
+            transaction.delete(doc(db, 'simulationTournamentMembers', uid));
+            return;
+          }
+          const pending = tournament.matches.find(
+            (match) =>
+              !match.winnerUid &&
+              (match.playerAUid === uid || match.playerBUid === uid),
+          );
+          const opponent = pending ? tournamentMatchOpponentUid(pending, uid) : '';
+          let roomToClose: SimulationRoom | null = null;
+          if (pending?.roomId) {
+            const roomSnap = await transaction.get(
+              doc(db, 'simulationRooms', pending.roomId),
+            );
+            if (roomSnap.exists()) {
+              roomToClose = mapSimulationRoom({
+                id: roomSnap.id,
+                data: () => roomSnap.data(),
+              });
+            }
+          }
+          const next = withdrawFromSimulationTournament(tournament, uid, nowMs);
+          if (
+            roomToClose &&
+            isActiveSimulationRoom(roomToClose) &&
+            opponent
+          ) {
+            const closed: SimulationRoom = {
+              ...roomToClose,
+              status: 'abandoned',
+              abandonedBy: uid,
+              winnerUid: opponent,
+              turnUid: '',
+              turnDeadlineAtMs: undefined,
+            };
+            transaction.update(
+              doc(db, 'simulationRooms', roomToClose.id),
+              simulationRoomData(closed),
+            );
+            transaction.delete(doc(db, 'simulationRoomMembers', roomToClose.hostUid));
+            if (roomToClose.guestUid) {
+              transaction.delete(doc(db, 'simulationRoomMembers', roomToClose.guestUid));
+            }
+          }
+          transaction.update(tournamentRef, simulationTournamentData(next));
+          transaction.delete(doc(db, 'simulationTournamentMembers', uid));
+          releaseDecidedTournamentPointers(transaction, tournament, next);
+        });
+      },
+
+      async startSimulationTournament(tournamentId, uid) {
+        const actor = await currentActor();
+        if (actor.uid !== uid) throw new Error('Puoi avviare solo a tuo nome.');
+        const db = getFirebaseDb();
+        const tournamentRef = doc(db, 'simulationTournaments', tournamentId);
+        const beforeSnap = await getDoc(tournamentRef);
+        if (!beforeSnap.exists()) throw new Error('Torneo non trovato.');
+        const before = mapSimulationTournament({
+          id: beforeSnap.id,
+          data: () => beforeSnap.data(),
+        });
+        if (!before) throw new Error('Torneo non valido.');
+        // Tutti devono avere ancora le carte complete all'avvio.
+        for (const participantId of before.participantIds) {
+          await assertSimulationCardsComplete(participantId);
+        }
+        const nowMs = Date.now();
+        await runTransaction(db, async (transaction) => {
+          const snap = await transaction.get(tournamentRef);
+          if (!snap.exists()) throw new Error('Torneo non trovato.');
+          const tournament = mapSimulationTournament({
+            id: snap.id,
+            data: () => snap.data(),
+          });
+          if (!tournament || tournament.status !== 'lobby') {
+            throw new Error('Torneo già avviato o chiuso.');
+          }
+          if (tournament.hostUid !== uid) {
+            throw new Error('Solo chi ha creato il torneo può avviarlo.');
+          }
+          if (isSimulationTournamentExpired(tournament, nowMs)) {
+            throw new Error('Lobby torneo scaduta.');
+          }
+          if (tournament.participantIds.length !== SIMULATION_TOURNAMENT_SIZE) {
+            throw new Error(
+              `Servono 8 partecipanti: ora ${tournament.participantIds.length}/8.`,
+            );
+          }
+          const next: SimulationTournament = {
+            ...tournament,
+            status: 'active',
+            matches: createSimulationTournamentBracket(
+              tournament.participantIds,
+              tournament.seed,
+            ),
+            startedAtMs: nowMs,
+            expiresAtMs: nowMs + SIMULATION_TOURNAMENT_ACTIVE_TTL_MS,
+          };
+          transaction.update(tournamentRef, simulationTournamentData(next));
+        });
+      },
+
+      async openSimulationTournamentMatch(tournamentId, matchId, uid) {
+        const actor = await currentActor();
+        if (actor.uid !== uid) throw new Error('Puoi aprire solo la tua sfida.');
+        await assertSimulationCardsComplete(uid);
+        const db = getFirebaseDb();
+        const tournamentRef = doc(db, 'simulationTournaments', tournamentId);
+        const roomId = simulationTournamentRoomId(tournamentId, matchId);
+        const roomRef = doc(db, 'simulationRooms', roomId);
+        const nowMs = Date.now();
+        return runTransaction(db, async (transaction) => {
+          const [tournamentSnap, roomSnap, ownPointerSnap] = await Promise.all([
+            transaction.get(tournamentRef),
+            transaction.get(roomRef),
+            transaction.get(doc(db, 'simulationRoomMembers', uid)),
+          ]);
+          if (!tournamentSnap.exists()) throw new Error('Torneo non trovato.');
+          const tournament = mapSimulationTournament({
+            id: tournamentSnap.id,
+            data: () => tournamentSnap.data(),
+          });
+          if (!tournament || tournament.status !== 'active') {
+            throw new Error('Torneo non attivo.');
+          }
+          if (isSimulationTournamentExpired(tournament, nowMs)) {
+            throw new Error('Torneo scaduto.');
+          }
+          const match = tournament.matches.find((item) => item.id === matchId);
+          if (!match || (match.playerAUid !== uid && match.playerBUid !== uid)) {
+            throw new Error('Questa sfida torneo non è tua.');
+          }
+          if (match.winnerUid) throw new Error('Sfida torneo già decisa.');
+          if (!isTournamentMatchPlayable(match)) {
+            throw new Error('Aspetta che il tabellone definisca entrambi i giocatori.');
+          }
+          if (tournament.withdrawnIds.includes(uid)) {
+            throw new Error('Ti sei ritirato da questo torneo.');
+          }
+          if (ownPointerSnap.exists()) {
+            const pointerRoomId = stringValue(ownPointerSnap.data().roomId);
+            if (pointerRoomId && pointerRoomId !== roomId) {
+              const otherSnap = await transaction.get(
+                doc(db, 'simulationRooms', pointerRoomId),
+              );
+              const other = otherSnap.exists()
+                ? mapSimulationRoom({ id: otherSnap.id, data: () => otherSnap.data() })
+                : null;
+              if (other && isActiveSimulationRoom(other)) {
+                const expired =
+                  (other.status === 'open' || other.status === 'ready') &&
+                  Boolean(other.expiresAtMs && other.expiresAtMs <= nowMs);
+                if (!expired) {
+                  throw new Error('Hai già una stanza o sfida attiva: chiudila prima.');
+                }
+              }
+            }
+          }
+          const existingRoom = roomSnap.exists()
+            ? mapSimulationRoom({ id: roomSnap.id, data: () => roomSnap.data() })
+            : null;
+          if (
+            existingRoom &&
+            (existingRoom.status === 'finished' || existingRoom.status === 'abandoned')
+          ) {
+            const next = syncSimulationTournamentRoom(tournament, existingRoom, nowMs);
+            if (JSON.stringify(next.matches) !== JSON.stringify(tournament.matches)) {
+              transaction.update(tournamentRef, simulationTournamentData(next));
+              releaseDecidedTournamentPointers(transaction, tournament, next);
+            }
+            return roomId;
+          }
+          const room: SimulationRoom = {
+            id: roomId,
+            groupId: 'brotherhood',
+            hostUid: match.playerAUid,
+            guestUid: match.playerBUid,
+            participantIds: [match.playerAUid, match.playerBUid],
+            status:
+              existingRoom &&
+              (existingRoom.status === 'draft' || existingRoom.status === 'live')
+                ? existingRoom.status
+                : 'ready',
+            poolPlayerIds: tournament.poolPlayerIds,
+            poolPlayers: tournament.poolPlayers,
+            hostReady: existingRoom?.hostReady ?? false,
+            guestReady: existingRoom?.guestReady ?? false,
+            turnUid: existingRoom?.turnUid ?? '',
+            picks: existingRoom?.picks ?? [],
+            seed: simulationRoomSeed(roomId, 1),
+            runId: simulationRoomRunId(roomId, 1),
+            round: 1,
+            scoreBianchi: existingRoom?.scoreBianchi ?? 0,
+            scoreNeri: existingRoom?.scoreNeri ?? 0,
+            winnerUid: '',
+            resultId: '',
+            abandonedBy: '',
+            hostRematchReady: false,
+            guestRematchReady: false,
+            tournamentId,
+            tournamentMatchId: matchId,
+            expiresAtMs:
+              existingRoom &&
+              (existingRoom.status === 'draft' || existingRoom.status === 'live')
+                ? existingRoom.expiresAtMs
+                : nowMs + SIMULATION_ROOM_TTL_MS,
+            turnDeadlineAtMs: existingRoom?.turnDeadlineAtMs,
+            startAtMs: existingRoom?.startAtMs,
+            hostLastSeenAtMs:
+              uid === match.playerAUid ? nowMs : existingRoom?.hostLastSeenAtMs,
+            guestLastSeenAtMs:
+              uid === match.playerBUid ? nowMs : existingRoom?.guestLastSeenAtMs,
+            createdAtMs: existingRoom?.createdAtMs,
+          };
+          if (!existingRoom) {
+            transaction.set(roomRef, {
+              ...simulationRoomData(room),
+              createdAt: serverTimestamp(),
+            });
+          } else if (
+            existingRoom.status === 'expired' ||
+            existingRoom.status === 'cancelled' ||
+            existingRoom.status === 'open' ||
+            (existingRoom.status === 'ready' &&
+              Boolean(existingRoom.expiresAtMs && existingRoom.expiresAtMs <= nowMs))
+          ) {
+            // Riapertura dopo scadenza pre-draft: stessa stanza/seed,
+            // pick azzerati e nuova finestra per segnare Pronto.
+            transaction.update(roomRef, simulationRoomData({
+              ...room,
+              status: 'ready',
+              hostReady: false,
+              guestReady: false,
+              turnUid: '',
+              picks: [],
+              turnDeadlineAtMs: undefined,
+              startAtMs: undefined,
+            }));
+          }
+          if (!match.roomId || match.status !== 'live') {
+            const next: SimulationTournament = {
+              ...tournament,
+              matches: tournament.matches.map((item) =>
+                item.id === matchId
+                  ? { ...item, roomId, status: room.status === 'live' ? 'live' : 'ready' }
+                  : item,
+              ),
+            };
+            transaction.update(tournamentRef, simulationTournamentData(next));
+          }
+          transaction.set(doc(db, 'simulationRoomMembers', uid), {
+            uid,
+            roomId,
+            groupId: 'brotherhood',
+            updatedAt: serverTimestamp(),
+          });
+          return roomId;
+        });
+      },
+
+      async syncSimulationTournamentMatch(tournamentId, matchId, uid) {
+        const actor = await currentActor();
+        if (actor.uid !== uid) return false;
+        const db = getFirebaseDb();
+        const tournamentRef = doc(db, 'simulationTournaments', tournamentId);
+        const roomId = simulationTournamentRoomId(tournamentId, matchId);
+        return runTransaction(db, async (transaction) => {
+          const [tournamentSnap, roomSnap] = await Promise.all([
+            transaction.get(tournamentRef),
+            transaction.get(doc(db, 'simulationRooms', roomId)),
+          ]);
+          if (!tournamentSnap.exists() || !roomSnap.exists()) return false;
+          const tournament = mapSimulationTournament({
+            id: tournamentSnap.id,
+            data: () => tournamentSnap.data(),
+          });
+          const room = mapSimulationRoom({
+            id: roomSnap.id,
+            data: () => roomSnap.data(),
+          });
+          if (!tournament || !room || !tournament.participantIds.includes(uid)) {
+            return false;
+          }
+          const next = syncSimulationTournamentRoom(tournament, room, Date.now());
+          if (JSON.stringify(next.matches) === JSON.stringify(tournament.matches)) {
+            return false;
+          }
+          transaction.update(tournamentRef, simulationTournamentData(next));
+          releaseDecidedTournamentPointers(transaction, tournament, next);
+          return true;
+        });
+      },
+
+      async expireSimulationTournament(tournamentId, uid) {
+        const actor = await currentActor();
+        if (actor.uid !== uid) return false;
+        const db = getFirebaseDb();
+        const tournamentRef = doc(db, 'simulationTournaments', tournamentId);
+        const nowMs = Date.now();
+        return runTransaction(db, async (transaction) => {
+          const snap = await transaction.get(tournamentRef);
+          if (!snap.exists()) return false;
+          const tournament = mapSimulationTournament({
+            id: snap.id,
+            data: () => snap.data(),
+          });
+          if (!tournament || !isSimulationTournamentExpired(tournament, nowMs)) {
+            return false;
+          }
+          const next: SimulationTournament = {
+            ...tournament,
+            status: 'expired',
+          };
+          transaction.update(tournamentRef, simulationTournamentData(next));
+          deleteTournamentPointers(transaction, tournament.participantIds);
+          return true;
+        });
+      },
+
+    },
+
     backup: {
       async exportGroupBackup(groupId) {
         const actor = await currentActor();
@@ -3187,13 +5351,17 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           throw new Error('Solo l’admin Domenico può scaricare il backup dati.');
         }
         const nowMs = Date.now();
-        const [users, avatarClaims, groups, matchDocs, pollDocs] =
+        const [users, avatarClaims, groups, matchDocs, pollDocs, cardRatingDocs, simulationResultDocs, simulationRoomDocs, simulationTournamentDocs] =
           await Promise.all([
             readBackupCollection(['users']),
             readBackupCollection(['avatarClaims']),
             readBackupCollection(['groups']),
             readBackupCollection(['matches']),
             readBackupCollection(['polls']),
+            readBackupCollection(['cardRatings']),
+            readBackupCollection(['simulationResults']),
+            readBackupCollection(['simulationRooms']),
+            readBackupCollection(['simulationTournaments']),
           ]);
         const matches = await Promise.all(
           matchDocs
@@ -3202,6 +5370,9 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
               ...match,
               votes: shouldIncludeMatchVotes(match.data, nowMs)
                 ? await readBackupCollection(['matches', match.id, 'votes'])
+                : [],
+              awardVotes: shouldIncludeMatchVotes(match.data, nowMs)
+                ? await readBackupCollection(['matches', match.id, 'awardVotes'])
                 : [],
             })),
         );
@@ -3224,6 +5395,16 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           groups: groups.filter((group) => group.id === groupId),
           matches,
           polls,
+          cardRatings: cardRatingDocs.filter((rating) => rating.data.groupId === groupId),
+          simulationResults: simulationResultDocs.filter(
+            (result) => result.data.groupId === groupId,
+          ),
+          simulationRooms: simulationRoomDocs.filter(
+            (room) => room.data.groupId === groupId,
+          ),
+          simulationTournaments: simulationTournamentDocs.filter(
+            (tournament) => tournament.data.groupId === groupId,
+          ),
         });
       },
     },

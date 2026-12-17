@@ -5,6 +5,7 @@ import {
   MapPin,
   Plus,
   Swords,
+  Gamepad2,
   Users,
 } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
@@ -108,7 +109,14 @@ function MatchListCard({ match, now }: { match: MatchRecord; now: number }) {
 }
 
 export function MatchesScreen() {
-  const { setScreenMode, sortedMatches, now } = useBrotherhood();
+  const { setScreenMode, openSimulator, simulationRooms, simulationTournaments, authUser, sortedMatches, now } = useBrotherhood();
+  const hasActiveRoom = simulationRooms.some((room) => authUser && room.participantIds.includes(authUser.uid) && ['open','ready','draft','live'].includes(room.status));
+  const hasActiveTournament = simulationTournaments.some(
+    (tournament) =>
+      authUser &&
+      (tournament.status === 'lobby' || tournament.status === 'active') &&
+      tournament.participantIds.includes(authUser.uid),
+  );
 
   return (
     <div className="space-y-4">
@@ -122,6 +130,26 @@ export function MatchesScreen() {
         <span className="shrink-0 rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-1 text-[11px] font-bold text-slate-300">
           {sortedMatches.length} {sortedMatches.length === 1 ? 'partita' : 'partite'}
         </span>
+      </div>
+
+      <div className="grid grid-cols-2 gap-1 rounded-2xl border border-white/10 bg-black/25 p-1" role="tablist" aria-label="Sezione partite">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={true}
+          className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-400 py-2.5 text-xs font-black text-slate-950 transition"
+        >
+          <Users className="h-4 w-4" /> Partite reali
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={false}
+          onClick={() => openSimulator(hasActiveTournament ? 'tournament' : hasActiveRoom ? 'online' : 'solo')}
+          className="flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-black text-slate-300 transition active:scale-[0.98]"
+        >
+          <Gamepad2 className="h-4 w-4" /> Simulatore draft
+        </button>
       </div>
 
       <button

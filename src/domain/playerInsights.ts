@@ -46,15 +46,8 @@ export function isMatchMvp(match: MatchRecord, playerId: string): boolean {
 export function countPlayerMvps(
   playerId: string,
   matches: readonly MatchRecord[],
-  startDate = '',
-  endDate = '',
 ): number {
-  return matches.filter(
-    (match) =>
-      (!startDate || match.isoDate >= startDate) &&
-      (!endDate || match.isoDate <= endDate) &&
-      isMatchMvp(match, playerId),
-  ).length;
+  return matches.filter((match) => isMatchMvp(match, playerId)).length;
 }
 
 export type FormResult = 'V' | 'P' | 'S' | '—';

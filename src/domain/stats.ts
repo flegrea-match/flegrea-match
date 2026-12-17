@@ -11,6 +11,7 @@ import { computeGoalkeeperStats } from './goalkeeper';
 import { countPlayerMvps } from './playerInsights';
 import { getPlayedPlayerIds } from './selection';
 import { isEffectivelyCompleted } from './voting';
+import { computePlayerCard, type CardRating } from './playerCard';
 
 /**
  * Logica pura delle statistiche: nessuna dipendenza da React o Firebase.
@@ -49,25 +50,14 @@ export function withPlayerHistories(players: Player[], matches: MatchRecord[]): 
 
 export function computePlayerStats(
   player: Player,
-  startDate = '',
-  endDate = '',
   matches: readonly MatchRecord[] = [],
   players: readonly Player[] = [],
 ): PlayerStats {
-  const historyMatches = player.history.filter((match) => {
-    if (startDate && match.isoDate < startDate) return false;
-    if (endDate && match.isoDate > endDate) return false;
-    return true;
-  });
+  const historyMatches = player.history;
   const votedMatches = historyMatches.filter(
     (match): match is PlayerMatchHistory & { matchVote: number } => match.matchVote !== null,
   );
   const fantavoti = matches
-    .filter(
-      (match) =>
-        (!startDate || match.isoDate >= startDate) &&
-        (!endDate || match.isoDate <= endDate),
-    )
     .map((match) => getPlayerMatchFantavoto(match, player, players)?.fantavoto)
     .filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
 
@@ -83,8 +73,8 @@ export function computePlayerStats(
       fantavoti.length > 0
         ? fantavoti.reduce((acc, value) => acc + value, 0) / fantavoti.length
         : 0,
-    mvpCount: countPlayerMvps(player.id, matches, startDate, endDate),
-    goalkeeper: computeGoalkeeperStats(player, matches, players, startDate, endDate),
+    mvpCount: countPlayerMvps(player.id, matches),
+    goalkeeper: computeGoalkeeperStats(player, matches, players),
     matches: historyMatches,
   };
 }
@@ -92,19 +82,37 @@ export function computePlayerStats(
 export function rankPlayers(
   players: Player[],
   sortBy: StatSortKey,
-  startDate = '',
-  endDate = '',
   matches: readonly MatchRecord[] = [],
+  cardRatings: readonly CardRating[] = [],
 ): RankedPlayer[] {
   return players
     .map((player) => ({
       ...player,
-      stats: computePlayerStats(player, startDate, endDate, matches, players),
+      stats: computePlayerStats(player, matches, players),
+      card: computePlayerCard({
+        favoriteRoles: player.favoriteRoles,
+        isFixedGoalkeeper: player.isFixedGoalkeeper,
+        ratings: cardRatings,
+        targetUid: player.id,
+      }),
     }))
     .sort((a, b) => {
-      // Ordinamento sempre decrescente: metrica scelta, poi le altre
-      // due come spareggio, infine nome per stabilità.
-      const keys = [...new Set<StatSortKey>([sortBy, 'mediaFantavoto', 'mediaVoto', 'gol', 'presenze'])];
+      // Ordinamento sempre decrescente. Overall: prima overall carta,
+      // a parità chi ha più valutazioni reali (provvisoria dopo), poi
+      // fantavoto/media voto/gol/presenze e nome per stabilità.
+      if (sortBy === 'overall') {
+        const overallDiff = b.card.overall - a.card.overall;
+        if (overallDiff !== 0) return overallDiff;
+        const voterDiff = b.card.voterCount - a.card.voterCount;
+        if (voterDiff !== 0) return voterDiff;
+      }
+      const keys = [...new Set<Exclude<StatSortKey, 'overall'>>([
+        ...(sortBy === 'overall' ? [] : [sortBy]),
+        'mediaFantavoto',
+        'mediaVoto',
+        'gol',
+        'presenze',
+      ])];
       for (const key of keys) {
         const diff = b.stats[key] - a.stats[key];
         if (diff !== 0) return diff;
