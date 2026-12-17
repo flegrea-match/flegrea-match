@@ -1,0 +1,222 @@
+import {
+  SIMULATION_SLOTS,
+  roleChemistry,
+  type DraftPick,
+  type SimulationSide,
+  type SimulationSlot,
+  type SimulatorPlayer,
+} from './matchSimulator.js';
+
+/**
+ * Stanze online del Simulatore draft (Beta 1.1).
+ * Logica pura: Firestore/transazioni stanno nel repository, qui
+ * decidiamo turni, slot, scadenza, presenza e scelta automatica.
+ */
+
+export const SIMULATION_ROOM_TTL_MS = 10 * 60 * 1000;
+export const SIMULATION_PICK_MS = 30 * 1000;
+export const SIMULATION_ONLINE_DURATION_MS = 40 * 1000;
+export const SIMULATION_ONLINE_START_DELAY_MS = 3 * 1000;
+export const SIMULATION_PRESENCE_ONLINE_MS = 45 * 1000;
+export const SIMULATION_DISCONNECT_CLAIM_MS = 2 * 60 * 1000;
+
+export type SimulationRoomStatus =
+  | 'open'
+  | 'ready'
+  | 'draft'
+  | 'live'
+  | 'finished'
+  | 'cancelled'
+  | 'expired'
+  | 'abandoned';
+
+export interface SimulationRoomPick {
+  uid: string;
+  side: SimulationSide;
+  slot: SimulationSlot;
+  playerId: string;
+  auto: boolean;
+}
+
+export interface SimulationRoom {
+  id: string;
+  groupId: string;
+  hostUid: string;
+  /** Stringa vuota finché nessuno è entrato nella stanza aperta. */
+  guestUid: string;
+  participantIds: string[];
+  status: SimulationRoomStatus;
+  poolPlayerIds: string[];
+  /** Snapshot carte al momento della creazione: stessa partita per entrambi. */
+  poolPlayers: SimulatorPlayer[];
+  hostReady: boolean;
+  guestReady: boolean;
+  turnUid: string;
+  picks: SimulationRoomPick[];
+  seed: number;
+  runId: string;
+  round: number;
+  scoreBianchi: number;
+  scoreNeri: number;
+  winnerUid: string;
+  resultId: string;
+  abandonedBy: string;
+  hostRematchReady: boolean;
+  guestRematchReady: boolean;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+  expiresAtMs?: number;
+  turnDeadlineAtMs?: number;
+  startAtMs?: number;
+  hostLastSeenAtMs?: number;
+  guestLastSeenAtMs?: number;
+}
+
+export function isActiveSimulationRoomStatus(status: SimulationRoomStatus): boolean {
+  return status === 'open' || status === 'ready' || status === 'draft' || status === 'live';
+}
+
+export function isActiveSimulationRoom(room: SimulationRoom): boolean {
+  return isActiveSimulationRoomStatus(room.status);
+}
+
+export function simulationRoomSide(room: Pick<SimulationRoom, 'hostUid' | 'guestUid'>, uid: string): SimulationSide | null {
+  if (uid === room.hostUid) return 'bianchi';
+  if (uid && uid === room.guestUid) return 'neri';
+  return null;
+}
+
+export function simulationRoomOpponentUid(
+  room: Pick<SimulationRoom, 'hostUid' | 'guestUid'>,
+  uid: string,
+): string {
+  if (uid === room.hostUid) return room.guestUid;
+  if (uid === room.guestUid) return room.hostUid;
+  return '';
+}
+
+export function picksForSide(
+  picks: readonly SimulationRoomPick[],
+  side: SimulationSide,
+): DraftPick[] {
+  return picks
+    .filter((pick) => pick.side === side)
+    .map((pick) => ({ slot: pick.slot, playerId: pick.playerId }));
+}
+
+export function nextSlotForSide(
+  picks: readonly SimulationRoomPick[],
+  side: SimulationSide,
+): SimulationSlot | null {
+  const used = new Set(picks.filter((pick) => pick.side === side).map((pick) => pick.slot));
+  return SIMULATION_SLOTS.find((slot) => !used.has(slot)) ?? null;
+}
+
+/** Primo a scegliere alternato a ogni rivincita: round dispari host. */
+export function firstPickerUid(room: Pick<SimulationRoom, 'hostUid' | 'guestUid' | 'round'>): string {
+  return room.round % 2 === 1 ? room.hostUid : room.guestUid;
+}
+
+export function expectedTurnUid(
+  room: Pick<SimulationRoom, 'hostUid' | 'guestUid' | 'round' | 'picks'>,
+): string {
+  if (!room.guestUid || room.picks.length >= 10) return '';
+  const first = firstPickerUid(room);
+  const second = first === room.hostUid ? room.guestUid : room.hostUid;
+  return room.picks.length % 2 === 0 ? first : second;
+}
+
+export function validateSimulationRoomPicks(room: SimulationRoom): boolean {
+  if (room.picks.length > 10) return false;
+  const poolIds = new Set(room.poolPlayerIds);
+  if (poolIds.size !== 10) return false;
+  const picked = new Set<string>();
+  const slots = new Set<string>();
+  for (let index = 0; index < room.picks.length; index += 1) {
+    const pick = room.picks[index];
+    const side = simulationRoomSide(room, pick.uid);
+    if (!side || side !== pick.side) return false;
+    if (!poolIds.has(pick.playerId) || picked.has(pick.playerId)) return false;
+    const slotKey = `${pick.side}:${pick.slot}`;
+    if (slots.has(slotKey)) return false;
+    // Lo slot deve essere il prossimo libero di quella squadra e il
+    // turno deve alternarsi senza salti.
+    const previous = room.picks.slice(0, index);
+    if (nextSlotForSide(previous, pick.side) !== pick.slot) return false;
+    if (expectedTurnUid({ ...room, picks: previous }) !== pick.uid) return false;
+    picked.add(pick.playerId);
+    slots.add(slotKey);
+  }
+  return true;
+}
+
+/** Scelta automatica a tempo scaduto: intesa ruolo prima, poi overall. */
+export function bestAutoPick(
+  poolPlayers: readonly SimulatorPlayer[],
+  picks: readonly SimulationRoomPick[],
+  slot: SimulationSlot,
+): SimulatorPlayer | null {
+  const picked = new Set(picks.map((pick) => pick.playerId));
+  return (
+    poolPlayers
+      .filter((player) => !picked.has(player.id))
+      .sort(
+        (a, b) =>
+          roleChemistry(b, slot) * 100 + b.overall - (roleChemistry(a, slot) * 100 + a.overall) ||
+          a.name.localeCompare(b.name, 'it'),
+      )[0] ?? null
+  );
+}
+
+/** Seed deterministico da stanza+round: nessuno sceglie il risultato. */
+export function simulationRoomSeed(roomId: string, round: number): number {
+  let hash = 2166136261;
+  const input = `${roomId}:${round}`;
+  for (let index = 0; index < input.length; index += 1) {
+    hash ^= input.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0) % 2147483647 || 1;
+}
+
+export function simulationRoomRunId(roomId: string, round: number): string {
+  return `room-${roomId}-${round}`;
+}
+
+export function simulationRoomResultId(roomId: string, round: number): string {
+  return `room_${roomId}_${round}`;
+}
+
+/** Minuto sincronizzato: 90 minuti in 40 secondi da startAt condiviso. */
+export function onlineSimulationMinute(startAtMs: number | undefined, nowMs: number): number {
+  if (!startAtMs) return 0;
+  const elapsed = nowMs - startAtMs;
+  if (elapsed <= 0) return 0;
+  return Math.min(90, (elapsed / SIMULATION_ONLINE_DURATION_MS) * 90);
+}
+
+export function isSimulationRoomExpired(room: SimulationRoom, nowMs: number): boolean {
+  return (
+    (room.status === 'open' || room.status === 'ready') &&
+    Boolean(room.expiresAtMs && room.expiresAtMs <= nowMs)
+  );
+}
+
+export function isSimulationParticipantOnline(
+  lastSeenAtMs: number | undefined,
+  nowMs: number,
+): boolean {
+  return Boolean(lastSeenAtMs && nowMs - lastSeenAtMs <= SIMULATION_PRESENCE_ONLINE_MS);
+}
+
+export function canClaimDisconnectedOpponent(
+  room: SimulationRoom,
+  uid: string,
+  nowMs: number,
+): boolean {
+  if (room.status !== 'draft' && room.status !== 'live') return false;
+  const opponent = simulationRoomOpponentUid(room, uid);
+  if (!opponent) return false;
+  const lastSeen = opponent === room.hostUid ? room.hostLastSeenAtMs : room.guestLastSeenAtMs;
+  return Boolean(lastSeen && nowMs - lastSeen >= SIMULATION_DISCONNECT_CLAIM_MS);
+}

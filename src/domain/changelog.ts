@@ -17,12 +17,17 @@ export interface ChangelogEntry {
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: 'Beta 1.1',
-    title: 'Simulatore draft e formazione già alla creazione',
+    title: 'Simulatore draft, stanze online e formazione alla creazione',
     items: [
       {
         title: 'Simulatore draft stile FIFA',
         description:
           'Da Partite apri il Simulatore draft: scegli un pool di 10 compagni, per ogni slot scegli 1 carta tra 3 proposte guardando overall, ruolo e intesa, poi i 5 rimasti diventano i Neri. La partita simulata dura 90 minuti in circa 40 secondi; puoi mettere pausa, andare a 2x o saltare al risultato. A fine partita vedi risultato e telecronaca con un solo tasto Prosegui: si apre un riepilogo separato a tutto schermo con vincitore, MVP, marcatori, formazioni, pagelle simulate con nomi interi e statistiche. Salva solo voti e fantavoti nella Classifica Simulatore separata, senza modificare statistiche o pagelle reali.',
+      },
+      {
+        title: 'Stanze online: sfida un compagno',
+        description:
+          'Nel simulatore scegli Solo o Stanze online. Un utente crea una stanza aperta e gli altri la vedono in tempo reale: chi tocca Unisciti diventa Neri, chi ha creato è Bianchi. Quando entrambi toccano Sono pronto parte il draft a turni senza doppioni negli slot POR/DIF/CEN/EST/ATT, con 30 secondi a scelta e scelta automatica migliore se scade il tempo. Formazioni, overall e intesa si aggiornano in tempo reale; la partita simulata parte sincronizzata per entrambi e, se rientri, riprende al minuto giusto. Il risultato viene registrato una sola volta nella Classifica Simulatore e nello storico sfida tra voi due; a fine partita potete chiedere la rivincita. Una sola stanza attiva per utente, scadenza 10 minuti se nessuno entra, chiudi/esci e gestione abbandono o avversario offline. In Home compare un avviso compatto quando c’è una stanza aperta o una tua sfida in corso.',
       },
       {
         title: 'Prima valuta tutte le carte',

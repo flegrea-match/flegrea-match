@@ -33,7 +33,7 @@ export interface BackupPoll extends BackupDocument {
 
 export interface FlegreaMatchBackup {
   app: 'FlegreaMatch';
-  backupVersion: 4;
+  backupVersion: 5;
   exportedAt: string;
   groupId: string;
   counts: {
@@ -48,6 +48,7 @@ export interface FlegreaMatchBackup {
     rideRequests: number;
     cardRatings: number;
     simulationResults: number;
+    simulationRooms: number;
   };
   excluded: string[];
   users: BackupDocument[];
@@ -57,6 +58,7 @@ export interface FlegreaMatchBackup {
   polls: BackupPoll[];
   cardRatings: BackupDocument[];
   simulationResults: BackupDocument[];
+  simulationRooms: BackupDocument[];
 }
 
 /**
@@ -152,10 +154,11 @@ export function buildBackup(input: {
   polls: BackupPoll[];
   cardRatings?: BackupDocument[];
   simulationResults?: BackupDocument[];
+  simulationRooms?: BackupDocument[];
 }): FlegreaMatchBackup {
   return {
     app: 'FlegreaMatch',
-    backupVersion: 4,
+    backupVersion: 5,
     exportedAt: input.exportedAt,
     groupId: input.groupId,
     counts: {
@@ -182,6 +185,7 @@ export function buildBackup(input: {
       ),
       cardRatings: input.cardRatings?.length ?? 0,
       simulationResults: input.simulationResults?.length ?? 0,
+      simulationRooms: input.simulationRooms?.length ?? 0,
     },
     excluded: [
       'pushSubscriptions (endpoint cifrati: si riattivano dal Profilo)',
@@ -196,5 +200,6 @@ export function buildBackup(input: {
     polls: input.polls,
     cardRatings: input.cardRatings ?? [],
     simulationResults: input.simulationResults ?? [],
+    simulationRooms: input.simulationRooms ?? [],
   };
 }

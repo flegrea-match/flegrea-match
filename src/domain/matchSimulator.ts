@@ -13,6 +13,21 @@ export const SIMULATION_SLOTS = ['POR', 'DIF', 'CEN', 'EST', 'ATT'] as const;
 export type SimulationSlot = (typeof SIMULATION_SLOTS)[number];
 export type SimulationSide = 'bianchi' | 'neri';
 
+export const SLOT_LABEL: Record<SimulationSlot, string> = {
+  POR: 'Portiere',
+  DIF: 'Difensore',
+  CEN: 'Centrocampista',
+  EST: 'Esterno',
+  ATT: 'Attaccante',
+};
+
+export function chemistryLabel(points: number): string {
+  if (points === 3) return 'Intesa perfetta';
+  if (points === 2) return 'Buona intesa';
+  if (points === 1) return 'Adattato';
+  return 'Fuori ruolo';
+}
+
 export interface SimulatorPlayer {
   id: string;
   name: string;

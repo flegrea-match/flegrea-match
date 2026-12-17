@@ -1,7 +1,8 @@
-import { ChevronRight, Gamepad2, Lock, Star } from 'lucide-react';
+import { ChevronRight, Gamepad2, Lock, Star, Swords } from 'lucide-react';
 import { useMemo } from 'react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { getCardRatingPromptState } from '../../domain/cardRatingPrompt';
+import { isActiveSimulationRoom, isSimulationRoomExpired } from '../../domain/simulationRooms';
 
 /**
  * Riga compatta in Home, sempre della stessa altezza:
@@ -19,7 +20,9 @@ export function CardRatingPromptBanner() {
     cardRatings,
     setActiveTab,
     setSelectedPlayerId,
-    setScreenMode,
+    simulationRooms,
+    openSimulator,
+    now,
   } = useBrotherhood();
 
   const prompt = useMemo(
@@ -31,9 +34,52 @@ export function CardRatingPromptBanner() {
 
   const cardsComplete = !prompt;
   const rowHeightClass = 'h-[116px]';
+  const nowMs = now;
+  const myActiveRoom = simulationRooms.find(
+    (room) => isActiveSimulationRoom(room) && room.participantIds.includes(authUser.uid),
+  );
+  const openRoom = cardsComplete
+    ? simulationRooms.find(
+        (room) =>
+          room.status === 'open' &&
+          !room.guestUid &&
+          room.hostUid !== authUser.uid &&
+          !isSimulationRoomExpired(room, nowMs),
+      )
+    : undefined;
+  const openRoomHost = openRoom ? friends.find((player) => player.id === openRoom.hostUid) : undefined;
+  const roomNotice = myActiveRoom ? (
+    <button
+      type="button"
+      onClick={() => openSimulator('online')}
+      className="liquid-glass flex w-full items-center gap-2 rounded-2xl border border-cyan-300/35 bg-cyan-400/10 px-3 py-2 text-left active:scale-[0.99]"
+    >
+      <Swords className="h-4 w-4 shrink-0 text-cyan-200" />
+      <span className="min-w-0 flex-1 truncate text-[11px] font-black text-white">
+        Sfida online in corso
+      </span>
+      <span className="shrink-0 text-[11px] font-black text-cyan-200">Rientra ›</span>
+    </button>
+  ) : openRoom ? (
+    <button
+      type="button"
+      onClick={() => openSimulator('online')}
+      className="liquid-glass flex w-full items-center gap-2 rounded-2xl border border-emerald-300/35 bg-emerald-400/10 px-3 py-2 text-left active:scale-[0.99]"
+    >
+      <span className="relative flex h-2 w-2 shrink-0">
+        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-70" />
+        <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-300" />
+      </span>
+      <span className="min-w-0 flex-1 truncate text-[11px] font-black text-white">
+        Stanza aperta di {openRoomHost?.name ?? 'un compagno'}
+      </span>
+      <span className="shrink-0 text-[11px] font-black text-emerald-200">Unisciti ›</span>
+    </button>
+  ) : null;
 
   if (cardsComplete) {
     return (
+      <>
       <section
         aria-label="Novità Simulatore draft"
         className={`liquid-glass relative flex w-full min-w-0 items-center overflow-hidden rounded-[20px] border border-emerald-300/25 p-2.5 ${rowHeightClass}`}
@@ -55,7 +101,7 @@ export function CardRatingPromptBanner() {
           </div>
           <button
             type="button"
-            onClick={() => setScreenMode('simulator')}
+            onClick={() => openSimulator('solo')}
             className="liquid-btn-emerald inline-flex shrink-0 items-center justify-center gap-1 rounded-full px-3.5 py-2.5 text-[12px] font-extrabold text-white active:scale-[0.98]"
             aria-label="Gioca ora al Simulatore draft"
           >
@@ -63,6 +109,8 @@ export function CardRatingPromptBanner() {
           </button>
         </div>
       </section>
+      {roomNotice}
+      </>
     );
   }
 
@@ -75,6 +123,7 @@ export function CardRatingPromptBanner() {
   };
 
   return (
+    <>
     <div
       className={`grid grid-cols-2 items-stretch gap-2.5 ${rowHeightClass}`}
       aria-label="Carte e simulatore"
@@ -165,7 +214,7 @@ export function CardRatingPromptBanner() {
 
           <button
             type="button"
-            onClick={() => setScreenMode('simulator')}
+            onClick={() => openSimulator('solo')}
             className="mt-1.5 inline-flex w-full items-center justify-center gap-1 rounded-full border border-amber-300/35 bg-amber-400/15 px-2 py-1.5 text-[11px] font-extrabold leading-none text-amber-100 active:scale-[0.98]"
             aria-label="Apri il Simulatore draft bloccato finché non completi le carte"
           >
@@ -174,5 +223,7 @@ export function CardRatingPromptBanner() {
         </div>
       </section>
     </div>
+    {roomNotice}
+    </>
   );
 }

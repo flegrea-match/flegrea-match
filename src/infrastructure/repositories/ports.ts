@@ -22,6 +22,8 @@ import type { BalancedTeamsProposal } from '../../domain/balancedTeams';
 import type { CardRating, CardRatingKind, CardRatingValues } from '../../domain/playerCard';
 import type { AwardChoices, MatchAwardVote } from '../../domain/awardVotes';
 import type { StoredSimulationResult } from '../../domain/simulationStats';
+import type { SimulationRoom } from '../../domain/simulationRooms';
+import type { SimulatorPlayer } from '../../domain/matchSimulator';
 
 /**
  * Porte verso l'esterno. Stato e feature dipendono solo da queste
@@ -51,6 +53,7 @@ export interface AdminDeleteMemberSummary {
   openPolls: number;
   carpoolDocuments: number;
   simulationResults: number;
+  simulationRooms: number;
 }
 
 export interface ProfileRepository {
@@ -316,6 +319,43 @@ export interface SimulationRepository {
   saveSimulationResult(
     result: Omit<StoredSimulationResult, 'id' | 'createdAtMs'>,
   ): Promise<boolean>;
+  /** Stanze online aperte/in corso/finite del gruppo, realtime. */
+  observeGroupSimulationRooms(
+    groupId: string,
+    onChange: (rooms: SimulationRoom[]) => void,
+    onError: (error: Error) => void,
+  ): Unsubscribe;
+  /** Crea stanza aperta; una sola stanza attiva per utente. */
+  createSimulationRoom(input: {
+    groupId: string;
+    hostUid: string;
+    poolPlayers: SimulatorPlayer[];
+  }): Promise<string>;
+  /** Entra in una stanza aperta; transazione anti-doppio join. */
+  joinSimulationRoom(roomId: string, uid: string): Promise<void>;
+  setSimulationRoomReady(roomId: string, uid: string, ready: boolean): Promise<void>;
+  /** Scelta manuale del giocatore di turno; transazione anti-doppio pick. */
+  pickSimulationRoomPlayer(roomId: string, uid: string, playerId: string): Promise<void>;
+  /** A deadline scaduta qualsiasi partecipante fa scattare l'auto-pick. */
+  autoPickSimulationRoomPlayer(roomId: string, uid: string): Promise<boolean>;
+  /** Chiudi/esci/abbandona secondo stato e ruolo nella stanza. */
+  leaveSimulationRoom(roomId: string, uid: string): Promise<void>;
+  /** Chiude una stanza open/ready scaduta e libera i partecipanti. */
+  expireSimulationRoom(roomId: string, uid: string): Promise<boolean>;
+  /** Avversario offline da oltre 2 minuti in draft/live: chiudi per abbandono. */
+  claimDisconnectedSimulationRoom(roomId: string, uid: string): Promise<void>;
+  heartbeatSimulationRoom(roomId: string, uid: string): Promise<void>;
+  /**
+   * Fine live sincronizzata: registra il risultato online una sola
+   * volta (id room_<roomId>_<round>) e chiude la stanza in transazione.
+   */
+  finalizeSimulationRoom(
+    roomId: string,
+    uid: string,
+    result: Omit<StoredSimulationResult, 'id' | 'createdAtMs'>,
+  ): Promise<boolean>;
+  /** Rivincita: entrambi pronti = nuovo round/draft nella stessa stanza. */
+  requestSimulationRoomRematch(roomId: string, uid: string): Promise<void>;
 }
 
 export interface BackupRepository {

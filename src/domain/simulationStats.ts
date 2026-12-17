@@ -15,11 +15,21 @@ import type { Player } from './types.js';
 
 export type SimulationSortKey = 'mediaFantavoto' | 'mediaVoto' | 'gol' | 'presenze';
 
+export type StoredSimulationMode = 'solo' | 'online';
+
 export interface StoredSimulationResult {
   id: string;
   groupId: string;
   creatorUid: string;
   runId: string;
+  /** Solo locale oppure sfida in stanza online. */
+  mode: StoredSimulationMode;
+  roomId: string;
+  hostUid: string;
+  guestUid: string;
+  /** Vuoto per pareggio e per le simulazioni solo. */
+  winnerUid: string;
+  round: number;
   seed: number;
   scoreBianchi: number;
   scoreNeri: number;
@@ -98,6 +108,12 @@ export function normalizeStoredSimulationResult(
     groupId: input.groupId.trim(),
     creatorUid: input.creatorUid.trim(),
     runId: input.runId.trim(),
+    mode: input.mode === 'online' ? 'online' : 'solo',
+    roomId: (input.roomId ?? '').trim(),
+    hostUid: (input.hostUid ?? input.creatorUid).trim(),
+    guestUid: (input.guestUid ?? '').trim(),
+    winnerUid: (input.winnerUid ?? '').trim(),
+    round: clampInt(input.round ?? 0, 0, 999),
     // Date.now() è int64 in Firestore, ma ridurlo a int32 positivo
     // evita qualunque ambiguità di tipo nelle regole (`seed is int`).
     seed: Math.abs(Math.trunc(Number.isFinite(input.seed) ? input.seed : 0)) % 2147483647,
@@ -118,7 +134,8 @@ export function normalizeStoredSimulationResult(
 }
 
 export const SIMULATION_RESULT_FIELDS = [
-  'groupId', 'creatorUid', 'runId', 'seed', 'scoreBianchi', 'scoreNeri',
+  'groupId', 'creatorUid', 'runId', 'mode', 'roomId', 'hostUid',
+  'guestUid', 'winnerUid', 'round', 'seed', 'scoreBianchi', 'scoreNeri',
   'bianchiPlayerIds', 'neriPlayerIds', 'playerIds', 'slotsByPlayer',
   'goalsByPlayer', 'ownGoalsByPlayer', 'savesByPlayer',
   'spectacularSavesByPlayer', 'votesByPlayer', 'fantavotiByPlayer',
@@ -141,6 +158,23 @@ export function validateStoredSimulationResultPayload(
   if (value.groupId !== 'brotherhood') return { ok: false, error: 'Gruppo simulazione non valido.' };
   if (!value.creatorUid) return { ok: false, error: 'Creatore simulazione mancante.' };
   if (value.runId.length < 8 || value.runId.length > 80) return { ok: false, error: 'Run simulazione non valido.' };
+  const expectedWinner =
+    value.scoreBianchi > value.scoreNeri
+      ? value.hostUid
+      : value.scoreNeri > value.scoreBianchi
+        ? value.guestUid
+        : '';
+  if (value.mode === 'solo') {
+    if (
+      value.roomId || value.guestUid || value.winnerUid || value.round !== 0 ||
+      value.hostUid !== value.creatorUid
+    ) return { ok: false, error: 'Simulazione solo non coerente.' };
+  } else if (
+    value.roomId.length < 8 || value.roomId.length > 80 ||
+    value.hostUid !== value.creatorUid || !value.guestUid ||
+    value.guestUid === value.hostUid || value.round < 1 ||
+    value.winnerUid !== expectedWinner
+  ) return { ok: false, error: 'Sfida online non coerente.' };
   if (
     value.playerIds.length !== 10 || new Set(value.playerIds).size !== 10 ||
     value.bianchiPlayerIds.length !== 5 || value.neriPlayerIds.length !== 5 ||
@@ -161,13 +195,34 @@ export function buildStoredSimulationResult(input: {
   creatorUid: string;
   runId: string;
   result: SimulationResult;
+  mode?: StoredSimulationMode;
+  roomId?: string;
+  hostUid?: string;
+  guestUid?: string;
+  round?: number;
 }): Omit<StoredSimulationResult, 'id' | 'createdAtMs'> {
   const { result } = input;
   const lines = result.playerLines;
+  const mode = input.mode ?? 'solo';
+  const hostUid = input.hostUid ?? input.creatorUid;
+  const guestUid = input.guestUid ?? '';
   return normalizeStoredSimulationResult({
     groupId: input.groupId,
     creatorUid: input.creatorUid,
     runId: input.runId,
+    mode,
+    roomId: input.roomId ?? '',
+    hostUid,
+    guestUid,
+    winnerUid:
+      mode === 'online'
+        ? result.score.bianchi > result.score.neri
+          ? hostUid
+          : result.score.neri > result.score.bianchi
+            ? guestUid
+            : ''
+        : '',
+    round: input.round ?? 0,
     seed: result.seed,
     scoreBianchi: result.score.bianchi,
     scoreNeri: result.score.neri,
@@ -270,4 +325,32 @@ export function rankSimulationPlayers(
         a.player.name.localeCompare(b.player.name, 'it')
       );
     });
+}
+
+
+export interface SimulationHeadToHead {
+  total: number;
+  aWins: number;
+  bWins: number;
+  draws: number;
+}
+
+/** Storico sfide online tra due utenti, dai risultati registrati una volta. */
+export function computeSimulationHeadToHead(
+  results: readonly StoredSimulationResult[],
+  uidA: string,
+  uidB: string,
+): SimulationHeadToHead {
+  const challenges = results.filter(
+    (result) =>
+      result.mode === 'online' &&
+      ((result.hostUid === uidA && result.guestUid === uidB) ||
+        (result.hostUid === uidB && result.guestUid === uidA)),
+  );
+  return {
+    total: challenges.length,
+    aWins: challenges.filter((result) => result.winnerUid === uidA).length,
+    bWins: challenges.filter((result) => result.winnerUid === uidB).length,
+    draws: challenges.filter((result) => !result.winnerUid).length,
+  };
 }

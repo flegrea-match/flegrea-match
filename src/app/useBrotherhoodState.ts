@@ -41,6 +41,9 @@ import type { BalancedTeamsProposal } from '../domain/balancedTeams';
 import type { InitialMatchSetup } from '../domain/createMatchSetup';
 import type { CardRating, CardRatingKind, CardRatingValues } from '../domain/playerCard';
 import type { StoredSimulationResult } from '../domain/simulationStats';
+import type { SimulationRoom } from '../domain/simulationRooms';
+import { isActiveSimulationRoom } from '../domain/simulationRooms';
+import type { SimulatorPlayer } from '../domain/matchSimulator';
 import type {
   AppTab,
   AuthUser,
@@ -140,6 +143,8 @@ export function useBrotherhoodState() {
   const [cardRatings, setCardRatings] = useState<CardRating[]>([]);
   const [cardRatingSaving, setCardRatingSaving] = useState(false);
   const [simulationResults, setSimulationResults] = useState<StoredSimulationResult[]>([]);
+  const [simulationRooms, setSimulationRooms] = useState<SimulationRoom[]>([]);
+  const [simulatorLaunchMode, setSimulatorLaunchMode] = useState<'solo' | 'online'>('solo');
 
   const [newMatchMode, setNewMatchMode] = useState<MatchMode>('5v5');
   const [newMatchDate, setNewMatchDate] = useState(todayIso());
@@ -205,6 +210,7 @@ export function useBrotherhoodState() {
             setDraftAwardChoices(null);
             setCardRatings([]);
             setSimulationResults([]);
+            setSimulationRooms([]);
             setDraftVoteOverrides(null);
             setIsEditingProfile(false);
             hydratedProfileUid.current = null;
@@ -284,6 +290,42 @@ export function useBrotherhoodState() {
       (error) => setDataError(`Classifica Simulatore: ${error.message}`),
     );
   }, [authUid, isSuspended, profile?.isProfileCompleted]);
+
+  useEffect(() => {
+    if (!authUid || !profile?.isProfileCompleted || isSuspended) return undefined;
+    return repositories.simulations.observeGroupSimulationRooms(
+      ACTIVE_GROUP_ID,
+      setSimulationRooms,
+      (error) => setDataError(`Stanze online: ${error.message}`),
+    );
+  }, [authUid, isSuspended, profile?.isProfileCompleted]);
+
+  // Presenza stanza online: heartbeat finché l'app è aperta e sono in
+  // una stanza attiva, così l'avversario vede online/offline reale.
+  const myActiveSimulationRoomId = authUid
+    ? simulationRooms.find(
+        (room) => isActiveSimulationRoom(room) && room.participantIds.includes(authUid),
+      )?.id
+    : undefined;
+  useEffect(() => {
+    if (!authUid || !myActiveSimulationRoomId || isSuspended) return undefined;
+    const beat = () => {
+      if (document.visibilityState === 'visible') {
+        void repositories.simulations
+          .heartbeatSimulationRoom(myActiveSimulationRoomId, authUid)
+          .catch(() => undefined);
+      }
+    };
+    beat();
+    const timer = window.setInterval(beat, 15_000);
+    document.addEventListener('visibilitychange', beat);
+    window.addEventListener('focus', beat);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', beat);
+      window.removeEventListener('focus', beat);
+    };
+  }, [authUid, isSuspended, myActiveSimulationRoomId]);
 
   useEffect(() => {
     if (!authUid || !profile?.isProfileCompleted || isSuspended) return undefined;
@@ -1957,7 +1999,7 @@ export function useBrotherhoodState() {
     runAdminAction(async () => {
       const summary = await repositories.profiles.adminDeleteMember(uid);
       triggerToast(
-        `${name} eliminato dall’app: avatar ${summary.avatarClaims}, valutazioni carta ${summary.cardRatings}, push ${summary.pushSubscriptions}, partite future ${summary.futureMatches}, sondaggi aperti ${summary.openPolls}, simulazioni ${summary.simulationResults}. Elimina ora anche l’account in Firebase Console → Authentication.`,
+        `${name} eliminato dall’app: avatar ${summary.avatarClaims}, valutazioni carta ${summary.cardRatings}, push ${summary.pushSubscriptions}, partite future ${summary.futureMatches}, sondaggi aperti ${summary.openPolls}, simulazioni ${summary.simulationResults}, stanze online ${summary.simulationRooms}. Elimina ora anche l’account in Firebase Console → Authentication.`,
       );
     }, 'Membro eliminato dall’app.');
   const handleAdminSendPasswordReset = (emailAddress: string) =>
@@ -1993,6 +2035,84 @@ export function useBrotherhoodState() {
     async (result: Omit<StoredSimulationResult, 'id' | 'createdAtMs'>) =>
       repositories.simulations.saveSimulationResult(result),
     [],
+  );
+  const openSimulator = useCallback((mode: 'solo' | 'online' = 'solo') => {
+    setSimulatorLaunchMode(mode);
+    setScreenMode('simulator');
+  }, []);
+  const handleCreateSimulationRoom = useCallback(
+    async (poolPlayers: SimulatorPlayer[]) => {
+      if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
+      return repositories.simulations.createSimulationRoom({
+        groupId: ACTIVE_GROUP_ID,
+        hostUid: authUid,
+        poolPlayers,
+      });
+    },
+    [authUid],
+  );
+  const handleJoinSimulationRoom = useCallback(
+    async (roomId: string) => {
+      if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
+      return repositories.simulations.joinSimulationRoom(roomId, authUid);
+    },
+    [authUid],
+  );
+  const handleSetSimulationRoomReady = useCallback(
+    async (roomId: string, ready: boolean) => {
+      if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
+      return repositories.simulations.setSimulationRoomReady(roomId, authUid, ready);
+    },
+    [authUid],
+  );
+  const handlePickSimulationRoomPlayer = useCallback(
+    async (roomId: string, playerId: string) => {
+      if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
+      return repositories.simulations.pickSimulationRoomPlayer(roomId, authUid, playerId);
+    },
+    [authUid],
+  );
+  const handleAutoPickSimulationRoomPlayer = useCallback(
+    async (roomId: string) => {
+      if (!authUid) return false;
+      return repositories.simulations.autoPickSimulationRoomPlayer(roomId, authUid);
+    },
+    [authUid],
+  );
+  const handleLeaveSimulationRoom = useCallback(
+    async (roomId: string) => {
+      if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
+      return repositories.simulations.leaveSimulationRoom(roomId, authUid);
+    },
+    [authUid],
+  );
+  const handleExpireSimulationRoom = useCallback(
+    async (roomId: string) => {
+      if (!authUid) return false;
+      return repositories.simulations.expireSimulationRoom(roomId, authUid);
+    },
+    [authUid],
+  );
+  const handleClaimDisconnectedSimulationRoom = useCallback(
+    async (roomId: string) => {
+      if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
+      return repositories.simulations.claimDisconnectedSimulationRoom(roomId, authUid);
+    },
+    [authUid],
+  );
+  const handleFinalizeSimulationRoom = useCallback(
+    async (roomId: string, result: Omit<StoredSimulationResult, 'id' | 'createdAtMs'>) => {
+      if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
+      return repositories.simulations.finalizeSimulationRoom(roomId, authUid, result);
+    },
+    [authUid],
+  );
+  const handleRequestSimulationRoomRematch = useCallback(
+    async (roomId: string) => {
+      if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
+      return repositories.simulations.requestSimulationRoomRematch(roomId, authUid);
+    },
+    [authUid],
   );
   const handleAdminExportBackup = async () => {
     if (!isAdmin) {
@@ -2080,7 +2200,20 @@ export function useBrotherhoodState() {
     cardRatings,
     cardRatingSaving,
     simulationResults,
+    simulationRooms,
+    simulatorLaunchMode,
+    openSimulator,
     handleSaveSimulationResult,
+    handleCreateSimulationRoom,
+    handleJoinSimulationRoom,
+    handleSetSimulationRoomReady,
+    handlePickSimulationRoomPlayer,
+    handleAutoPickSimulationRoomPlayer,
+    handleLeaveSimulationRoom,
+    handleExpireSimulationRoom,
+    handleClaimDisconnectedSimulationRoom,
+    handleFinalizeSimulationRoom,
+    handleRequestSimulationRoomRematch,
     handleSaveCardRating,
     handleDeleteOwnCardRating,
     matches,
