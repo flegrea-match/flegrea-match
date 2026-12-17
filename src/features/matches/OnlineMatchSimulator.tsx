@@ -26,15 +26,18 @@ import {
 } from '../../domain/matchSimulator';
 import {
   canClaimDisconnectedOpponent,
+  dismissedSimulationRoomKeysForReturn,
   expectedTurnUid,
-  isActiveSimulationRoom,
   isSimulationParticipantOnline,
   isSimulationRoomExpired,
+  latestFinishedSimulationRoom,
   nextSlotForSide,
   onlineSimulationMinute,
   picksForSide,
+  selectMySimulationRoom,
   simulationRoomOpponentUid,
   simulationRoomSide,
+  simulationRoomTerminalKey,
   type SimulationRoom,
 } from '../../domain/simulationRooms';
 import {
@@ -99,7 +102,10 @@ export function OnlineMatchSimulator({
   const uid = authUser?.uid ?? '';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [dismissedRoomId, setDismissedRoomId] = useState<string | null>(null);
+  const [dismissedState, setDismissedState] = useState<{ uid: string; keys: Set<string> }>({
+    uid: '',
+    keys: new Set(),
+  });
   const [summaryRoomKey, setSummaryRoomKey] = useState<string | null>(null);
   const [confirmAbandon, setConfirmAbandon] = useState(false);
   const expireAttempted = useRef(new Set<string>());
@@ -108,20 +114,53 @@ export function OnlineMatchSimulator({
   const feedRef = useRef<HTMLDivElement | null>(null);
 
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const myRoom = useMemo(() => {
-    const mine = simulationRooms.filter((room) => room.participantIds.includes(uid));
-    return (
-      mine.find((room) => isActiveSimulationRoom(room)) ??
-      mine.find((room) => room.status === 'finished' && room.id !== dismissedRoomId) ??
-      mine.find(
-        (room) =>
-          (room.status === 'abandoned' || room.status === 'cancelled' || room.status === 'expired') &&
-          room.id !== dismissedRoomId &&
-          (room.updatedAtMs ?? 0) > nowMs - 10 * 60 * 1000,
-      ) ??
-      null
-    );
-  }, [dismissedRoomId, nowMs, simulationRooms, uid]);
+
+  const storedDismissedTerminalKeys = useMemo(() => {
+    if (!uid) return new Set<string>();
+    try {
+      const raw = window.localStorage.getItem(`flegrea-simulation-dismissed:${uid}`);
+      const parsed: unknown = raw ? JSON.parse(raw) : [];
+      return new Set(
+        Array.isArray(parsed)
+          ? parsed.filter((item): item is string => typeof item === 'string')
+          : [],
+      );
+    } catch {
+      return new Set<string>();
+    }
+  }, [uid]);
+  const dismissedTerminalKeys =
+    dismissedState.uid === uid ? dismissedState.keys : storedDismissedTerminalKeys;
+
+  const persistDismissedTerminalKeys = (next: Set<string>) => {
+    setDismissedState({ uid, keys: next });
+    if (!uid) return;
+    try {
+      window.localStorage.setItem(
+        `flegrea-simulation-dismissed:${uid}`,
+        JSON.stringify([...next].slice(-50)),
+      );
+    } catch {
+      // La dismissione in memoria basta per la sessione corrente.
+    }
+  };
+
+  const archiveTerminalRoomAndReturn = (room: SimulationRoom) => {
+    const next = new Set(dismissedTerminalKeys);
+    dismissedSimulationRoomKeysForReturn(simulationRooms, uid, room).forEach((key) => next.add(key));
+    next.add(simulationRoomTerminalKey(room));
+    persistDismissedTerminalKeys(next);
+    setSummaryRoomKey(null);
+  };
+
+  const myRoom = useMemo(
+    () => selectMySimulationRoom(simulationRooms, uid, dismissedTerminalKeys, nowMs),
+    [dismissedTerminalKeys, nowMs, simulationRooms, uid],
+  );
+  const lastFinishedRoom = useMemo(
+    () => latestFinishedSimulationRoom(simulationRooms, uid, nowMs),
+    [nowMs, simulationRooms, uid],
+  );
 
   const openRooms = useMemo(
     () =>
@@ -268,6 +307,32 @@ export function OnlineMatchSimulator({
             Una stanza attiva per utente • scade dopo 10 minuti senza avversario
           </p>
         </section>
+
+        {lastFinishedRoom && (
+          <section className="mt-3 rounded-[24px] border border-amber-300/30 bg-amber-400/10 p-3">
+            <p className="text-sm font-black text-white">
+              Ultima sfida: {friendById.get(lastFinishedRoom.hostUid)?.name ?? 'Bianchi'}{' '}
+              {lastFinishedRoom.scoreBianchi}-{lastFinishedRoom.scoreNeri}{' '}
+              {friendById.get(lastFinishedRoom.guestUid)?.name ?? 'Neri'}
+            </p>
+            <p className="mt-0.5 text-[11px] font-semibold text-slate-300">
+              Risultato registrato. Puoi rientrare nella stanza per riepilogo e rivincita.
+            </p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                const next = new Set(dismissedTerminalKeys);
+                next.delete(simulationRoomTerminalKey(lastFinishedRoom));
+                persistDismissedTerminalKeys(next);
+                setSummaryRoomKey(`${lastFinishedRoom.id}:${lastFinishedRoom.round}`);
+              }}
+              className="liquid-btn-emerald mt-2.5 flex w-full items-center justify-center gap-2 rounded-2xl py-2.5 text-sm font-black text-white disabled:opacity-40"
+            >
+              <RotateCcw className="h-4 w-4" /> Rientra nella stanza
+            </button>
+          </section>
+        )}
 
         <h4 className="mt-3 flex items-center gap-1.5 text-[12px] font-black uppercase tracking-wide text-white">
           <Users className="h-4 w-4 text-emerald-300" /> Stanze aperte
@@ -636,9 +701,11 @@ export function OnlineMatchSimulator({
             disabled={busy}
             onClick={() =>
               void run(async () => {
-                await handleLeaveSimulationRoom(room.id);
-                setDismissedRoomId(room.id);
-                setSummaryRoomKey(null);
+                try {
+                  await handleLeaveSimulationRoom(room.id);
+                } finally {
+                  archiveTerminalRoomAndReturn(room);
+                }
               })
             }
             className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-white/[0.06] py-2.5 text-xs font-black text-white disabled:opacity-40"
@@ -667,7 +734,7 @@ export function OnlineMatchSimulator({
           </p>
           <button
             type="button"
-            onClick={() => setDismissedRoomId(room.id)}
+            onClick={() => archiveTerminalRoomAndReturn(room)}
             className="liquid-btn-emerald mt-3 w-full rounded-2xl py-2.5 text-sm font-black text-white"
           >
             Torna alle stanze

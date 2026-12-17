@@ -4,10 +4,13 @@ import type { SimulatorPlayer } from './matchSimulator.js';
 import {
   bestAutoPick,
   canClaimDisconnectedOpponent,
+  dismissedSimulationRoomKeysForReturn,
   expectedTurnUid,
   isSimulationRoomExpired,
+  latestFinishedSimulationRoom,
   nextSlotForSide,
   onlineSimulationMinute,
+  selectMySimulationRoom,
   simulationRoomResultId,
   simulationRoomRunId,
   simulationRoomSeed,
@@ -129,6 +132,39 @@ describe('stanze online simulatore', () => {
     const live = room({ status: 'live', guestLastSeenAtMs: 1_000 });
     expect(canClaimDisconnectedOpponent(live, 'host', 120_999)).toBe(false);
     expect(canClaimDisconnectedOpponent(live, 'host', 121_000)).toBe(true);
+    const endedLive = room({ status: 'live', guestLastSeenAtMs: 1_000, startAtMs: 10_000 });
+    expect(canClaimDisconnectedOpponent(endedLive, 'host', 200_000)).toBe(false);
+  });
+
+  it('dopo riepilogo torna alle stanze senza far riemergere vecchie chiuse', () => {
+    const now = 1_000_000;
+    const oldCancelled = room({
+      id: 'old-cancelled',
+      status: 'cancelled',
+      updatedAtMs: now - 60_000,
+    });
+    const finished = room({
+      id: 'finished-room',
+      status: 'finished',
+      scoreBianchi: 1,
+      scoreNeri: 1,
+      resultId: 'room_finished-room_1',
+      updatedAtMs: now - 10_000,
+    });
+    expect(selectMySimulationRoom([oldCancelled, finished], 'guest', new Set(), now)?.id).toBe(
+      'finished-room',
+    );
+    const dismissed = new Set(dismissedSimulationRoomKeysForReturn([oldCancelled, finished], 'guest', finished));
+    expect(selectMySimulationRoom([oldCancelled, finished], 'guest', dismissed, now)).toBeNull();
+    expect(latestFinishedSimulationRoom([oldCancelled, finished], 'guest', now)?.id).toBe('finished-room');
+    expect(
+      selectMySimulationRoom(
+        [finished],
+        'guest',
+        new Set(),
+        now + 31 * 60 * 1000,
+      ),
+    ).toBeNull();
   });
 
   it('regole stanze/puntatori presenti e transizioni chiuse', () => {
@@ -137,6 +173,8 @@ describe('stanze online simulatore', () => {
     expect(firestoreRules).toContain("'draft>live'");
     expect(firestoreRules).toContain("'live>finished'");
     expect(firestoreRules).toContain("'finished>draft'");
+    expect(firestoreRules).not.toContain("'finished>cancelled'");
+    expect(firestoreRules).not.toContain("'live>cancelled'");
     expect(firestoreRules).toContain('data.poolPlayers == old.poolPlayers');
     expect(firestoreRules).toContain("resultId == 'room_' + data.roomId");
   });

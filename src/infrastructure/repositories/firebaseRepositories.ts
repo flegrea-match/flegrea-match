@@ -4211,18 +4211,23 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           if (!room || !simulationRoomSide(room, uid)) throw new Error('Non sei in questa stanza.');
           const hostPointer = doc(db, 'simulationRoomMembers', room.hostUid);
           const guestPointer = room.guestUid ? doc(db, 'simulationRoomMembers', room.guestUid) : null;
+          const ownPointer = doc(db, 'simulationRoomMembers', uid);
+          const ownPointerSnap = await transaction.get(ownPointer);
           if (room.status === 'finished') {
+            // La stanza resta finished/rientrabile per riepilogo e
+            // rivincita: uscire archivia solo la vista dell'utente.
             const next: SimulationRoom = {
               ...room,
               hostRematchReady: uid === room.hostUid ? false : room.hostRematchReady,
               guestRematchReady: uid === room.guestUid ? false : room.guestRematchReady,
+              expiresAtMs: nowMs + 30 * 60 * 1000,
             };
             transaction.update(roomRef, simulationRoomData(next));
-            transaction.delete(doc(db, 'simulationRoomMembers', uid));
+            if (ownPointerSnap.exists()) transaction.delete(ownPointer);
             return;
           }
           if (!isActiveSimulationRoom(room)) {
-            transaction.delete(doc(db, 'simulationRoomMembers', uid));
+            if (ownPointerSnap.exists()) transaction.delete(ownPointer);
             return;
           }
           if (room.status === 'ready' && uid === room.guestUid) {
@@ -4447,6 +4452,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             resultId,
             hostRematchReady: false,
             guestRematchReady: false,
+            expiresAtMs: Date.now() + 30 * 60 * 1000,
           };
           transaction.update(roomRef, simulationRoomData(finished));
           transaction.delete(doc(db, 'simulationRoomMembers', currentRoom.hostUid));
@@ -4506,6 +4512,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
               guestRematchReady,
               hostLastSeenAtMs: uid === room.hostUid ? nowMs : room.hostLastSeenAtMs,
               guestLastSeenAtMs: uid === room.guestUid ? nowMs : room.guestLastSeenAtMs,
+              expiresAtMs: nowMs + 30 * 60 * 1000,
             }));
             return;
           }

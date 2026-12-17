@@ -215,8 +215,83 @@ export function canClaimDisconnectedOpponent(
   nowMs: number,
 ): boolean {
   if (room.status !== 'draft' && room.status !== 'live') return false;
+  // A partita simulata finita si finalizza: mai chiuderla per abbandono.
+  if (room.status === 'live' && room.startAtMs && nowMs >= room.startAtMs + SIMULATION_ONLINE_DURATION_MS) return false;
   const opponent = simulationRoomOpponentUid(room, uid);
   if (!opponent) return false;
   const lastSeen = opponent === room.hostUid ? room.hostLastSeenAtMs : room.guestLastSeenAtMs;
   return Boolean(lastSeen && nowMs - lastSeen >= SIMULATION_DISCONNECT_CLAIM_MS);
+}
+
+export const SIMULATION_TERMINAL_ROOM_VISIBLE_MS = 30 * 60 * 1000;
+
+export function simulationRoomTerminalKey(
+  room: Pick<SimulationRoom, 'id' | 'round' | 'status'>,
+): string {
+  return `${room.id}:${room.round}:${room.status}`;
+}
+
+function roomUpdatedAtMs(room: SimulationRoom): number {
+  return room.updatedAtMs ?? room.createdAtMs ?? 0;
+}
+
+/**
+ * Stanza da mostrare all'utente: prima quella attiva, poi solo la
+ * terminale più recente non archiviata. Una vecchia stanza chiusa
+ * non deve riemergere dopo il riepilogo di una sfida finita.
+ */
+export function selectMySimulationRoom(
+  rooms: readonly SimulationRoom[],
+  uid: string,
+  dismissedTerminalKeys: ReadonlySet<string>,
+  nowMs: number,
+): SimulationRoom | null {
+  if (!uid) return null;
+  const mine = rooms
+    .filter((room) => room.participantIds.includes(uid))
+    .sort((a, b) => roomUpdatedAtMs(b) - roomUpdatedAtMs(a));
+  return (
+    mine.find((room) => isActiveSimulationRoom(room)) ??
+    mine.find(
+      (room) =>
+        !isActiveSimulationRoom(room) &&
+        !dismissedTerminalKeys.has(simulationRoomTerminalKey(room)) &&
+        roomUpdatedAtMs(room) > nowMs - SIMULATION_TERMINAL_ROOM_VISIBLE_MS,
+    ) ??
+    null
+  );
+}
+
+/** Archivia la terminale corrente e tutte le più vecchie già superate. */
+export function dismissedSimulationRoomKeysForReturn(
+  rooms: readonly SimulationRoom[],
+  uid: string,
+  current: SimulationRoom,
+): string[] {
+  const currentUpdatedAt = roomUpdatedAtMs(current);
+  return rooms
+    .filter(
+      (room) =>
+        room.participantIds.includes(uid) &&
+        !isActiveSimulationRoom(room) &&
+        roomUpdatedAtMs(room) <= currentUpdatedAt,
+    )
+    .map(simulationRoomTerminalKey);
+}
+
+export function latestFinishedSimulationRoom(
+  rooms: readonly SimulationRoom[],
+  uid: string,
+  nowMs: number,
+): SimulationRoom | null {
+  return (
+    rooms
+      .filter(
+        (room) =>
+          room.participantIds.includes(uid) &&
+          room.status === 'finished' &&
+          roomUpdatedAtMs(room) > nowMs - SIMULATION_TERMINAL_ROOM_VISIBLE_MS,
+      )
+      .sort((a, b) => roomUpdatedAtMs(b) - roomUpdatedAtMs(a))[0] ?? null
+  );
 }
