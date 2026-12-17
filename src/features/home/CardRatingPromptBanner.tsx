@@ -30,7 +30,7 @@ export function CardRatingPromptBanner() {
   if (!authUser) return null;
 
   const cardsComplete = !prompt;
-  const rowHeightClass = 'h-[104px]';
+  const rowHeightClass = 'h-[124px]';
 
   if (cardsComplete) {
     return (
@@ -41,24 +41,24 @@ export function CardRatingPromptBanner() {
         <div className="pointer-events-none absolute -left-8 -top-10 h-24 w-24 rounded-full bg-emerald-400/20 blur-2xl" />
         <div className="pointer-events-none absolute -bottom-12 -right-6 h-28 w-28 rounded-full bg-cyan-400/15 blur-2xl" />
         <div className="relative flex min-w-0 flex-1 items-center gap-2.5">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-300/35 bg-emerald-400/15 text-emerald-200">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-emerald-300/35 bg-emerald-400/15 text-emerald-200">
             <Gamepad2 className="h-4.5 w-4.5" />
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-1.5">
-              <h3 className="min-w-0 whitespace-nowrap text-[15px] font-extrabold leading-none text-white">
+              <h3 className="min-w-0 whitespace-nowrap text-[17px] font-extrabold leading-none text-white">
                 Simulatore draft
               </h3>
               <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-emerald-400 px-1.5 py-0.5 text-[8px] font-black uppercase tracking-wide text-slate-950">
                 <Sparkles className="h-2.5 w-2.5" /> New
               </span>
             </div>
-            <p className="mt-1 truncate text-[11px] font-bold text-emerald-200">Novità Beta 1.1 · Draft e partita simulata</p>
+            <p className="mt-1.5 whitespace-nowrap text-[12px] font-bold leading-none text-emerald-200">Novità Beta 1.1</p>
           </div>
           <button
             type="button"
             onClick={() => setScreenMode('simulator')}
-            className="liquid-btn-emerald inline-flex shrink-0 items-center justify-center gap-1 rounded-full px-3 py-2 text-[11px] font-extrabold text-white active:scale-[0.98]"
+            className="liquid-btn-emerald inline-flex shrink-0 items-center justify-center gap-1 rounded-full px-3.5 py-2.5 text-[12px] font-extrabold text-white active:scale-[0.98]"
             aria-label="Gioca ora al Simulatore draft"
           >
             Gioca ora <ChevronRight className="h-3.5 w-3.5 shrink-0" />
@@ -86,7 +86,7 @@ export function CardRatingPromptBanner() {
         className="liquid-glass relative flex min-w-0 flex-col overflow-hidden rounded-[20px] border border-amber-300/25 p-2.5"
       >
         <div className="pointer-events-none absolute -right-8 -top-10 h-24 w-24 rounded-full bg-amber-400/20 blur-2xl" />
-        <div className="relative flex min-w-0 flex-1 flex-col">
+        <div className="relative flex min-w-0 flex-1 flex-col justify-center">
           <div className="flex items-start gap-2">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-amber-300/35 bg-amber-400/15 text-amber-200">
               <Star className="h-4 w-4 fill-amber-300/30" />
@@ -101,10 +101,10 @@ export function CardRatingPromptBanner() {
             </div>
           </div>
 
-          <p className="mt-1.5 truncate text-[10px] leading-tight text-slate-300">
+          <p className="mt-1.5 whitespace-nowrap text-[10px] leading-tight text-slate-300">
             {prompt.remainingCount === 1
               ? `Manca solo ${prompt.nextPlayer.name}.`
-              : `Mancano ${prompt.remainingCount}. Prossimo: ${prompt.nextPlayer.name}.`}
+              : `Mancano ${prompt.remainingCount} compagni.`}
           </p>
 
           <div
@@ -124,7 +124,7 @@ export function CardRatingPromptBanner() {
           <button
             type="button"
             onClick={openNextPlayer}
-            className="mt-auto inline-flex w-full items-center justify-center gap-0.5 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 px-2 py-1.5 text-[11px] font-extrabold leading-none text-slate-950 shadow-lg shadow-amber-500/20 active:scale-[0.98]"
+            className="mt-2 inline-flex w-full items-center justify-center gap-0.5 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 px-2 py-1.5 text-[11px] font-extrabold leading-none text-slate-950 shadow-lg shadow-amber-500/20 active:scale-[0.98]"
           >
             Valuta ora <ChevronRight className="h-3.5 w-3.5 shrink-0" />
           </button>
@@ -136,7 +136,7 @@ export function CardRatingPromptBanner() {
         className="liquid-glass relative flex min-w-0 flex-col overflow-hidden rounded-[20px] border border-emerald-300/25 p-2.5"
       >
         <div className="pointer-events-none absolute -left-8 -top-10 h-24 w-24 rounded-full bg-emerald-400/20 blur-2xl" />
-        <div className="relative flex min-w-0 flex-1 flex-col">
+        <div className="relative flex min-w-0 flex-1 flex-col justify-center">
           <div className="flex items-start gap-2">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-emerald-300/35 bg-emerald-400/15 text-emerald-200">
               <Gamepad2 className="h-4 w-4" />
@@ -145,12 +145,12 @@ export function CardRatingPromptBanner() {
               <h3 className="whitespace-nowrap text-[11px] font-extrabold leading-none text-white">
                 Simulatore draft
               </h3>
-              <p className="mt-1 truncate text-[10px] font-bold leading-none text-emerald-200">Novità Beta 1.1</p>
+              <p className="mt-1 whitespace-nowrap text-[10px] font-bold leading-none text-emerald-200">Novità Beta 1.1</p>
             </div>
           </div>
 
-          <p className="mt-1.5 truncate text-[10px] leading-tight text-slate-300">
-            Completa le carte per sbloccarlo.
+          <p className="mt-1.5 whitespace-nowrap text-[10px] leading-tight text-slate-300">
+            Sbloccalo votando le carte
           </p>
 
           <div className="mt-1.5 flex h-1.5 items-center" aria-hidden="true">
@@ -165,7 +165,7 @@ export function CardRatingPromptBanner() {
           <button
             type="button"
             onClick={() => setScreenMode('simulator')}
-            className="mt-auto inline-flex w-full items-center justify-center gap-1 rounded-full border border-amber-300/35 bg-amber-400/15 px-2 py-1.5 text-[11px] font-extrabold leading-none text-amber-100 active:scale-[0.98]"
+            className="mt-2 inline-flex w-full items-center justify-center gap-1 rounded-full border border-amber-300/35 bg-amber-400/15 px-2 py-1.5 text-[11px] font-extrabold leading-none text-amber-100 active:scale-[0.98]"
             aria-label="Apri il Simulatore draft bloccato finché non completi le carte"
           >
             <Lock className="h-3.5 w-3.5 shrink-0" /> Apri simulatore
