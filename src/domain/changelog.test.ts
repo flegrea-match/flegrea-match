@@ -2,14 +2,21 @@ import { describe, expect, it } from 'vitest';
 import { CHANGELOG, LATEST_CHANGELOG_VERSION } from './changelog';
 
 describe('changelog', () => {
-  it('ha la Beta 1.0 come voce più recente con le novità principali', () => {
-    expect(LATEST_CHANGELOG_VERSION).toBe('Beta 1.0');
-    const titles = CHANGELOG[0].items.map((item) => item.title).join(' ');
+  it('ha la Beta 1.1 come voce più recente e la Beta 1.0 subito sotto', () => {
+    expect(LATEST_CHANGELOG_VERSION).toBe('Beta 1.1');
+    expect(CHANGELOG[1].version).toBe('Beta 1.0');
+    const latestTitles = CHANGELOG[0].items.map((item) => item.title).join(' ');
+    expect(latestTitles).toContain('Simulatore draft');
+    expect(latestTitles).toContain('Schermata intera');
+    const latestDescriptions = CHANGELOG[0].items.map((item) => item.description).join(' ');
+    expect(latestDescriptions).toContain('10-14 eventi');
+    expect(latestDescriptions).toContain('avatar del protagonista e icona');
+    const titles = CHANGELOG[1].items.map((item) => item.title).join(' ');
     expect(titles).toContain('Carte giocatore');
     expect(titles).toContain('Squadre equilibrate');
     expect(titles).toContain('Premi divertenti e pagella ironica');
     expect(titles).toContain('Carta speciale MVP');
-    const descriptions = CHANGELOG[0].items.map((item) => item.description).join(' ');
+    const descriptions = CHANGELOG[1].items.map((item) => item.description).join(' ');
     expect(descriptions).toContain('scheda giocatore in Classifiche');
     expect(descriptions).toContain('Profilo resta compatto');
     expect(descriptions).not.toContain('Profilo → Valuta compagni');

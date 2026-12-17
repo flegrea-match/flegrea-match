@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   FastForward,
   Gamepad2,
   Pause,
@@ -20,6 +21,7 @@ import {
   draftOptions,
   roleChemistry,
   simulateMatch,
+  simulationEventIcon,
   simulatorPlayerFromCard,
   type DraftPick,
   type SimulationEvent,
@@ -73,12 +75,12 @@ function DraftCard({
     <button
       type="button"
       onClick={onPick}
-      className={`simulator-draft-card min-w-0 rounded-[24px] border p-2.5 text-left shadow-xl transition active:scale-[0.97] ${tierClasses(player.overall)}`}
+      className={`simulator-draft-card min-w-0 rounded-[22px] border p-2 text-left shadow-xl transition active:scale-[0.97] ${tierClasses(player.overall)}`}
       aria-label={`Scegli ${player.name}, overall ${player.overall}, ${chemistryLabel(chemistry)}`}
     >
       <div className="flex items-start justify-between gap-1">
         <div>
-          <div className="text-[26px] font-black leading-none text-white">
+          <div className="text-[23px] font-black leading-none text-white">
             {player.overall}
             {player.provisional ? <span className="align-top text-sm">*</span> : null}
           </div>
@@ -88,17 +90,17 @@ function DraftCard({
           name={source.name}
           color={source.color}
           avatarUrl={source.avatarUrl}
-          className="h-14 w-14 border-2 border-white/25 text-lg"
+          className="h-11 w-11 border-2 border-white/25 text-base"
         />
       </div>
-      <div className="mt-2 truncate text-[13px] font-black uppercase tracking-tight text-white">{player.name}</div>
+      <div className="mt-1.5 truncate text-[12px] font-black uppercase tracking-tight text-white">{player.name}</div>
       <div className="mt-1 flex items-center justify-between gap-1 text-[10px] font-bold">
         <span className={chemistry >= 2 ? 'text-emerald-300' : chemistry === 1 ? 'text-amber-300' : 'text-rose-300'}>
           {chemistryLabel(chemistry)}
         </span>
         <span className="rounded-full bg-black/35 px-1.5 py-0.5 text-white">+{chemistry} intesa</span>
       </div>
-      <div className="mt-2 grid grid-cols-3 gap-x-1 gap-y-0.5 border-t border-white/15 pt-2 text-[10px] font-bold text-slate-200">
+      <div className="mt-1.5 grid grid-cols-3 gap-x-1 gap-y-0.5 border-t border-white/15 pt-1.5 text-[10px] font-bold text-slate-200">
         {mainStats.map(([key, value]) => (
           <span key={key} className="whitespace-nowrap">
             {value} {key}
@@ -124,7 +126,7 @@ function TeamColumn({
 }) {
   const assessment = assessTeam(picks, playersById);
   return (
-    <section className="min-w-0 rounded-[24px] border border-white/10 bg-black/25 p-2.5">
+    <section className="min-w-0 rounded-[22px] border border-white/10 bg-black/25 p-2">
       <div className="flex items-center justify-between gap-2">
         <h4 className={`truncate text-[12px] font-black uppercase tracking-wide ${side === 'bianchi' ? 'text-white' : 'text-slate-300'}`}>
           {title}
@@ -133,17 +135,17 @@ function TeamColumn({
           {assessment.rating} • {assessment.chemistry}/{assessment.maxChemistry}
         </span>
       </div>
-      <div className="mt-2 space-y-1.5">
+      <div className="mt-1.5 space-y-1">
         {SIMULATION_SLOTS.map((slot) => {
           const pick = picks.find((entry) => entry.slot === slot);
           const player = pick ? playersById.get(pick.playerId) : undefined;
           const source = pick ? sourceById.get(pick.playerId) : undefined;
           return (
-            <div key={slot} className="flex min-w-0 items-center gap-1.5 rounded-xl bg-white/[0.05] px-1.5 py-1">
+            <div key={slot} className="flex min-w-0 items-center gap-1.5 rounded-lg bg-white/[0.05] px-1.5 py-[3px]">
               <span className="w-8 shrink-0 text-[9px] font-black tracking-wide text-emerald-300">{slot}</span>
               {player && source ? (
                 <>
-                  <PlayerAvatar name={source.name} color={source.color} avatarUrl={source.avatarUrl} className="h-6 w-6 text-[10px]" />
+                  <PlayerAvatar name={source.name} color={source.color} avatarUrl={source.avatarUrl} className="h-5 w-5 text-[9px]" />
                   <span className="min-w-0 flex-1 truncate text-[11px] font-bold text-white">{player.name}</span>
                   <span className="text-[11px] font-black text-amber-200">{player.overall}</span>
                 </>
@@ -179,30 +181,39 @@ function SimulationEventCard({
   const secondary = event.secondaryPlayerId ? sourceById.get(event.secondaryPlayerId) : undefined;
   const protagonistName = event.playerName ?? protagonist?.name;
   const secondaryName = event.secondaryPlayerName ?? secondary?.name;
+  const eventIcon = simulationEventIcon(event.type);
 
   return (
     <article
-      className={`rounded-2xl border px-3 py-2.5 ${
+      className={`rounded-2xl border px-2.5 py-2 ${
         event.type === 'goal'
           ? 'border-emerald-300/50 bg-emerald-400/15'
           : 'border-white/10 bg-black/25'
       }`}
     >
-      <div className="flex items-start gap-3">
+      <div className="flex items-start gap-2.5">
         <div className="relative shrink-0" aria-hidden={!protagonistName}>
           {protagonistName ? (
             <PlayerAvatar
               name={protagonistName}
               color={protagonist?.color ?? 'from-emerald-400 to-cyan-500'}
               avatarUrl={protagonist?.avatarUrl}
-              className={`h-11 w-11 text-sm ${sideAvatarClasses(event.side)}`}
+              className={`h-10 w-10 text-sm ${sideAvatarClasses(event.side)}`}
             />
           ) : (
-            <div className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-full border-2 border-white/30 text-[9px] font-black text-white">
+            <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full border-2 border-white/30 text-[9px] font-black text-white">
               <span className="flex h-full flex-1 items-center justify-center bg-white text-slate-950">B</span>
               <span className="flex h-full flex-1 items-center justify-center bg-slate-950">N</span>
             </div>
           )}
+          <span
+            role="img"
+            aria-label={eventIcon.label}
+            title={eventIcon.label}
+            className="absolute -bottom-1.5 -left-1.5 flex h-6 w-6 items-center justify-center rounded-full border border-white/25 bg-slate-950 text-[13px] leading-none shadow-lg"
+          >
+            {eventIcon.emoji}
+          </span>
           {secondaryName && (
             <div
               className="absolute -bottom-1 -right-1 rounded-full bg-slate-950 p-[1px]"
@@ -212,7 +223,7 @@ function SimulationEventCard({
                 name={secondaryName}
                 color={secondary?.color ?? 'from-slate-400 to-slate-600'}
                 avatarUrl={secondary?.avatarUrl}
-                className={`h-5 w-5 text-[8px] ${sideAvatarClasses(event.secondarySide)}`}
+                className={`h-[18px] w-[18px] text-[8px] ${sideAvatarClasses(event.secondarySide)}`}
               />
             </div>
           )}
@@ -252,14 +263,14 @@ function SimulationEventCard({
               Tiro di {secondaryName} • {sideLabel(event.secondarySide)}
             </div>
           )}
-          <p className="mt-1 text-[12px] font-semibold leading-relaxed text-slate-100">{event.text}</p>
+          <p className="mt-0.5 text-[12px] font-semibold leading-snug text-slate-100">{event.text}</p>
         </div>
       </div>
     </article>
   );
 }
 
-export function MatchSimulator() {
+export function MatchSimulator({ onBack }: { onBack: () => void }) {
   const { friends, cardRatings, sortedMatches, now } = useBrotherhood();
   const activePlayers = useMemo(
     () => friends.filter((player) => !player.suspended && player.isProfileCompleted),
@@ -411,45 +422,73 @@ export function MatchSimulator() {
     setPhase('finished');
   };
 
+  const shellHeader = (
+    <header className="flex shrink-0 items-center gap-2.5 px-3 pb-2 pt-[calc(env(safe-area-inset-top)+32px)]">
+      <button
+        type="button"
+        onClick={onBack}
+        aria-label="Torna alle partite"
+        className="liquid-glass-subtle flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white transition-transform active:scale-95"
+      >
+        <ArrowLeft className="h-5 w-5" />
+      </button>
+      <div className="min-w-0 flex-1">
+        <h2 className="flex items-center gap-1.5 truncate text-[16px] font-black tracking-tight text-white">
+          <Sparkles className="h-4 w-4 shrink-0 text-emerald-300" /> Simulatore partita
+        </h2>
+        <p className="truncate text-[11px] font-semibold text-slate-400">
+          Foot Draft • 90 minuti in circa 40 secondi
+        </p>
+      </div>
+      <span className="shrink-0 rounded-full border border-emerald-300/30 bg-emerald-400/10 px-2.5 py-1 text-[10px] font-black text-emerald-200">
+        SOLO GIOCO
+      </span>
+    </header>
+  );
+
   if (activePlayers.length < 10) {
     return (
-      <section className="liquid-glass rounded-[30px] p-5 text-center">
-        <Gamepad2 className="mx-auto h-9 w-9 text-emerald-300" />
-        <h3 className="mt-2 text-base font-black text-white">Simulatore draft</h3>
-        <p className="mt-1 text-xs leading-relaxed text-slate-300">
-          Servono 10 membri attivi per draft e partita simulata. Ora ce ne sono {activePlayers.length}.
-        </p>
-      </section>
+      <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Simulatore draft">
+        {shellHeader}
+        <main className="min-h-0 flex-1 overflow-y-auto px-3 pb-[calc(env(safe-area-inset-bottom)+12px)] pt-1 no-scrollbar">
+          <section className="liquid-glass rounded-[26px] p-5 text-center">
+            <Gamepad2 className="mx-auto h-9 w-9 text-emerald-300" />
+            <h3 className="mt-2 text-base font-black text-white">Simulatore draft</h3>
+            <p className="mt-1 text-xs leading-relaxed text-slate-300">
+              Servono 10 membri attivi per draft e partita simulata. Ora ce ne sono {activePlayers.length}.
+            </p>
+          </section>
+        </main>
+      </div>
     );
   }
 
+  const isMatchPhase = phase === 'live' || phase === 'finished';
+
   return (
-    <section className="liquid-glass overflow-hidden rounded-[30px] p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-[0.16em] text-emerald-300">
-            <Sparkles className="h-3.5 w-3.5" /> Foot Draft
-          </p>
-          <h3 className="mt-1 text-lg font-black tracking-tight text-white">Simulatore partita</h3>
-          <p className="mt-0.5 text-[12px] leading-relaxed text-slate-400">
-            Draft delle carte, poi 90 minuti simulati in circa 40 secondi. Non tocca partite e statistiche reali.
-          </p>
-        </div>
-        <span className="shrink-0 rounded-full border border-emerald-300/30 bg-emerald-400/10 px-2.5 py-1 text-[10px] font-black text-emerald-200">
-          SOLO GIOCO
-        </span>
-      </div>
+    <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Simulatore draft">
+      {shellHeader}
+      <main
+        className={`min-h-0 flex-1 px-3 pb-[calc(env(safe-area-inset-bottom)+12px)] pt-1 ${
+          isMatchPhase ? 'flex flex-col overflow-hidden' : 'overflow-y-auto overscroll-contain no-scrollbar'
+        }`}
+      >
+        <section
+          className={`liquid-glass overflow-hidden rounded-[26px] p-3 ${
+            isMatchPhase ? 'flex min-h-0 flex-1 flex-col' : ''
+          }`}
+        >
 
       {phase === 'pool' && (
-        <div className="mt-4">
+        <div>
           <div className="flex items-center justify-between gap-2">
             <h4 className="text-sm font-black text-white">Pool da 10 giocatori</h4>
             <span className="text-[11px] font-bold text-slate-400">{effectivePoolIds.length}/10 scelti</span>
           </div>
           <p className="mt-1 text-[11px] text-slate-400">
-            Preselezionati convocati della prossima partita o primi membri attivi. Tocca per cambiarli.
+            Tocca per cambiare i 10 del pool.
           </p>
-          <div className="mt-3 grid grid-cols-2 gap-2">
+          <div className="mt-2 grid grid-cols-2 gap-1.5">
             {simulatorPlayers.map((player) => {
               const source = sourceById.get(player.id);
               const selected = effectivePoolIds.includes(player.id);
@@ -467,13 +506,13 @@ export function MatchSimulator() {
                           : effectivePoolIds,
                     )
                   }
-                  className={`flex min-w-0 items-center gap-2 rounded-2xl border px-2.5 py-2 text-left transition active:scale-[0.98] ${
+                  className={`flex min-w-0 items-center gap-2 rounded-2xl border px-2.5 py-1.5 text-left transition active:scale-[0.98] ${
                     selected
                       ? 'border-emerald-300/50 bg-emerald-400/15'
                       : 'border-white/10 bg-white/[0.04] opacity-65'
                   }`}
                 >
-                  <PlayerAvatar name={source.name} color={source.color} avatarUrl={source.avatarUrl} className="h-8 w-8 text-xs" />
+                  <PlayerAvatar name={source.name} color={source.color} avatarUrl={source.avatarUrl} className="h-7 w-7 text-xs" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[12px] font-black text-white">{player.name}</span>
                     <span className="text-[10px] font-bold text-slate-400">{player.role} • Overall {player.overall}{player.provisional ? '*' : ''}</span>
@@ -486,7 +525,7 @@ export function MatchSimulator() {
             type="button"
             disabled={effectivePoolIds.length !== 10}
             onClick={startDraft}
-            className="liquid-btn-emerald mt-4 flex w-full items-center justify-center gap-2 rounded-2xl py-3 text-sm font-black text-white disabled:opacity-40"
+            className="liquid-btn-emerald mt-3 flex w-full items-center justify-center gap-2 rounded-2xl py-2.5 text-sm font-black text-white disabled:opacity-40"
           >
             <Shuffle className="h-4 w-4" /> Inizia il draft
           </button>
@@ -502,23 +541,23 @@ export function MatchSimulator() {
       )}
 
       {phase === 'draft' && (
-        <div className="mt-4">
+        <div>
           <div className="grid grid-cols-3 gap-2 text-center">
-            <div className="rounded-2xl bg-black/25 px-2 py-2">
+            <div className="rounded-2xl bg-black/25 px-2 py-1.5">
               <div className="text-[10px] font-black uppercase tracking-wide text-slate-400">Slot</div>
               <div className="text-sm font-black text-white">{picks.length + 1}/5 • {currentSlot}</div>
             </div>
-            <div className="rounded-2xl bg-black/25 px-2 py-2">
+            <div className="rounded-2xl bg-black/25 px-2 py-1.5">
               <div className="text-[10px] font-black uppercase tracking-wide text-slate-400">Valutazione</div>
               <div className="text-sm font-black text-amber-200">{picks.length ? myAssessment.rating : '—'}</div>
             </div>
-            <div className="rounded-2xl bg-black/25 px-2 py-2">
+            <div className="rounded-2xl bg-black/25 px-2 py-1.5">
               <div className="text-[10px] font-black uppercase tracking-wide text-slate-400">Intesa</div>
               <div className="text-sm font-black text-emerald-300">{myAssessment.chemistry}/{myAssessment.maxChemistry}</div>
             </div>
           </div>
 
-          <div className="mt-3 flex items-center justify-between gap-2">
+          <div className="mt-2 flex items-center justify-between gap-2">
             <div>
               <h4 className="text-sm font-black text-white">Scegli il tuo {SLOT_LABEL[currentSlot].toLowerCase()}</h4>
               <p className="text-[11px] text-slate-400">Una carta tra tre. Gli altri restano nel pool.</p>
@@ -534,7 +573,7 @@ export function MatchSimulator() {
             )}
           </div>
 
-          <div className="mt-3 grid grid-cols-3 gap-2">
+          <div className="mt-2 grid grid-cols-3 gap-2">
             {options.map((player) => {
               const source = sourceById.get(player.id);
               return source ? (
@@ -543,23 +582,23 @@ export function MatchSimulator() {
             })}
           </div>
 
-          <div className="mt-3">
+          <div className="mt-2">
             <TeamColumn title="La tua squadra" side="bianchi" picks={picks} playersById={playersById} sourceById={sourceById} />
           </div>
-          <button type="button" onClick={() => setPhase('pool')} className="mt-3 w-full py-1 text-[11px] font-bold text-slate-400">
+          <button type="button" onClick={() => setPhase('pool')} className="mt-1.5 w-full py-0.5 text-[11px] font-bold text-slate-400">
             Cambia pool da 10
           </button>
         </div>
       )}
 
       {phase === 'manual' && (
-        <div className="mt-4">
+        <div>
           <div className="flex items-center justify-between">
             <h4 className="text-sm font-black text-white">Scegli i tuoi 5</h4>
             <span className="text-[11px] font-bold text-slate-400">{manualIds.length}/5</span>
           </div>
           <p className="mt-1 text-[11px] text-slate-400">Gli slot vengono assegnati automaticamente nel modo più sensato.</p>
-          <div className="mt-3 grid grid-cols-2 gap-2">
+          <div className="mt-2 grid grid-cols-2 gap-1.5">
             {pool.map((player) => {
               const source = sourceById.get(player.id);
               const selected = manualIds.includes(player.id);
@@ -569,11 +608,11 @@ export function MatchSimulator() {
                   key={player.id}
                   type="button"
                   onClick={() => toggleManual(player.id)}
-                  className={`flex min-w-0 items-center gap-2 rounded-2xl border px-2.5 py-2 text-left ${
+                  className={`flex min-w-0 items-center gap-2 rounded-2xl border px-2.5 py-1.5 text-left ${
                     selected ? 'border-emerald-300/50 bg-emerald-400/15' : 'border-white/10 bg-white/[0.04]'
                   }`}
                 >
-                  <PlayerAvatar name={source.name} color={source.color} avatarUrl={source.avatarUrl} className="h-8 w-8 text-xs" />
+                  <PlayerAvatar name={source.name} color={source.color} avatarUrl={source.avatarUrl} className="h-7 w-7 text-xs" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[12px] font-black text-white">{player.name}</span>
                     <span className="text-[10px] font-bold text-slate-400">{player.role} • {player.overall}</span>
@@ -586,7 +625,7 @@ export function MatchSimulator() {
             type="button"
             disabled={manualIds.length !== 5}
             onClick={confirmManual}
-            className="liquid-btn-emerald mt-4 w-full rounded-2xl py-3 text-sm font-black text-white disabled:opacity-40"
+            className="liquid-btn-emerald mt-3 w-full rounded-2xl py-2.5 text-sm font-black text-white disabled:opacity-40"
           >
             Conferma formazione
           </button>
@@ -597,15 +636,15 @@ export function MatchSimulator() {
       )}
 
       {(phase === 'ready' || phase === 'live' || phase === 'finished') && (
-        <div className="mt-4">
-          <div className="rounded-[26px] border border-white/10 bg-gradient-to-r from-white/[0.09] via-black/35 to-slate-500/[0.12] px-3 py-3 text-center">
+        <div className={isMatchPhase ? 'flex min-h-0 flex-1 flex-col' : ''}>
+          <div className="shrink-0 rounded-[24px] border border-white/10 bg-gradient-to-r from-white/[0.09] via-black/35 to-slate-500/[0.12] px-3 py-2.5 text-center">
             <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
               <div className="min-w-0">
                 <div className="truncate text-[12px] font-black uppercase tracking-wide text-white">Bianchi</div>
                 <div className="text-[10px] font-bold text-slate-400">{myAssessment.rating} • intesa {myAssessment.chemistry}</div>
               </div>
               <div>
-                <div className="text-[34px] font-black leading-none tracking-tight text-white">
+                <div className="text-[30px] font-black leading-none tracking-tight text-white">
                   {phase === 'ready' ? 'VS' : `${liveScore.bianchi} - ${liveScore.neri}`}
                 </div>
                 <div className="mt-1 text-[11px] font-black uppercase tracking-widest text-emerald-300">
@@ -618,20 +657,20 @@ export function MatchSimulator() {
               </div>
             </div>
             {phase !== 'ready' && (
-              <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/10">
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
                 <div className="h-full rounded-full bg-emerald-400 transition-[width] duration-100" style={{ width: `${Math.min(100, (minute / 90) * 100)}%` }} />
               </div>
             )}
           </div>
 
-          <div className="mt-3 grid grid-cols-2 gap-2">
+          <div className="mt-2 grid shrink-0 grid-cols-2 gap-2">
             <TeamColumn title="Bianchi • Tu" side="bianchi" picks={picks} playersById={playersById} sourceById={sourceById} />
             <TeamColumn title="Neri • Restanti" side="neri" picks={opponents} playersById={playersById} sourceById={sourceById} />
           </div>
 
           {phase === 'ready' && (
             <>
-              <button type="button" onClick={startSimulation} className="liquid-btn-emerald mt-4 flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-sm font-black text-white">
+              <button type="button" onClick={startSimulation} className="liquid-btn-emerald mt-3 flex w-full items-center justify-center gap-2 rounded-2xl py-2.5.5 text-sm font-black text-white">
                 <Play className="h-4 w-4" /> Simula partita
               </button>
               <div className="mt-2 grid grid-cols-2 gap-2">
@@ -646,11 +685,11 @@ export function MatchSimulator() {
           )}
 
           {phase === 'live' && (
-            <div className="mt-3 grid grid-cols-3 gap-2">
+            <div className="mt-2 grid shrink-0 grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => setPlaying((current) => !current)}
-                className="flex items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-white/[0.06] py-2.5 text-xs font-black text-white"
+                className="flex items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-white/[0.06] py-2 text-xs font-black text-white"
               >
                 {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
                 {playing ? 'Pausa' : 'Riprendi'}
@@ -658,14 +697,14 @@ export function MatchSimulator() {
               <button
                 type="button"
                 onClick={() => setSpeed((current) => (current === 1 ? 2 : 1))}
-                className="rounded-2xl border border-white/10 bg-white/[0.06] py-2.5 text-xs font-black text-white"
+                className="rounded-2xl border border-white/10 bg-white/[0.06] py-2 text-xs font-black text-white"
               >
                 Velocità {speed}x
               </button>
               <button
                 type="button"
                 onClick={skipToEnd}
-                className="flex items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-white/[0.06] py-2.5 text-xs font-black text-white"
+                className="flex items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-white/[0.06] py-2 text-xs font-black text-white"
               >
                 <FastForward className="h-4 w-4" /> Risultato
               </button>
@@ -673,7 +712,7 @@ export function MatchSimulator() {
           )}
 
           {result && phase !== 'ready' && (
-            <div ref={feedRef} className="mt-3 max-h-64 space-y-2 overflow-y-auto pr-1" aria-live="polite">
+            <div ref={feedRef} className="mt-2 min-h-[104px] flex-1 space-y-1.5 overflow-y-auto overscroll-contain pr-1 no-scrollbar" aria-live="polite">
               {[...visibleEvents].reverse().map((event) => (
                 <SimulationEventCard key={event.id} event={event} sourceById={sourceById} />
               ))}
@@ -681,7 +720,7 @@ export function MatchSimulator() {
           )}
 
           {phase === 'finished' && result && (
-            <div className="mt-4 rounded-[24px] border border-amber-300/30 bg-amber-400/10 p-3.5">
+            <div className="mt-2 shrink-0 rounded-[22px] border border-amber-300/30 bg-amber-400/10 p-3">
               <div className="flex items-center gap-2">
                 <Trophy className="h-5 w-5 text-amber-300" />
                 <h4 className="text-sm font-black text-white">
@@ -693,27 +732,27 @@ export function MatchSimulator() {
                 </h4>
               </div>
               {result.mvp && (
-                <p className="mt-2 text-[12px] font-bold text-amber-100">
+                <p className="mt-1.5 text-[12px] font-bold text-amber-100">
                   MVP simulato: {result.mvp.playerName} • voto {result.mvp.rating.toFixed(1).replace('.', ',')}
                 </p>
               )}
-              <div className="mt-2 text-[11px] leading-relaxed text-slate-300">
+              <div className="mt-1 text-[11px] leading-snug text-slate-300">
                 <span className="font-black text-white">Marcatori:</span>{' '}
                 {result.scorers.length
                   ? result.scorers.map((scorer) => `${scorer.minute}' ${scorer.playerName}`).join(' • ')
                   : 'nessun gol'}
               </div>
-              <div className="mt-3 grid grid-cols-4 gap-1.5 text-center text-[10px] font-bold text-slate-300">
-                <div className="rounded-xl bg-black/25 px-1 py-2">Tiri<br /><span className="text-[12px] font-black text-white">{result.stats.bianchi.shots}-{result.stats.neri.shots}</span></div>
-                <div className="rounded-xl bg-black/25 px-1 py-2">In porta<br /><span className="text-[12px] font-black text-white">{result.stats.bianchi.shotsOnTarget}-{result.stats.neri.shotsOnTarget}</span></div>
-                <div className="rounded-xl bg-black/25 px-1 py-2">Possesso<br /><span className="text-[12px] font-black text-white">{result.stats.bianchi.possession}-{result.stats.neri.possession}%</span></div>
-                <div className="rounded-xl bg-black/25 px-1 py-2">Parate<br /><span className="text-[12px] font-black text-white">{result.stats.bianchi.saves}-{result.stats.neri.saves}</span></div>
+              <div className="mt-2 grid grid-cols-4 gap-1.5 text-center text-[10px] font-bold text-slate-300">
+                <div className="rounded-xl bg-black/25 px-1 py-1.5">Tiri<br /><span className="text-[12px] font-black text-white">{result.stats.bianchi.shots}-{result.stats.neri.shots}</span></div>
+                <div className="rounded-xl bg-black/25 px-1 py-1.5">In porta<br /><span className="text-[12px] font-black text-white">{result.stats.bianchi.shotsOnTarget}-{result.stats.neri.shotsOnTarget}</span></div>
+                <div className="rounded-xl bg-black/25 px-1 py-1.5">Possesso<br /><span className="text-[12px] font-black text-white">{result.stats.bianchi.possession}-{result.stats.neri.possession}%</span></div>
+                <div className="rounded-xl bg-black/25 px-1 py-1.5">Parate<br /><span className="text-[12px] font-black text-white">{result.stats.bianchi.saves}-{result.stats.neri.saves}</span></div>
               </div>
-              <div className="mt-3 grid grid-cols-2 gap-2">
+              <div className="mt-2 grid grid-cols-2 gap-1.5">
                 <button type="button" onClick={startSimulation} className="liquid-btn-emerald flex items-center justify-center gap-1.5 rounded-2xl py-2.5 text-xs font-black text-white">
                   <RotateCcw className="h-4 w-4" /> Rigioca
                 </button>
-                <button type="button" onClick={startDraft} className="flex items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-white/[0.06] py-2.5 text-xs font-black text-white">
+                <button type="button" onClick={startDraft} className="flex items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-white/[0.06] py-2 text-xs font-black text-white">
                   <Users className="h-4 w-4" /> Cambia formazione
                 </button>
               </div>
@@ -721,6 +760,8 @@ export function MatchSimulator() {
           )}
         </div>
       )}
-    </section>
+        </section>
+      </main>
+    </div>
   );
 }

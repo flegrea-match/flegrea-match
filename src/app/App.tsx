@@ -7,6 +7,7 @@ import { LeaderboardScreen } from '../features/leaderboard/LeaderboardScreen';
 import { CreateMatchScreen } from '../features/matches/CreateMatchScreen';
 import { MatchDetailScreen } from '../features/matches/MatchDetailScreen';
 import { MatchesScreen } from '../features/matches/MatchesScreen';
+import { MatchSimulator } from '../features/matches/MatchSimulator';
 import { ResultScreen } from '../features/matches/ResultScreen';
 import { OnboardingScreen } from '../features/onboarding/OnboardingScreen';
 import { ProfileScreen } from '../features/profile/ProfileScreen';
@@ -20,7 +21,7 @@ import { useBrotherhood } from './useBrotherhood';
  * ogni schermata vive nella sua feature, lo stato nel provider.
  */
 function AppScreens() {
-  const { screenMode, activeTab, authReady, authUser, profileReady, resultMatch, profile, handleSignOut } = useBrotherhood();
+  const { screenMode, setScreenMode, activeTab, authReady, authUser, profileReady, resultMatch, profile, handleSignOut } = useBrotherhood();
   const loading = !authReady || (Boolean(authUser) && !profileReady);
 
   return (
@@ -50,6 +51,9 @@ function AppScreens() {
       {!loading && screenMode === 'createMatch' && <CreateMatchScreen />}
       {!loading && screenMode === 'result' && <ResultScreen key={resultMatch?.id ?? 'none'} />}
       {!loading && screenMode === 'admin' && <AdminSection />}
+      {!loading && screenMode === 'simulator' && (
+        <MatchSimulator onBack={() => setScreenMode('app')} />
+      )}
       {!loading && screenMode === 'app' && (
         <div className="relative z-10 flex-1 flex flex-col overflow-hidden">
           <TopBar />

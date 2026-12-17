@@ -9,7 +9,7 @@ export type Role = 'POR' | 'DIF' | 'EST' | 'CEN' | 'ATT';
 export type MatchMode = '5v5' | '8v8';
 export type MatchStatus = 'scheduled' | 'voting' | 'completed';
 export type RsvpStatus = 'in' | 'maybe' | 'out';
-export type ScreenMode = 'auth' | 'onboarding' | 'app' | 'admin' | 'matchDetail' | 'createMatch' | 'result' | 'suspended';
+export type ScreenMode = 'auth' | 'onboarding' | 'app' | 'admin' | 'matchDetail' | 'createMatch' | 'result' | 'simulator' | 'suspended';
 export type AppTab = 'home' | 'matches' | 'stats' | 'profile';
 export type StatSortKey = 'overall' | 'mediaVoto' | 'mediaFantavoto' | 'gol' | 'presenze';
 

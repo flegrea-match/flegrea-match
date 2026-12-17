@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import {
   CalendarDays,
   ChevronRight,
@@ -21,7 +20,6 @@ import {
 } from '../../domain/selection';
 import { getMatchPhase } from '../../domain/matchPhase';
 import type { MatchRecord } from '../../domain/types';
-import { MatchSimulator } from './MatchSimulator';
 
 const STATE_BADGE: Record<DerivedMatchStateKind, string> = {
   scheduled: 'bg-emerald-400/15 border-emerald-300/40 text-emerald-200',
@@ -112,7 +110,6 @@ function MatchListCard({ match, now }: { match: MatchRecord; now: number }) {
 
 export function MatchesScreen() {
   const { setScreenMode, sortedMatches, now } = useBrotherhood();
-  const [section, setSection] = useState<'real' | 'simulator'>('real');
 
   return (
     <div className="space-y-4">
@@ -120,9 +117,7 @@ export function MatchesScreen() {
         <div>
           <h2 className="text-base font-bold text-white">Partite</h2>
           <p className="mt-0.5 text-[12px] text-slate-400">
-            {section === 'real'
-              ? 'Dalla più recente alla più vecchia. Tocca una partita per formazione e pagelle.'
-              : 'Draft stile FIFA con le carte dei compagni, separato dalle partite reali.'}
+            Dalla più recente alla più vecchia. Tocca una partita per formazione e pagelle.
           </p>
         </div>
         <span className="shrink-0 rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-1 text-[11px] font-bold text-slate-300">
@@ -134,27 +129,22 @@ export function MatchesScreen() {
         <button
           type="button"
           role="tab"
-          aria-selected={section === 'real'}
-          onClick={() => setSection('real')}
-          className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-black transition ${section === 'real' ? 'bg-emerald-400 text-slate-950' : 'text-slate-300'}`}
+          aria-selected={true}
+          className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-400 py-2.5 text-xs font-black text-slate-950 transition"
         >
           <Users className="h-4 w-4" /> Partite reali
         </button>
         <button
           type="button"
           role="tab"
-          aria-selected={section === 'simulator'}
-          onClick={() => setSection('simulator')}
-          className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-black transition ${section === 'simulator' ? 'bg-emerald-400 text-slate-950' : 'text-slate-300'}`}
+          aria-selected={false}
+          onClick={() => setScreenMode('simulator')}
+          className="flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-black text-slate-300 transition active:scale-[0.98]"
         >
           <Gamepad2 className="h-4 w-4" /> Simulatore draft
         </button>
       </div>
 
-      {section === 'simulator' ? (
-        <MatchSimulator />
-      ) : (
-        <>
       <button
         type="button"
         onClick={() => setScreenMode('createMatch')}
@@ -185,8 +175,6 @@ export function MatchesScreen() {
             <MatchListCard key={match.id} match={match} now={now} />
           ))}
         </div>
-      )}
-        </>
       )}
     </div>
   );

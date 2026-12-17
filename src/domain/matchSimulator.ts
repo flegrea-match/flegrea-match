@@ -50,6 +50,39 @@ export type SimulationEventType =
   | 'half'
   | 'fulltime';
 
+export interface SimulationEventIcon {
+  emoji: string;
+  label: string;
+}
+
+/** Icona mostrata accanto ad avatar e frase nella telecronaca. */
+export function simulationEventIcon(type: SimulationEventType): SimulationEventIcon {
+  switch (type) {
+    case 'goal':
+      return { emoji: '⚽', label: 'Gol' };
+    case 'save':
+      return { emoji: '🧤', label: 'Parata' };
+    case 'post':
+      return { emoji: '🥅', label: 'Palo o traversa' };
+    case 'foul':
+      return { emoji: '🟨', label: 'Fallo' };
+    case 'yellow':
+      return { emoji: '🟨', label: 'Cartellino giallo' };
+    case 'injury':
+      return { emoji: '🩹', label: 'Infortunio' };
+    case 'fun':
+      return { emoji: '😂', label: 'Evento divertente' };
+    case 'chance':
+      return { emoji: '😂', label: 'Tiro divertente' };
+    case 'kickoff':
+      return { emoji: '⏱️', label: 'Calcio d’inizio' };
+    case 'half':
+      return { emoji: '⏱️', label: 'Fine primo tempo' };
+    case 'fulltime':
+      return { emoji: '⏱️', label: 'Fine partita' };
+  }
+}
+
 export interface SimulationEvent {
   id: string;
   minute: number;
@@ -342,14 +375,33 @@ function postText(shooter: SimulatorPlayer, random: () => number): string {
   ], random);
 }
 
-function chanceText(side: SimulationSide, shooter: SimulatorPlayer, random: () => number): string {
+function chanceText(
+  side: SimulationSide,
+  shooter: SimulatorPlayer,
+  random: () => number,
+  keeper?: SimulatorPlayer,
+): string {
   const team = side === 'bianchi' ? 'Bianchi' : 'Neri';
   return pickText([
+    `${shooter.name} ha tirato sulle stelle.`,
+    `${shooter.name} ha ucciso un piccione in aria.`,
+    `${shooter.name} manda la palla in orbita: rientro previsto domani mattina.`,
+    `${shooter.name} tira in curva verso il parcheggio: qualcuno vada a recuperarla.`,
+    `${shooter.name} ha colpito la luna.`,
+    `Tiro altissimo di ${shooter.name}: ${keeper?.name ?? 'il portiere'} guarda passare l’aereo.`,
     `${shooter.name} calcia altissimo: palla sparita in tribuna, qualcuno la sta ancora cercando.`,
     `Occasione ${team}: ${shooter.name} prova il dribbling, lascia un uomo sedere per terra, poi tira addosso al portiere.`,
     `${shooter.name} ci prova dal limite: palla fuori di poco e panchina già in piedi per niente.`,
     `${shooter.name} arriva al tiro stanchissimo: conclusione molle, quasi una carezza al pallone.`,
     `Contropiede ${team}, ${shooter.name} si allunga troppo la palla e l’azione muore sul più bello.`,
+    `${shooter.name} chiede il cambio dopo tre minuti: fiato finito, gambe già in sciopero.`,
+    `${shooter.name} calcia così forte che il pallone chiede scusa.`,
+    `${shooter.name} entra in scivolata e arriva direttamente negli spogliatoi.`,
+    `${shooter.name} colpisce di testa, ma il pallone era già passato da un pezzo.`,
+    `${shooter.name} esulta prima di tirare, poi sbaglia clamorosamente.`,
+    `${shooter.name} prova tunnel e sombrero insieme: palla persa e applausi ironici.`,
+    `${shooter.name} viene sostituito dal fiatone: entra in campo solo la stanchezza.`,
+    `${shooter.name} dribbla e inciampa sul pallone.`,
   ], random);
 }
 
@@ -371,6 +423,83 @@ function injuryText(player: SimulatorPlayer, random: () => number): string {
     `${player.name} ha finito il fiato: si appoggia alle ginocchia e dichiara forfait.`,
     `${player.name} sente tirare il polpaccio e lascia il campo prima di peggiorare le cose.`,
   ], random);
+}
+
+interface SpecificFunEvent {
+  side: SimulationSide;
+  player: SimulatorPlayer;
+  text: string;
+}
+
+function specificFunCandidates(
+  allPlaced: ReadonlyArray<{ slot: SimulationSlot; player: SimulatorPlayer; side: SimulationSide }>,
+): SpecificFunEvent[] {
+  const definitions: Array<{ matches: (name: string) => boolean; text: string }> = [
+    {
+      matches: (name) => name.includes('giugnostelia') || name.includes('giugno'),
+      text: 'Giugno, imperterrito, si mangia la maglietta.',
+    },
+    { matches: (name) => name.includes('broly'), text: 'Broly butta un bestemmione.' },
+    {
+      matches: (name) => name.includes('domenico'),
+      text: "Domenico punta l'avversario ma spedisce il pallone fuori.",
+    },
+    {
+      matches: (name) => name.includes('walter'),
+      text: 'Walter va dritto come un treno nelle piante.',
+    },
+    {
+      matches: (name) => name.includes('antonello') || name.includes('chioc'),
+      text: 'Antonello Chioc prova il tacco e finisce seduto a terra.',
+    },
+    {
+      matches: (name) => name.includes('tommaso'),
+      text: 'Tommaso parte in contropiede e dimentica il pallone indietro.',
+    },
+    {
+      matches: (name) => name.includes('pavent'),
+      text: 'Pavents chiama la palla, poi si sposta e la lascia passare.',
+    },
+  ];
+
+  return definitions.flatMap((definition) => {
+    const entry = allPlaced.find((candidate) =>
+      definition.matches(normalizedName(candidate.player)),
+    );
+    return entry ? [{ side: entry.side, player: entry.player, text: definition.text }] : [];
+  });
+}
+
+/**
+ * Minuti degli eventi giocatore: distribuiti nei due tempi, lontani
+ * dall'intervallo e con almeno cinque minuti tra un evento e l'altro.
+ * Così la telecronaca respira e non arriva a raffica.
+ */
+function spacedEventMinutes(count: number, random: () => number): number[] {
+  if (count <= 0) return [];
+  const firstHalfCount = Math.max(1, Math.round(count * 0.46));
+  const secondHalfCount = count - firstHalfCount;
+  const buildHalf = (halfCount: number, start: number, end: number): number[] => {
+    if (halfCount <= 0) return [];
+    if (halfCount === 1) return [Math.round(start + random() * (end - start))];
+    return Array.from({ length: halfCount }, (_, index) => {
+      const base = start + ((end - start) * index) / (halfCount - 1);
+      const jitter = (random() * 2 - 1) * 1.2;
+      return Math.round(Math.min(end, Math.max(start, base + jitter)));
+    });
+  };
+  return [...buildHalf(firstHalfCount, 5, 40), ...buildHalf(secondHalfCount, 50, 86)].sort(
+    (a, b) => a - b,
+  );
+}
+
+function shuffled<T>(items: readonly T[], random: () => number): T[] {
+  const copy = [...items];
+  for (let index = copy.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(random() * (index + 1));
+    [copy[index], copy[swapIndex]] = [copy[swapIndex], copy[index]];
+  }
+  return copy;
 }
 
 export function simulateMatch(input: {
@@ -398,6 +527,9 @@ export function simulateMatch(input: {
     ...placed.bianchi.map((entry) => ({ ...entry, side: 'bianchi' as SimulationSide })),
     ...placed.neri.map((entry) => ({ ...entry, side: 'neri' as SimulationSide })),
   ];
+
+  // L'infortunio resta raro. Il minuto viene assegnato insieme agli altri
+  // eventi, così anche lui rispetta le distanze della telecronaca.
   let injury: InjuryPlan | null = null;
   if (random() < 0.26 && allPlaced.length) {
     const special = allPlaced.filter((entry) => {
@@ -407,7 +539,7 @@ export function simulateMatch(input: {
     const candidates = special.length && random() < 0.72 ? special : allPlaced;
     const chosen = candidates[Math.floor(random() * candidates.length)];
     injury = {
-      minute: 18 + Math.floor(random() * 62),
+      minute: 0,
       side: chosen.side,
       player: chosen.player,
       text: injuryText(chosen.player, random),
@@ -422,129 +554,176 @@ export function simulateMatch(input: {
     const keeperEdge = assessments[other].goalkeeper - 68;
     const chemistryEdge = assessments[side].chemistry - assessments[other].chemistry;
     const injuryEdge = injury ? (injury.side === side ? -0.22 : 0.28) : 0;
-    return Math.min(3.15, Math.max(0.65, 1.55 + attackEdge * 0.035 - keeperEdge * 0.018 + chemistryEdge * 0.025 + injuryEdge));
+    return Math.min(
+      3.15,
+      Math.max(
+        0.65,
+        1.55 + attackEdge * 0.035 - keeperEdge * 0.018 + chemistryEdge * 0.025 + injuryEdge,
+      ),
+    );
   };
 
   const goalsTarget: Record<SimulationSide, number> = {
     bianchi: Math.min(5, poisson(expectedGoals('bianchi'), random)),
     neri: Math.min(5, poisson(expectedGoals('neri'), random)),
   };
+  // Tetto complessivo rarissimo da raggiungere: garantisce che anche una
+  // partita piena di gol resti dentro le 14 schede di telecronaca.
+  while (goalsTarget.bianchi + goalsTarget.neri > 8) {
+    if (goalsTarget.bianchi > goalsTarget.neri) goalsTarget.bianchi -= 1;
+    else if (goalsTarget.neri > goalsTarget.bianchi) goalsTarget.neri -= 1;
+    else if (random() < 0.5) goalsTarget.bianchi -= 1;
+    else goalsTarget.neri -= 1;
+  }
+
+  // Una sola frase specifica a partita: ruota tra i compagni presenti,
+  // invece di far comparire tutte le battute una dietro l'altra.
+  const funCandidates = specificFunCandidates(allPlaced);
+  const funEvent =
+    funCandidates.length && random() < 0.85
+      ? funCandidates[Math.floor(random() * funCandidates.length)]
+      : null;
+
+  const goalCount = goalsTarget.bianchi + goalsTarget.neri;
+  const reservedPlayerEvents = goalCount + (injury ? 1 : 0) + (funEvent ? 1 : 0);
+  // 11-14 schede totali, inclusi calcio d'inizio, intervallo e fischio finale.
+  const desiredTotalEvents = Math.min(
+    14,
+    Math.max(11 + Math.floor(random() * 4), reservedPlayerEvents + 3 + 1),
+  );
+  const extraEventCount = Math.max(0, desiredTotalEvents - 3 - reservedPlayerEvents);
+
+  type PlannedEvent =
+    | { kind: 'goal'; side: SimulationSide }
+    | { kind: 'extra' }
+    | { kind: 'injury' }
+    | { kind: 'fun' };
+  const plannedEvents = shuffled<PlannedEvent>(
+    [
+      ...Array.from({ length: goalsTarget.bianchi }, () => ({ kind: 'goal', side: 'bianchi' }) as PlannedEvent),
+      ...Array.from({ length: goalsTarget.neri }, () => ({ kind: 'goal', side: 'neri' }) as PlannedEvent),
+      ...(injury ? [{ kind: 'injury' } as PlannedEvent] : []),
+      ...(funEvent ? [{ kind: 'fun' } as PlannedEvent] : []),
+      ...Array.from({ length: extraEventCount }, () => ({ kind: 'extra' }) as PlannedEvent),
+    ],
+    random,
+  );
+  const eventMinutes = spacedEventMinutes(plannedEvents.length, random);
+
+  // Se la battuta riguarda proprio l'infortunato, deve uscire prima
+  // dell'infortunio: scambiamo i due slot pianificati.
+  if (injury && funEvent && injury.player.id === funEvent.player.id) {
+    const injuryIndex = plannedEvents.findIndex((event) => event.kind === 'injury');
+    const funIndex = plannedEvents.findIndex((event) => event.kind === 'fun');
+    if (injuryIndex >= 0 && funIndex > injuryIndex) {
+      [plannedEvents[injuryIndex], plannedEvents[funIndex]] = [
+        plannedEvents[funIndex],
+        plannedEvents[injuryIndex],
+      ];
+    }
+  }
+  if (injury) {
+    const injuryIndex = plannedEvents.findIndex((event) => event.kind === 'injury');
+    injury.minute = eventMinutes[injuryIndex] ?? 45;
+  }
 
   type RawEvent = Omit<SimulationEvent, 'id' | 'score'>;
   const rawEvents: RawEvent[] = [
     { minute: 1, type: 'kickoff', text: 'Calcio d’inizio: Bianchi contro Neri, si gioca!' },
   ];
+
+  // Le statistiche finali possono contare anche tiri non raccontati:
+  // la telecronaca mostra solo le azioni principali.
+  const backgroundStats = (): SimulationStats => ({
+    shots: 3 + Math.floor(random() * 4),
+    shotsOnTarget: 1 + Math.floor(random() * 2),
+    possession: 50,
+    fouls: 2 + Math.floor(random() * 5),
+    corners: 1 + Math.floor(random() * 4),
+    saves: 0,
+  });
   const stats: Record<SimulationSide, SimulationStats> = {
-    bianchi: { shots: 0, shotsOnTarget: 0, possession: 50, fouls: 0, corners: 0, saves: 0 },
-    neri: { shots: 0, shotsOnTarget: 0, possession: 50, fouls: 0, corners: 0, saves: 0 },
+    bianchi: backgroundStats(),
+    neri: backgroundStats(),
   };
   const playerPoints = new Map<string, number>();
   const addPoints = (playerId: string, points: number) =>
     playerPoints.set(playerId, (playerPoints.get(playerId) ?? 0) + points);
 
-  const usedMinutes = new Set<number>();
-  const nextMinute = (preferred?: number): number => {
-    let minute = preferred ?? 2 + Math.floor(random() * 88);
-    minute = Math.min(90, Math.max(2, minute));
-    while (usedMinutes.has(minute) && minute < 90) minute += 1;
-    while (usedMinutes.has(minute) && minute > 2) minute -= 1;
-    usedMinutes.add(minute);
-    return minute;
+  const eligibleEntries = (side: SimulationSide, minute: number) => {
+    const eligible = placed[side].filter((entry) => isAvailableAt(entry.player.id, minute));
+    return eligible.length ? eligible : placed[side];
   };
+  const pickShooter = (side: SimulationSide, minute: number): SimulatorPlayer =>
+    weightedPlayer(
+      eligibleEntries(side, minute).map((entry) => entry.player),
+      (player) => {
+        const slot = placed[side].find((entry) => entry.player.id === player.id)?.slot ?? 'CEN';
+        return shooterWeight(player, slot);
+      },
+      random,
+    );
 
-  (['bianchi', 'neri'] as SimulationSide[]).forEach((side) => {
-    const other: SimulationSide = side === 'bianchi' ? 'neri' : 'bianchi';
-    const keeper = placed[other].find((entry) => entry.slot === 'POR')?.player;
-    for (let goalIndex = 0; goalIndex < goalsTarget[side]; goalIndex += 1) {
-      const minute = nextMinute();
-      const eligible = placed[side].filter((entry) => isAvailableAt(entry.player.id, minute));
-      const scorerEntry = weightedPlayer(
-        (eligible.length ? eligible : placed[side]).map((entry) => entry.player),
-        (player) => {
-          const slot = placed[side].find((entry) => entry.player.id === player.id)?.slot ?? 'CEN';
-          return shooterWeight(player, slot);
-        },
-        random,
-      );
-      stats[side].shots += 1;
-      stats[side].shotsOnTarget += 1;
-      addPoints(scorerEntry.id, 3.2);
+  plannedEvents.forEach((planned, index) => {
+    const minute = eventMinutes[index];
+
+    if (planned.kind === 'goal') {
+      const scorer = pickShooter(planned.side, minute);
+      stats[planned.side].shots += 1;
+      stats[planned.side].shotsOnTarget += 1;
+      addPoints(scorer.id, 3.2);
       rawEvents.push({
         minute,
         type: 'goal',
-        side,
-        playerId: scorerEntry.id,
-        playerName: scorerEntry.name,
-        text: goalText(side, scorerEntry, random),
+        side: planned.side,
+        playerId: scorer.id,
+        playerName: scorer.name,
+        text: goalText(planned.side, scorer, random),
       });
-      void keeper;
+      return;
     }
 
-    const extraShots = 5 + Math.floor(random() * 6) + Math.round(Math.max(0, assessments[side].attack - 68) / 8);
-    for (let shotIndex = 0; shotIndex < extraShots; shotIndex += 1) {
-      const minute = nextMinute();
-      const eligible = placed[side].filter((entry) => isAvailableAt(entry.player.id, minute));
-      const shooter = weightedPlayer(
-        (eligible.length ? eligible : placed[side]).map((entry) => entry.player),
-        (player) => {
-          const slot = placed[side].find((entry) => entry.player.id === player.id)?.slot ?? 'CEN';
-          return shooterWeight(player, slot);
-        },
-        random,
-      );
-      const roll = random();
-      stats[side].shots += 1;
-      if (roll < 0.42 && keeper && isAvailableAt(keeper.id, minute)) {
-        stats[side].shotsOnTarget += 1;
-        stats[other].saves += 1;
-        addPoints(keeper.id, 0.75);
-        rawEvents.push({
-          minute,
-          type: 'save',
-          // Il protagonista della parata è il portiere; il tiratore è il secondo avatar.
-          side: other,
-          playerId: keeper.id,
-          playerName: keeper.name,
-          secondarySide: side,
-          secondaryPlayerId: shooter.id,
-          secondaryPlayerName: shooter.name,
-          text: saveText(shooter, keeper, random),
-        });
-        stats[side].corners += 1;
-      } else if (roll < 0.54) {
-        stats[side].shotsOnTarget += 1;
-        addPoints(shooter.id, 0.35);
-        rawEvents.push({
-          minute,
-          type: 'post',
-          side,
-          playerId: shooter.id,
-          playerName: shooter.name,
-          text: postText(shooter, random),
-        });
-      } else {
-        rawEvents.push({
-          minute,
-          type: 'chance',
-          side,
-          playerId: shooter.id,
-          playerName: shooter.name,
-          text: chanceText(side, shooter, random),
-        });
-      }
+    if (planned.kind === 'injury' && injury) {
+      rawEvents.push({
+        minute,
+        type: 'injury',
+        side: injury.side,
+        playerId: injury.player.id,
+        playerName: injury.player.name,
+        text: `${injury.text} ${injury.side === 'bianchi' ? 'Bianchi' : 'Neri'} restano in quattro e devono stringere i denti.`,
+      });
+      addPoints(injury.player.id, -0.5);
+      return;
     }
 
-    const fouls = 2 + Math.floor(random() * 5);
-    stats[side].fouls = fouls;
-    for (let foulIndex = 0; foulIndex < Math.min(3, fouls); foulIndex += 1) {
-      const minute = nextMinute();
-      const eligible = placed[side].filter((entry) => isAvailableAt(entry.player.id, minute));
+    if (planned.kind === 'fun' && funEvent) {
+      rawEvents.push({
+        minute,
+        type: 'fun',
+        side: funEvent.side,
+        playerId: funEvent.player.id,
+        playerName: funEvent.player.name,
+        text: funEvent.text,
+      });
+      return;
+    }
+
+    // Evento extra: una sola azione raccontata, scelta tra parata, palo,
+    // occasione e fallo. La squadra che attacca dipende da attacco/intesa.
+    const bianchiWeight =
+      50 + (assessments.bianchi.attack - assessments.neri.attack) * 0.8 +
+      (assessments.bianchi.chemistry - assessments.neri.chemistry) * 0.7;
+    const side: SimulationSide = random() * 100 < bianchiWeight ? 'bianchi' : 'neri';
+    const other: SimulationSide = side === 'bianchi' ? 'neri' : 'bianchi';
+    const roll = random();
+
+    if (roll < 0.12) {
       const offender = weightedPlayer(
-        (eligible.length ? eligible : placed[side]).map((entry) => entry.player),
+        eligibleEntries(side, minute).map((entry) => entry.player),
         (player) => (player.role === 'DIF' || player.role === 'CEN' ? 2.4 : 1),
         random,
       );
-      const yellow = random() < 0.28;
+      const yellow = random() < 0.35;
       rawEvents.push({
         minute,
         type: yellow ? 'yellow' : 'foul',
@@ -552,142 +731,68 @@ export function simulateMatch(input: {
         playerId: offender.id,
         playerName: offender.name,
         text: yellow
-          ? pickText([
-              `Cartellino giallo per ${offender.name}: intervento in ritardo e faccia da innocente poco credibile.`,
-              `${offender.name} entra come un treno merci: giallo inevitabile.`,
-            ], random)
-          : pickText([
-              `Fallo di ${offender.name}: punizione e proteste contenute, più o meno.`,
-              `${offender.name} trattiene l’avversario per la maglia: l’arbitro fischia ridendo.`,
-            ], random),
+          ? pickText(
+              [
+                `Cartellino giallo per ${offender.name}: intervento in ritardo e faccia da innocente poco credibile.`,
+                `${offender.name} entra come un treno merci: giallo inevitabile.`,
+              ],
+              random,
+            )
+          : pickText(
+              [
+                `Fallo di ${offender.name}: punizione e proteste contenute, più o meno.`,
+                `${offender.name} trattiene l’avversario per la maglia: tutti si fermano protestando e ridendo.`,
+              ],
+              random,
+            ),
       });
       if (yellow) addPoints(offender.id, -0.35);
+      return;
+    }
+
+    const shooter = pickShooter(side, minute);
+    const keeper = placed[other].find((entry) => entry.slot === 'POR')?.player;
+    stats[side].shots += 1;
+
+    if (roll < 0.5 && keeper && isAvailableAt(keeper.id, minute)) {
+      stats[side].shotsOnTarget += 1;
+      stats[other].saves += 1;
+      stats[side].corners += 1;
+      addPoints(keeper.id, 0.75);
+      rawEvents.push({
+        minute,
+        type: 'save',
+        // Il protagonista della parata è il portiere; il tiratore è il secondo avatar.
+        side: other,
+        playerId: keeper.id,
+        playerName: keeper.name,
+        secondarySide: side,
+        secondaryPlayerId: shooter.id,
+        secondaryPlayerName: shooter.name,
+        text: saveText(shooter, keeper, random),
+      });
+    } else if (roll < 0.62) {
+      stats[side].shotsOnTarget += 1;
+      addPoints(shooter.id, 0.35);
+      rawEvents.push({
+        minute,
+        type: 'post',
+        side,
+        playerId: shooter.id,
+        playerName: shooter.name,
+        text: postText(shooter, random),
+      });
+    } else {
+      rawEvents.push({
+        minute,
+        type: 'chance',
+        side,
+        playerId: shooter.id,
+        playerName: shooter.name,
+        text: chanceText(side, shooter, random, keeper),
+      });
     }
   });
-
-  if (injury) {
-    usedMinutes.add(injury.minute);
-    rawEvents.push({
-      minute: injury.minute,
-      type: 'injury',
-      side: injury.side,
-      playerId: injury.player.id,
-      playerName: injury.player.name,
-      text: `${injury.text} ${injury.side === 'bianchi' ? 'Bianchi' : 'Neri'} restano in quattro e devono stringere i denti.`,
-    });
-    addPoints(injury.player.id, -0.5);
-  }
-
-  const giugno = allPlaced.find((entry) => {
-    const name = normalizedName(entry.player);
-    return name.includes('giugnostelia') || name.includes('giugno');
-  });
-  if (giugno && random() < 0.72) {
-    const minute = nextMinute();
-    if (isAvailableAt(giugno.player.id, minute)) {
-      rawEvents.push({
-        minute,
-        type: 'fun',
-        side: giugno.side,
-        playerId: giugno.player.id,
-        playerName: giugno.player.name,
-        text: 'Giugno, imperterrito, si mangia la maglietta.',
-      });
-    }
-  }
-
-  const broly = allPlaced.find((entry) => normalizedName(entry.player).includes('broly'));
-  if (broly && random() < 0.72) {
-    const minute = nextMinute();
-    if (isAvailableAt(broly.player.id, minute)) {
-      rawEvents.push({
-        minute,
-        type: 'fun',
-        side: broly.side,
-        playerId: broly.player.id,
-        playerName: broly.player.name,
-        text: 'Broly butta un bestemmione.',
-      });
-    }
-  }
-
-  const domenico = allPlaced.find((entry) => normalizedName(entry.player).includes('domenico'));
-  if (domenico && random() < 0.72) {
-    const minute = nextMinute();
-    if (isAvailableAt(domenico.player.id, minute)) {
-      rawEvents.push({
-        minute,
-        type: 'fun',
-        side: domenico.side,
-        playerId: domenico.player.id,
-        playerName: domenico.player.name,
-        text: "Domenico punta l'avversario ma spedisce il pallone fuori.",
-      });
-    }
-  }
-
-  const walter = allPlaced.find((entry) => normalizedName(entry.player).includes('walter'));
-  if (walter && random() < 0.72) {
-    const minute = nextMinute();
-    if (isAvailableAt(walter.player.id, minute)) {
-      rawEvents.push({
-        minute,
-        type: 'fun',
-        side: walter.side,
-        playerId: walter.player.id,
-        playerName: walter.player.name,
-        text: 'Walter va dritto come un treno nelle piante.',
-      });
-    }
-  }
-
-  const antonelloChioc = allPlaced.find((entry) => {
-    const name = normalizedName(entry.player);
-    return name.includes('antonello') || name.includes('chioc');
-  });
-  if (antonelloChioc && random() < 0.72) {
-    const minute = nextMinute();
-    if (isAvailableAt(antonelloChioc.player.id, minute)) {
-      rawEvents.push({
-        minute,
-        type: 'fun',
-        side: antonelloChioc.side,
-        playerId: antonelloChioc.player.id,
-        playerName: antonelloChioc.player.name,
-        text: 'Antonello Chioc prova il tacco e finisce seduto a terra.',
-      });
-    }
-  }
-
-  const tommaso = allPlaced.find((entry) => normalizedName(entry.player).includes('tommaso'));
-  if (tommaso && random() < 0.72) {
-    const minute = nextMinute();
-    if (isAvailableAt(tommaso.player.id, minute)) {
-      rawEvents.push({
-        minute,
-        type: 'fun',
-        side: tommaso.side,
-        playerId: tommaso.player.id,
-        playerName: tommaso.player.name,
-        text: 'Tommaso parte in contropiede e dimentica il pallone indietro.',
-      });
-    }
-  }
-
-  const pavents = allPlaced.find((entry) => normalizedName(entry.player).includes('pavent'));
-  if (pavents && random() < 0.72) {
-    const minute = nextMinute();
-    if (isAvailableAt(pavents.player.id, minute)) {
-      rawEvents.push({
-        minute,
-        type: 'fun',
-        side: pavents.side,
-        playerId: pavents.player.id,
-        playerName: pavents.player.name,
-        text: 'Pavents chiama la palla, poi si sposta e la lascia passare.',
-      });
-    }
-  }
 
   const possessionEdge =
     (assessments.bianchi.midfield - assessments.neri.midfield) * 0.45 +

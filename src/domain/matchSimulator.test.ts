@@ -6,6 +6,7 @@ import {
   draftOptions,
   roleChemistry,
   simulateMatch,
+  simulationEventIcon,
   type DraftPick,
   type SimulatorPlayer,
 } from './matchSimulator.js';
@@ -101,6 +102,40 @@ describe('simulateMatch', () => {
     expect(first.mvp).not.toBeNull();
   });
 
+  it('mantiene la telecronaca tra 10 e 14 eventi distanziati', () => {
+    for (let seed = 1; seed <= 300; seed += 1) {
+      const result = simulateMatch({
+        bianchi: picks(['p1', 'p2', 'p3', 'p4', 'p5']),
+        neri: picks(['p6', 'p7', 'p8', 'p9', 'p10']),
+        players: pool,
+        seed,
+      });
+      expect(result.events.length).toBeGreaterThanOrEqual(10);
+      expect(result.events.length).toBeLessThanOrEqual(14);
+      const playerMinutes = result.events
+        .filter((event) => !['kickoff', 'half', 'fulltime'].includes(event.type))
+        .map((event) => event.minute);
+      playerMinutes.slice(1).forEach((minute, index) => {
+        expect(minute - playerMinutes[index]).toBeGreaterThanOrEqual(5);
+      });
+      expect(result.events.filter((event) => event.type === 'fun').length).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('assegna l’icona giusta a ogni tipo di evento', () => {
+    expect(simulationEventIcon('injury').emoji).toBe('🩹');
+    expect(simulationEventIcon('goal').emoji).toBe('⚽');
+    expect(simulationEventIcon('save').emoji).toBe('🧤');
+    expect(simulationEventIcon('post').emoji).toBe('🥅');
+    expect(simulationEventIcon('foul').emoji).toBe('🟨');
+    expect(simulationEventIcon('yellow').emoji).toBe('🟨');
+    expect(simulationEventIcon('fun').emoji).toBe('😂');
+    expect(simulationEventIcon('chance').emoji).toBe('😂');
+    expect(simulationEventIcon('kickoff').emoji).toBe('⏱️');
+    expect(simulationEventIcon('half').emoji).toBe('⏱️');
+    expect(simulationEventIcon('fulltime').emoji).toBe('⏱️');
+  });
+
   it('associa protagonista e squadra a ogni evento giocatore, con tiratore secondario nelle parate', () => {
     let sawSave = false;
     for (let seed = 1; seed <= 120; seed += 1) {
@@ -179,6 +214,21 @@ describe('simulateMatch', () => {
     expect(joined).toContain('Tommaso parte in contropiede e dimentica il pallone indietro.');
     expect(joined).toContain('Pavents chiama la palla, poi si sposta e la lascia passare.');
     expect(joined).toMatch(/rovesciata|sfondato la porta|piega la traversa|sedere per terra|stile Mertens|Superman|palla sparita in tribuna/);
+    expect(joined).toContain('ha tirato sulle stelle.');
+    expect(joined).toContain('ha ucciso un piccione in aria.');
+    expect(joined).toContain('manda la palla in orbita');
+    expect(joined).toContain('tira in curva verso il parcheggio');
+    expect(joined).toContain('ha colpito la luna.');
+    expect(joined).toContain('guarda passare l’aereo.');
+    expect(joined).toContain('chiede il cambio dopo tre minuti: fiato finito');
+    expect(joined).toContain('calcia così forte che il pallone chiede scusa.');
+    expect(joined).toContain('entra in scivolata e arriva direttamente negli spogliatoi.');
+    expect(joined).toContain('colpisce di testa, ma il pallone era già passato');
+    expect(joined).toContain('esulta prima di tirare, poi sbaglia clamorosamente.');
+    expect(joined).toContain('prova tunnel e sombrero insieme: palla persa');
+    expect(joined).toContain('viene sostituito dal fiatone');
+    expect(joined).toContain('dribbla e inciampa sul pallone.');
+    expect(joined.toLowerCase()).not.toContain('arbitro');
   });
 
   it('una squadra molto più forte segna di più su molte simulazioni', () => {

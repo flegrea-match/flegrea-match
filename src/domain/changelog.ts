@@ -16,14 +16,25 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: 'Beta 1.0',
-    title: 'Carte FIFA, squadre equilibrate, premi divertenti e carta MVP',
+    version: 'Beta 1.1',
+    title: 'Simulatore draft stile FIFA',
     items: [
       {
         title: 'Simulatore draft stile FIFA',
         description:
-          'In Partite trovi il Simulatore draft, separato dalle partite reali: scegli un pool di 10 compagni, per ogni slot scegli 1 carta tra 3 proposte guardando overall, ruolo e intesa, poi i 5 rimasti diventano i Neri. La partita simulata dura 90 minuti in circa 40 secondi, con telecronaca assurda e divertente e avatar del protagonista accanto a ogni frase (bordo bianco per i Bianchi, nero per i Neri; nelle parate avatar grande del portiere e piccolo del tiratore), gol in rovesciata, parate con la faccia, pali che tremano, infortuni rari e frasi specifiche dei compagni; puoi mettere pausa, andare a 2x o saltare al risultato. Non modifica statistiche, pagelle o database.',
+          'Da Partite apri il Simulatore draft: scegli un pool di 10 compagni, per ogni slot scegli 1 carta tra 3 proposte guardando overall, ruolo e intesa, poi i 5 rimasti diventano i Neri. La partita simulata dura 90 minuti in circa 40 secondi; puoi mettere pausa, andare a 2x o saltare al risultato. Non modifica statistiche, pagelle o database.',
       },
+      {
+        title: 'Schermata intera e telecronaca divertente',
+        description:
+          'Il simulatore si apre in una schermata separata a tutto schermo, con solo freccia indietro e contenuto del gioco, layout compatto e telecronaca a scroll interno. Gli eventi sono diradati: 10-14 eventi totali distanziati, con avatar del protagonista e icona accanto a ogni frase (⚽ gol, 🧤 parata, 🥅 palo/traversa, 🟨 fallo/cartellino, 🩹 infortunio, 😂 evento divertente, ⏱️ inizio/fine). Telecronaca assurda con gol in rovesciata, tiri sulle stelle, piccioni in aria, fiato finito, parate con la faccia, infortuni rari e frasi specifiche dei compagni, senza arbitro.',
+      },
+    ],
+  },
+  {
+    version: 'Beta 1.0',
+    title: 'Carte FIFA, squadre equilibrate, premi divertenti e carta MVP',
+    items: [
       {
         title: 'Carte giocatore stile FIFA',
         description:
