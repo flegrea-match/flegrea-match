@@ -3,6 +3,9 @@ import {
   moveInitialGuestToSlot,
   moveInitialPlayerToSlot,
   normalizeInitialMatchSetup,
+  placeInitialOccupantAtSlot,
+  removeInitialOccupant,
+  replaceInitialOccupant,
   setInitialGuestCount,
   toggleInitialAttendance,
 } from './createMatchSetup';
@@ -70,5 +73,42 @@ describe('formazione iniziale creazione partita', () => {
     expect(setup.guestSlotOverrides).toEqual({ 'guest-1': 'black-por' });
     expect(setup.slotOverrides).toEqual({ a: 'black-es' });
     expect(setup.roleOverrides).toEqual({ a: 'EST' });
+  });
+
+  it('dal campo posiziona disponibile segnandolo presente, rimuove e sostituisce', () => {
+    const input = { mode: '5v5' as const, creatorId: 'creator', activePlayerIds: active };
+    let setup = normalizeInitialMatchSetup({ ...input, guestCount: 1 });
+    setup = placeInitialOccupantAtSlot(setup, input, { kind: 'player', playerId: 'a' }, 'white-att');
+    expect(setup.attendanceIn).toEqual(['creator', 'a']);
+    expect(setup.slotOverrides).toEqual({ a: 'white-att' });
+    setup = placeInitialOccupantAtSlot(setup, input, { kind: 'guest', guestId: 'guest-1' }, 'black-por');
+    expect(setup.guestSlotOverrides).toEqual({ 'guest-1': 'black-por' });
+    setup = replaceInitialOccupant(
+      setup,
+      input,
+      { kind: 'player', playerId: 'a' },
+      { kind: 'player', playerId: 'b' },
+      'white-att',
+    );
+    expect(setup.attendanceIn).toEqual(['creator', 'b']);
+    expect(setup.slotOverrides).toEqual({ b: 'white-att' });
+    setup = removeInitialOccupant(setup, input, { kind: 'guest', guestId: 'guest-1' });
+    expect(setup.guestCount).toBe(0);
+    expect(setup.guestSlotOverrides).toEqual({});
+    setup = placeInitialOccupantAtSlot(setup, input, { kind: 'newGuest' }, 'black-att');
+    expect(setup.guestCount).toBe(1);
+    expect(setup.guestSlotOverrides).toEqual({ 'guest-1': 'black-att' });
+  });
+
+  it('rimuovendo un esterno rinumera gli altri senza perdere slot', () => {
+    const input = { mode: '5v5' as const, creatorId: 'creator', activePlayerIds: active };
+    let setup = normalizeInitialMatchSetup({
+      ...input,
+      guestCount: 3,
+      guestSlotOverrides: { 'guest-1': 'white-por', 'guest-2': 'white-att', 'guest-3': 'black-att' },
+    });
+    setup = removeInitialOccupant(setup, input, { kind: 'guest', guestId: 'guest-2' });
+    expect(setup.guestCount).toBe(2);
+    expect(setup.guestSlotOverrides).toEqual({ 'guest-1': 'white-por', 'guest-2': 'black-att' });
   });
 });

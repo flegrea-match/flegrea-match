@@ -66,6 +66,9 @@ describe('backup dati admin', () => {
           awardVotes: [{ id: 'u1', data: { voterUid: 'u1', choices: { goffo: 'u2' } } }],
         },
       ],
+      simulationResults: [
+        { id: 'u1_run1', data: { groupId: 'brotherhood', creatorUid: 'u1' } },
+      ],
       polls: [
         {
           id: 'p1',
@@ -75,7 +78,7 @@ describe('backup dati admin', () => {
         },
       ],
     });
-    expect(backup.backupVersion).toBe(3);
+    expect(backup.backupVersion).toBe(4);
     expect(backup.counts).toEqual({
       users: 1,
       avatarClaims: 1,
@@ -87,6 +90,7 @@ describe('backup dati admin', () => {
       carDrivers: 1,
       rideRequests: 1,
       cardRatings: 0,
+      simulationResults: 1,
     });
     expect(backup.excluded.join(' ')).toContain('pushSubscriptions');
   });

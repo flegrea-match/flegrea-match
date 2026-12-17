@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, Check, MapPin, Plus, Users } from 'lucide-react';
+import { ArrowLeft, MapPin, Move, Plus, RefreshCw, Trash2, Users, X } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { LocationChips } from '../../components/ui/LocationChips';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
@@ -8,9 +8,12 @@ import {
   moveInitialGuestToSlot,
   moveInitialPlayerToSlot,
   normalizeInitialMatchSetup,
+  placeInitialOccupantAtSlot,
+  removeInitialOccupant,
+  replaceInitialOccupant,
   setInitialGuestCount,
-  toggleInitialAttendance,
   type InitialMatchSetup,
+  type InitialOccupantChoice,
 } from '../../domain/createMatchSetup';
 import { isKnownFiveASideLocation } from '../../domain/locations';
 import { guestIdForIndex, type PitchOccupantRef } from '../../domain/matchRoles';
@@ -45,6 +48,12 @@ export function CreateMatchScreen() {
   const activePlayerIds = useMemo(() => activePlayers.map((player) => player.id), [activePlayers]);
   const [rawSetup, setRawSetup] = useState<InitialMatchSetup>(() => emptyInitialMatchSetup(creatorId));
   const [pendingOccupant, setPendingOccupant] = useState<PitchOccupantRef | null>(null);
+  const [picker, setPicker] = useState<{
+    slotId: string;
+    slotLabel: string;
+    mode: 'place' | 'actions' | 'replace';
+    current?: PitchOccupantRef;
+  } | null>(null);
   const setupInput = useMemo(
     () => ({ mode: newMatchMode, creatorId, activePlayerIds }),
     [activePlayerIds, creatorId, newMatchMode],
@@ -84,18 +93,56 @@ export function CreateMatchScreen() {
     finalMatchVotes: {},
   };
 
-  const unpositionedPlayers = selectedPlayers.filter((player) => !setup.slotOverrides[player.id]);
-  const unpositionedGuests = Array.from({ length: setup.guestCount }, (_, index) => index + 1)
-    .filter((guestIndex) => !setup.guestSlotOverrides[guestIdForIndex(guestIndex)]);
   const validPendingOccupant = pendingOccupant && (
     pendingOccupant.kind === 'player'
       ? setup.attendanceIn.includes(pendingOccupant.playerId)
       : pendingOccupant.guestIndex <= setup.guestCount
   ) ? pendingOccupant : null;
 
+  const pickerCurrent = picker?.current;
+  const attendanceAfterPickerRemoval =
+    picker?.mode === 'replace' && pickerCurrent?.kind === 'player' && pickerCurrent.playerId !== creatorId
+      ? setup.attendanceIn.length - 1
+      : setup.attendanceIn.length;
+  const capacityAfterPickerRemoval =
+    picker?.mode === 'replace' && pickerCurrent?.kind === 'guest'
+      ? getMemberCapacity(newMatchMode, Math.max(0, setup.guestCount - 1))
+      : capacity;
+  const availablePlayers = activePlayers.filter((player) => {
+    if (setup.slotOverrides[player.id]) return false;
+    if (setup.attendanceIn.includes(player.id)) return true;
+    return attendanceAfterPickerRemoval < capacityAfterPickerRemoval;
+  });
+  const availableGuests = Array.from({ length: setup.guestCount }, (_, index) => index + 1)
+    .filter((guestIndex) => !setup.guestSlotOverrides[guestIdForIndex(guestIndex)]);
+  const canAddGuestFromPicker =
+    newMatchMode === '5v5' &&
+    setup.guestCount < 5 &&
+    attendanceAfterPickerRemoval <=
+      getMemberCapacity(
+        newMatchMode,
+        setup.guestCount + 1 - (picker?.mode === 'replace' && pickerCurrent?.kind === 'guest' ? 1 : 0),
+      );
+  const pickerCurrentPlayer =
+    pickerCurrent?.kind === 'player'
+      ? activePlayers.find((player) => player.id === pickerCurrent.playerId)
+      : undefined;
+
+  const chooseFromPicker = (choice: InitialOccupantChoice) => {
+    if (!picker) return;
+    setRawSetup(
+      picker.mode === 'replace' && picker.current
+        ? replaceInitialOccupant(setup, setupInput, picker.current, choice, picker.slotId)
+        : placeInitialOccupantAtSlot(setup, setupInput, choice, picker.slotId),
+    );
+    setPicker(null);
+    setPendingOccupant(null);
+  };
+
   const changeMode = (mode: MatchMode) => {
     if (mode === newMatchMode) return;
     setPendingOccupant(null);
+    setPicker(null);
     setNewMatchMode(mode);
     setRawSetup((current) => normalizeInitialMatchSetup({
       mode,
@@ -252,7 +299,7 @@ export function CreateMatchScreen() {
                   <Users className="h-4 w-4 text-emerald-300" /> Chi viene e formazione
                 </h3>
                 <p className="mt-0.5 text-[11px] leading-snug text-slate-300/85">
-                  Scegli i presenti, poi tocca un giocatore o un esterno e uno slot libero.
+                  Tocca un + sul campo e scegli chi gioca lì: viene segnato presente.
                 </p>
               </div>
               <span className="shrink-0 rounded-full bg-emerald-400/15 px-2 py-1 text-[11px] font-extrabold text-emerald-200">
@@ -270,7 +317,7 @@ export function CreateMatchScreen() {
                       key={count}
                       type="button"
                       aria-pressed={setup.guestCount === count}
-                      onClick={() => { setPendingOccupant(null); setRawSetup(setInitialGuestCount(setup, setupInput, count)); }}
+                      onClick={() => { setPendingOccupant(null); setPicker(null); setRawSetup(setInitialGuestCount(setup, setupInput, count)); }}
                       className={`h-8 w-8 rounded-full border text-xs font-extrabold transition active:scale-95 ${
                         setup.guestCount === count
                           ? 'border-emerald-300 bg-emerald-400 text-slate-950'
@@ -284,98 +331,18 @@ export function CreateMatchScreen() {
               </div>
             )}
 
-            <div className="mt-3 grid grid-cols-2 gap-1.5">
-              {activePlayers.map((player) => {
-                const order = setup.attendanceIn.indexOf(player.id);
-                const selected = order >= 0;
-                const full = !selected && setup.attendanceIn.length >= capacity;
-                const isCreator = player.id === creatorId;
-                return (
-                  <button
-                    key={player.id}
-                    type="button"
-                    disabled={full}
-                    aria-pressed={selected}
-                    onClick={() => { setPendingOccupant(null); setRawSetup(toggleInitialAttendance(setup, setupInput, player.id)); }}
-                    className={`flex min-w-0 items-center gap-2 rounded-2xl border px-2 py-1.5 text-left transition active:scale-[0.98] disabled:opacity-35 ${
-                      selected
-                        ? 'border-emerald-300/60 bg-emerald-400/15 text-white'
-                        : 'border-white/10 bg-white/[0.04] text-slate-300'
-                    }`}
-                  >
-                    <PlayerAvatar
-                      name={player.name}
-                      color={player.color}
-                      avatarUrl={player.avatarUrl}
-                      className="h-8 w-8 text-[10px]"
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[11px] font-bold leading-tight">
-                        {player.name}{isCreator ? ' · tu' : ''}
-                      </span>
-                      <span className="block text-[10px] leading-tight text-slate-400">
-                        {player.favoriteRoles.join(' · ') || player.role}
-                      </span>
-                    </span>
-                    {selected && (
-                      <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-emerald-400 px-1 text-[10px] font-extrabold text-slate-950">
-                        {order + 1}
-                      </span>
-                    )}
-                    {selected && <Check className="h-3.5 w-3.5 shrink-0 text-emerald-300" />}
-                  </button>
-                );
-              })}
-            </div>
-            {setup.attendanceIn.length >= capacity && (
-              <p className="mt-2 text-center text-[11px] font-semibold text-emerald-200">
-                Posti membri pieni: per aggiungere qualcuno, togli prima un presente
-                {newMatchMode === '5v5' ? ' o riduci gli esterni.' : '.'}
-              </p>
-            )}
-
-            {(unpositionedPlayers.length > 0 || unpositionedGuests.length > 0) && (
-              <div className="mt-3 rounded-2xl border border-amber-300/25 bg-amber-400/10 p-2">
-                <p className="text-[11px] font-extrabold text-amber-100">
-                  Da posizionare: tocca un nome, poi uno slot libero sul campo
+            {validPendingOccupant && (
+              <div className="mt-3 flex items-center justify-between gap-2 rounded-2xl border border-amber-300/35 bg-amber-400/15 px-3 py-2">
+                <p className="text-[11px] font-bold text-amber-100">
+                  {validPendingOccupant.label} da spostare: tocca uno slot libero.
                 </p>
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {unpositionedPlayers.map((player) => {
-                    const selected = validPendingOccupant?.kind === 'player' && validPendingOccupant.playerId === player.id;
-                    return (
-                      <button
-                        key={player.id}
-                        type="button"
-                        aria-pressed={selected}
-                        onClick={() => setPendingOccupant(selected ? null : { kind: 'player', playerId: player.id, label: player.name })}
-                        className={`flex items-center gap-1.5 rounded-full border py-1 pl-1 pr-2 text-[11px] font-bold transition active:scale-95 ${selected ? 'border-amber-200 bg-amber-300 text-slate-950' : 'border-white/15 bg-white/5 text-white'}`}
-                      >
-                        <PlayerAvatar name={player.name} color={player.color} avatarUrl={player.avatarUrl} className="h-6 w-6 text-[9px]" />
-                        {player.name}
-                      </button>
-                    );
-                  })}
-                  {unpositionedGuests.map((guestIndex) => {
-                    const guestId = guestIdForIndex(guestIndex);
-                    const selected = validPendingOccupant?.kind === 'guest' && validPendingOccupant.guestId === guestId;
-                    return (
-                      <button
-                        key={guestId}
-                        type="button"
-                        aria-pressed={selected}
-                        onClick={() => setPendingOccupant(selected ? null : { kind: 'guest', guestId, guestIndex, label: `Esterno ${guestIndex}` })}
-                        className={`rounded-full border px-2.5 py-1.5 text-[11px] font-bold transition active:scale-95 ${selected ? 'border-amber-200 bg-amber-300 text-slate-950' : 'border-amber-300/30 bg-white/5 text-amber-100'}`}
-                      >
-                        Esterno {guestIndex}
-                      </button>
-                    );
-                  })}
-                </div>
-                {validPendingOccupant && (
-                  <p className="mt-1.5 text-[11px] font-semibold text-amber-100">
-                    {validPendingOccupant.label} selezionato: ora tocca uno slot libero.
-                  </p>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setPendingOccupant(null)}
+                  className="shrink-0 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-bold text-white active:scale-95"
+                >
+                  Annulla
+                </button>
               </div>
             )}
 
@@ -383,6 +350,7 @@ export function CreateMatchScreen() {
               <MatchPitch
                 compact
                 explicitOnly
+                hideFormationHint
                 pendingOccupant={validPendingOccupant}
                 onPendingSlot={(slotId) => {
                   if (!validPendingOccupant) return;
@@ -391,6 +359,12 @@ export function CreateMatchScreen() {
                     : moveInitialGuestToSlot(setup, setupInput, validPendingOccupant.guestId, slotId));
                   setPendingOccupant(null);
                 }}
+                onEmptySlotTap={(slotId, slotLabel) =>
+                  setPicker({ slotId, slotLabel, mode: 'place' })
+                }
+                onOccupantTap={(occupant, slotId, slotLabel) =>
+                  setPicker({ slotId, slotLabel, mode: 'actions', current: occupant })
+                }
                 match={previewMatch}
                 players={selectedPlayers}
                 currentUserId={creatorId}
@@ -408,7 +382,7 @@ export function CreateMatchScreen() {
               />
             </div>
             <p className="mt-2 text-center text-[11px] text-slate-400">
-              Chi resta “da posizionare” viene messo automaticamente negli slot rimasti dopo la pubblicazione; tutti potranno ancora spostarsi fino a fine partita.
+              Tocca un giocatore sul campo per spostarlo, sostituirlo o rimuoverlo. La formazione resta modificabile da tutti fino a fine partita.
             </p>
           </section>
 
@@ -422,6 +396,154 @@ export function CreateMatchScreen() {
           </button>
         </form>
       </main>
+      {picker && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 px-3 pb-[calc(env(safe-area-inset-bottom)+12px)] pt-[calc(env(safe-area-inset-top)+12px)] backdrop-blur-sm sm:items-center"
+          role="presentation"
+          onClick={() => setPicker(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={
+              picker.mode === 'actions'
+                ? `Azioni per ${picker.current?.label ?? 'giocatore'}`
+                : `Scegli chi gioca ${picker.slotLabel}`
+            }
+            className="liquid-glass max-h-[calc(var(--app-height)-env(safe-area-inset-top)-env(safe-area-inset-bottom)-24px)] w-[min(26rem,calc(100vw-24px))] overflow-y-auto overscroll-contain rounded-[28px] p-4"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-sm font-black text-white">
+                  {picker.mode === 'actions'
+                    ? picker.current?.label
+                    : picker.mode === 'replace'
+                      ? `Sostituisci ${picker.current?.label ?? ''}`
+                      : `Chi gioca ${picker.slotLabel}?`}
+                </h3>
+                <p className="mt-0.5 text-[11px] text-slate-400">
+                  {picker.mode === 'actions'
+                    ? `Posizione ${picker.slotLabel}`
+                    : 'Scegli un giocatore disponibile o un esterno.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setPicker(null)}
+                aria-label="Chiudi selettore giocatori"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/15 bg-slate-900/80 text-slate-200 active:scale-95"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {picker.mode === 'actions' && picker.current ? (
+              <div className="mt-4 space-y-2">
+                {pickerCurrentPlayer && (
+                  <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.05] p-3">
+                    <PlayerAvatar
+                      name={pickerCurrentPlayer.name}
+                      color={pickerCurrentPlayer.color}
+                      avatarUrl={pickerCurrentPlayer.avatarUrl}
+                      className="h-12 w-12 text-sm"
+                    />
+                    <span className="min-w-0 break-words text-sm font-black text-white">
+                      {pickerCurrentPlayer.name}
+                    </span>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingOccupant(picker.current ?? null);
+                    setPicker(null);
+                  }}
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl border border-emerald-300/40 bg-emerald-400/15 py-3 text-sm font-black text-emerald-100 active:scale-[0.98]"
+                >
+                  <Move className="h-4 w-4" /> Sposta
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPicker({ ...picker, mode: 'replace' })}
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl border border-white/15 bg-white/[0.06] py-3 text-sm font-black text-white active:scale-[0.98]"
+                >
+                  <RefreshCw className="h-4 w-4" /> Sostituisci
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (picker.current) {
+                      setRawSetup(removeInitialOccupant(setup, setupInput, picker.current));
+                    }
+                    setPicker(null);
+                    setPendingOccupant(null);
+                  }}
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl border border-rose-300/40 bg-rose-500/15 py-3 text-sm font-black text-rose-100 active:scale-[0.98]"
+                >
+                  <Trash2 className="h-4 w-4" /> Rimuovi
+                </button>
+              </div>
+            ) : (
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                {availablePlayers.map((player) => (
+                  <button
+                    key={player.id}
+                    type="button"
+                    onClick={() => chooseFromPicker({ kind: 'player', playerId: player.id })}
+                    className="flex min-w-0 items-center gap-2.5 rounded-2xl border border-white/10 bg-white/[0.05] p-2.5 text-left transition active:scale-[0.98]"
+                  >
+                    <PlayerAvatar
+                      name={player.name}
+                      color={player.color}
+                      avatarUrl={player.avatarUrl}
+                      className="h-10 w-10 shrink-0 text-xs"
+                    />
+                    <span className="min-w-0 break-words text-[13px] font-black leading-tight text-white">
+                      {player.name}{player.id === creatorId ? ' · tu' : ''}
+                    </span>
+                  </button>
+                ))}
+                {availableGuests.map((guestIndex) => (
+                  <button
+                    key={guestIdForIndex(guestIndex)}
+                    type="button"
+                    onClick={() => chooseFromPicker({ kind: 'guest', guestId: guestIdForIndex(guestIndex) })}
+                    className="flex min-w-0 items-center gap-2.5 rounded-2xl border border-amber-300/30 bg-amber-400/10 p-2.5 text-left transition active:scale-[0.98]"
+                  >
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-dashed border-amber-200/70 bg-amber-300/20 text-[10px] font-black text-amber-100">
+                      EST
+                    </span>
+                    <span className="min-w-0 break-words text-[13px] font-black leading-tight text-white">
+                      Esterno {guestIndex}
+                    </span>
+                  </button>
+                ))}
+                {canAddGuestFromPicker && (
+                  <button
+                    type="button"
+                    onClick={() => chooseFromPicker({ kind: 'newGuest' })}
+                    className="flex min-w-0 items-center gap-2.5 rounded-2xl border border-amber-300/30 bg-amber-400/10 p-2.5 text-left transition active:scale-[0.98]"
+                  >
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-dashed border-amber-200/70 bg-amber-300/20 text-amber-100">
+                      <Plus className="h-4 w-4" />
+                    </span>
+                    <span className="min-w-0 break-words text-[13px] font-black leading-tight text-white">
+                      Aggiungi esterno
+                    </span>
+                  </button>
+                )}
+                {availablePlayers.length === 0 && availableGuests.length === 0 && !canAddGuestFromPicker && (
+                  <p className="col-span-2 py-4 text-center text-xs font-semibold text-slate-300">
+                    Nessun giocatore disponibile per questa posizione.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

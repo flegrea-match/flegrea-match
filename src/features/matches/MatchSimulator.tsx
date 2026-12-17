@@ -31,6 +31,9 @@ import {
   type SimulatorPlayer,
 } from '../../domain/matchSimulator';
 import { computePlayerCard } from '../../domain/playerCard';
+import { buildStoredSimulationResult } from '../../domain/simulationStats';
+import { formatFantavoto } from '../../domain/fantavoto';
+import { voteBadgeClass } from '../../domain/voteColor';
 import { getSelectedPlayerIds } from '../../domain/selection';
 import type { Player } from '../../domain/types';
 
@@ -271,7 +274,7 @@ function SimulationEventCard({
 }
 
 export function MatchSimulator({ onBack }: { onBack: () => void }) {
-  const { friends, cardRatings, sortedMatches, now } = useBrotherhood();
+  const { friends, cardRatings, sortedMatches, now, authUser, handleSaveSimulationResult } = useBrotherhood();
   const activePlayers = useMemo(
     () => friends.filter((player) => !player.suspended && player.isProfileCompleted),
     [friends],
@@ -319,6 +322,9 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<1 | 2>(1);
   const feedRef = useRef<HTMLDivElement | null>(null);
+  const [runId, setRunId] = useState<string | null>(null);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const saveAttemptedRunId = useRef<string | null>(null);
 
   const validPoolIds = poolIds.filter((id) => sourceById.has(id));
   const effectivePoolIds = validPoolIds.length ? validPoolIds : initialPool;
@@ -365,10 +371,30 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
     feedRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   }, [visibleEvents.length]);
 
+  useEffect(() => {
+    if (phase !== 'finished' || !result || !runId || !authUser) return;
+    if (saveAttemptedRunId.current === runId) return;
+    saveAttemptedRunId.current = runId;
+    setSaveStatus('saving');
+    handleSaveSimulationResult(
+      buildStoredSimulationResult({
+        groupId: 'brotherhood',
+        creatorUid: authUser.uid,
+        runId,
+        result,
+      }),
+    )
+      .then(() => setSaveStatus('saved'))
+      .catch(() => setSaveStatus('error'));
+  }, [authUser, handleSaveSimulationResult, phase, result, runId, saveStatus]);
+
   const startDraft = () => {
     setPicks([]);
     setManualIds([]);
     setResult(null);
+    setRunId(null);
+    setSaveStatus('idle');
+    saveAttemptedRunId.current = null;
     setDraftSeed(Date.now());
     setPhase('draft');
   };
@@ -377,6 +403,9 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
     setPicks([]);
     setManualIds([]);
     setResult(null);
+    setRunId(null);
+    setSaveStatus('idle');
+    saveAttemptedRunId.current = null;
     setPhase('manual');
   };
 
@@ -410,6 +439,13 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
       seed: Date.now(),
     });
     setResult(simulation);
+    setRunId(
+      typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    );
+    setSaveStatus('idle');
+    saveAttemptedRunId.current = null;
     setMinute(0);
     setSpeed(1);
     setPlaying(true);
@@ -733,7 +769,7 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
               </div>
               {result.mvp && (
                 <p className="mt-1.5 text-[12px] font-bold text-amber-100">
-                  MVP simulato: {result.mvp.playerName} • voto {result.mvp.rating.toFixed(1).replace('.', ',')}
+                  MVP simulato: {result.mvp.playerName} • voto {result.mvp.rating.toFixed(1).replace('.', ',')} • FV {formatFantavoto(result.mvp.fantavoto)}
                 </p>
               )}
               <div className="mt-1 text-[11px] leading-snug text-slate-300">
@@ -741,6 +777,63 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
                 {result.scorers.length
                   ? result.scorers.map((scorer) => `${scorer.minute}' ${scorer.playerName}`).join(' • ')
                   : 'nessun gol'}
+              </div>
+              <div className="mt-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h5 className="text-[11px] font-black uppercase tracking-wide text-white">Pagelle simulate</h5>
+                  <span className="text-[10px] font-bold text-slate-300">
+                    {saveStatus === 'saving'
+                      ? 'Salvataggio classifica…'
+                      : saveStatus === 'saved'
+                        ? 'Classifica Simulatore aggiornata'
+                        : saveStatus === 'error'
+                          ? 'Salvataggio non riuscito'
+                          : 'Classifica Simulatore separata'}
+                  </span>
+                </div>
+                <div className="mt-1 grid grid-cols-2 gap-1">
+                  {[...result.playerLines]
+                    .sort((a, b) => b.fantavoto - a.fantavoto || b.vote - a.vote)
+                    .map((line) => {
+                      const source = sourceById.get(line.playerId);
+                      return (
+                        <div key={line.playerId} className="flex min-w-0 items-center gap-1.5 rounded-xl bg-black/25 px-1.5 py-1">
+                          {source && (
+                            <PlayerAvatar name={source.name} color={source.color} avatarUrl={source.avatarUrl} className="h-5 w-5 shrink-0 text-[9px]" />
+                          )}
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[10px] font-black text-white">
+                              {line.isMvp ? '🏆 ' : ''}{line.playerName}
+                            </span>
+                            <span className="block truncate text-[9px] font-bold text-slate-400">
+                              {line.side === 'bianchi' ? 'Bianchi' : 'Neri'} • {line.slot}
+                              {line.goals ? ` • ${line.goals} gol` : ''}
+                              {line.ownGoals ? ` • ${line.ownGoals} autogol` : ''}
+                              {line.spectacularSaves ? ` • ${line.spectacularSaves} parate` : ''}
+                              {line.injured ? ' • 🩹' : ''}
+                            </span>
+                          </span>
+                          <span className={`shrink-0 rounded-lg border px-1.5 py-0.5 text-[10px] font-black ${voteBadgeClass(line.fantavoto)}`}>
+                            {line.vote.toFixed(1).replace('.', ',')} • FV {formatFantavoto(line.fantavoto)}
+                          </span>
+                        </div>
+                      );
+                    })}
+                </div>
+                {saveStatus === 'error' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      saveAttemptedRunId.current = null;
+                      setSaveStatus('idle');
+                      // Forza un nuovo tentativo dell'effetto di salvataggio.
+                      setRunId((current) => current);
+                    }}
+                    className="mt-1.5 w-full rounded-xl border border-rose-300/40 bg-rose-500/15 py-1.5 text-[11px] font-black text-rose-100"
+                  >
+                    Riprova salvataggio classifica
+                  </button>
+                )}
               </div>
               <div className="mt-2 grid grid-cols-4 gap-1.5 text-center text-[10px] font-bold text-slate-300">
                 <div className="rounded-xl bg-black/25 px-1 py-1.5">Tiri<br /><span className="text-[12px] font-black text-white">{result.stats.bianchi.shots}-{result.stats.neri.shots}</span></div>

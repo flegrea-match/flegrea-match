@@ -22,7 +22,12 @@ export const CHANGELOG: ChangelogEntry[] = [
       {
         title: 'Simulatore draft stile FIFA',
         description:
-          'Da Partite apri il Simulatore draft: scegli un pool di 10 compagni, per ogni slot scegli 1 carta tra 3 proposte guardando overall, ruolo e intesa, poi i 5 rimasti diventano i Neri. La partita simulata dura 90 minuti in circa 40 secondi; puoi mettere pausa, andare a 2x o saltare al risultato. Non modifica statistiche, pagelle o database.',
+          'Da Partite apri il Simulatore draft: scegli un pool di 10 compagni, per ogni slot scegli 1 carta tra 3 proposte guardando overall, ruolo e intesa, poi i 5 rimasti diventano i Neri. La partita simulata dura 90 minuti in circa 40 secondi; puoi mettere pausa, andare a 2x o saltare al risultato. A fine simulazione salva solo voti e fantavoti nella Classifica Simulatore separata, senza modificare statistiche o pagelle reali.',
+      },
+      {
+        title: 'Classifica Simulatore separata',
+        description:
+          'In Classifiche trovi le tab Reali e Simulatore. Il simulatore assegna a ogni giocatore in campo un voto coerente con prestazione, gol, autogol, parate e infortunio, poi calcola il fantavoto con la stessa formula reale (gol +0,25 max +3, MVP +0,50, parata clamorosa del portiere fisso +0,25, autogol −0,50). La classifica simulata si ordina per Fantavoto, Media Voto, Gol o Presenze simulate e la scheda giocatore mostra lo storico simulato; niente vittorie/pareggi/sconfitte e nessun impatto sulle statistiche reali.',
       },
       {
         title: 'Presenti e formazione già alla creazione',

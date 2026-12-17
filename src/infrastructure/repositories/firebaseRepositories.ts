@@ -107,6 +107,11 @@ import { canEditYoutubeLinks, sanitizeYoutubeLinks } from '../../domain/youtubeL
 import { sanitizeAwardChoices } from '../../domain/awardVotes';
 import { normalizeInitialMatchSetup } from '../../domain/createMatchSetup';
 import {
+  simulationResultDocumentId,
+  type StoredSimulationResult,
+} from '../../domain/simulationStats';
+import { SIMULATION_SLOTS, type SimulationSlot } from '../../domain/matchSimulator';
+import {
   buildBackup,
   serializeBackupDocument,
   shouldIncludeMatchVotes,
@@ -369,6 +374,64 @@ function mapCardRating(snapshot: QueryDocumentSnapshot<DocumentData>): CardRatin
   const validated = validateCardRatingValues(kind, rawValues);
   if (!validated.ok) return null;
   return { id: snapshot.id, groupId: stringValue(data.groupId, 'brotherhood'), voterUid, targetUid, kind, values: validated.values };
+}
+
+function simulationSlotRecord(value: unknown): Record<string, SimulationSlot> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, SimulationSlot] =>
+        (SIMULATION_SLOTS as readonly string[]).includes(entry[1] as string),
+    ),
+  );
+}
+
+function mapSimulationResult(
+  snapshot: QueryDocumentSnapshot<DocumentData>,
+): StoredSimulationResult | null {
+  const data = snapshot.data();
+  const playerIds = stringArray(data.playerIds);
+  const bianchiPlayerIds = stringArray(data.bianchiPlayerIds);
+  const neriPlayerIds = stringArray(data.neriPlayerIds);
+  const creatorUid = stringValue(data.creatorUid);
+  const runId = stringValue(data.runId);
+  if (
+    playerIds.length !== 10 ||
+    new Set(playerIds).size !== 10 ||
+    bianchiPlayerIds.length !== 5 ||
+    neriPlayerIds.length !== 5 ||
+    !creatorUid ||
+    !runId ||
+    snapshot.id !== simulationResultDocumentId(creatorUid, runId)
+  ) {
+    return null;
+  }
+  return {
+    id: snapshot.id,
+    groupId: stringValue(data.groupId, 'brotherhood'),
+    creatorUid,
+    runId,
+    seed: numberValue(data.seed),
+    scoreBianchi: numberValue(data.scoreBianchi),
+    scoreNeri: numberValue(data.scoreNeri),
+    bianchiPlayerIds,
+    neriPlayerIds,
+    playerIds,
+    slotsByPlayer: simulationSlotRecord(data.slotsByPlayer),
+    goalsByPlayer: numberRecord(data.goalsByPlayer),
+    ownGoalsByPlayer: numberRecord(data.ownGoalsByPlayer),
+    savesByPlayer: numberRecord(data.savesByPlayer),
+    spectacularSavesByPlayer: numberRecord(data.spectacularSavesByPlayer),
+    votesByPlayer: numberRecord(data.votesByPlayer),
+    fantavotiByPlayer: numberRecord(data.fantavotiByPlayer),
+    injuredPlayerIds: stringArray(data.injuredPlayerIds),
+    mvpPlayerId: stringValue(data.mvpPlayerId),
+    draftBianchiOverall: numberValue(data.draftBianchiOverall),
+    draftBianchiChemistry: numberValue(data.draftBianchiChemistry),
+    draftNeriOverall: numberValue(data.draftNeriOverall),
+    draftNeriChemistry: numberValue(data.draftNeriChemistry),
+    createdAtMs: timestampMs(data.createdAt),
+  };
 }
 
 function mapPlayer(snapshot: QueryDocumentSnapshot<DocumentData>): Player {
@@ -942,6 +1005,8 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           matchesSnapshot,
           pollsSnapshot,
           notificationEventsSnapshot,
+          simulationCreatedSnapshot,
+          simulationPlayedSnapshot,
         ] = await Promise.all([
           getDoc(doc(db, 'groups', 'brotherhood')),
           getDocs(query(collection(db, 'avatarClaims'), where('uid', '==', uid))),
@@ -951,6 +1016,8 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           getDocs(query(collection(db, 'matches'), where('groupId', '==', 'brotherhood'))),
           getDocs(query(collection(db, 'polls'), where('groupId', '==', 'brotherhood'))),
           getDocs(query(collection(db, 'notificationEvents'), where('uid', '==', uid))),
+          getDocs(query(collection(db, 'simulationResults'), where('creatorUid', '==', uid))),
+          getDocs(query(collection(db, 'simulationResults'), where('playerIds', 'array-contains', uid))),
         ]);
 
         const operations: Array<(batch: WriteBatch) => void> = [];
@@ -961,6 +1028,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           futureMatches: 0,
           openPolls: 0,
           carpoolDocuments: 0,
+          simulationResults: 0,
         };
 
         avatarClaimsSnapshot.docs.forEach((item) =>
@@ -982,6 +1050,17 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         );
         notificationEventsSnapshot.docs.forEach((item) =>
           operations.push((batch) => batch.delete(item.ref)),
+        );
+        // Classifica Simulatore separata: elimina le simulazioni
+        // create dal membro o in cui ha giocato, senza riferimenti orfani.
+        const simulationRefs = new Map(
+          [...simulationCreatedSnapshot.docs, ...simulationPlayedSnapshot.docs].map(
+            (item) => [item.ref.path, item.ref],
+          ),
+        );
+        summary.simulationResults = simulationRefs.size;
+        simulationRefs.forEach((ref) =>
+          operations.push((batch) => batch.delete(ref)),
         );
 
         if (groupSnapshot.exists()) {
@@ -3524,6 +3603,102 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
       },
     },
 
+    simulations: {
+      observeGroupSimulationResults(groupId, onChange, onError) {
+        const resultsQuery = query(
+          collection(getFirebaseDb(), 'simulationResults'),
+          where('groupId', '==', groupId),
+        );
+        return onSnapshot(
+          resultsQuery,
+          (snapshot) =>
+            onChange(
+              snapshot.docs
+                .flatMap((item) => {
+                  const result = mapSimulationResult(item);
+                  return result ? [result] : [];
+                })
+                .sort((a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0)),
+            ),
+          (error) => onError(asError(error)),
+        );
+      },
+      async saveSimulationResult(input) {
+        const actor = await currentActor();
+        if (actor.uid !== input.creatorUid) {
+          throw new Error('Puoi salvare solo le tue simulazioni.');
+        }
+        if (input.groupId !== 'brotherhood') throw new Error('Gruppo simulazione non valido.');
+        const playerIds = [...input.playerIds];
+        const bianchi = [...input.bianchiPlayerIds];
+        const neri = [...input.neriPlayerIds];
+        const maps = [
+          input.slotsByPlayer,
+          input.goalsByPlayer,
+          input.ownGoalsByPlayer,
+          input.savesByPlayer,
+          input.spectacularSavesByPlayer,
+          input.votesByPlayer,
+          input.fantavotiByPlayer,
+        ];
+        const sumFor = (ids: string[], map: Record<string, number>) =>
+          ids.reduce((sum, id) => sum + (map[id] ?? 0), 0);
+        if (
+          playerIds.length !== 10 ||
+          new Set(playerIds).size !== 10 ||
+          bianchi.length !== 5 ||
+          neri.length !== 5 ||
+          new Set([...bianchi, ...neri]).size !== 10 ||
+          ![...bianchi, ...neri].every((id) => playerIds.includes(id)) ||
+          !playerIds.includes(input.mvpPlayerId) ||
+          maps.some(
+            (map) =>
+              Object.keys(map).length !== 10 ||
+              !Object.keys(map).every((id) => playerIds.includes(id)),
+          ) ||
+          input.scoreBianchi !== sumFor(bianchi, input.goalsByPlayer) + sumFor(neri, input.ownGoalsByPlayer) ||
+          input.scoreNeri !== sumFor(neri, input.goalsByPlayer) + sumFor(bianchi, input.ownGoalsByPlayer) ||
+          playerIds.some((id) => {
+            const vote = input.votesByPlayer[id];
+            const fantavoto = input.fantavotiByPlayer[id];
+            return vote < 4 || vote > 10 || fantavoto < 0 || fantavoto > 20;
+          })
+        ) {
+          throw new Error('Risultato simulazione non coerente.');
+        }
+        const db = getFirebaseDb();
+        const profileIds = [...new Set([actor.uid, ...playerIds])];
+        const profileSnapshots = await Promise.all(
+          profileIds.map((uid) => getDoc(doc(db, 'users', uid))),
+        );
+        const profiles = profileSnapshots.map((snapshot, index) =>
+          snapshot.exists() ? mapProfile(profileIds[index], snapshot.data()) : null,
+        );
+        if (
+          profiles.some(
+            (profile) =>
+              !profile?.isProfileCompleted || profile.suspended || profile.groupId !== input.groupId,
+          )
+        ) {
+          throw new Error('Simulazione con membri non attivi: risultato non salvato.');
+        }
+        const ref = doc(
+          db,
+          'simulationResults',
+          simulationResultDocumentId(input.creatorUid, input.runId),
+        );
+        return runTransaction(db, async (transaction) => {
+          const existing = await transaction.get(ref);
+          if (existing.exists()) return false;
+          transaction.set(ref, {
+            ...input,
+            createdAt: serverTimestamp(),
+          });
+          return true;
+        });
+      },
+    },
+
     backup: {
       async exportGroupBackup(groupId) {
         const actor = await currentActor();
@@ -3531,7 +3706,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           throw new Error('Solo l’admin Domenico può scaricare il backup dati.');
         }
         const nowMs = Date.now();
-        const [users, avatarClaims, groups, matchDocs, pollDocs, cardRatingDocs] =
+        const [users, avatarClaims, groups, matchDocs, pollDocs, cardRatingDocs, simulationResultDocs] =
           await Promise.all([
             readBackupCollection(['users']),
             readBackupCollection(['avatarClaims']),
@@ -3539,6 +3714,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             readBackupCollection(['matches']),
             readBackupCollection(['polls']),
             readBackupCollection(['cardRatings']),
+            readBackupCollection(['simulationResults']),
           ]);
         const matches = await Promise.all(
           matchDocs
@@ -3573,6 +3749,9 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           matches,
           polls,
           cardRatings: cardRatingDocs.filter((rating) => rating.data.groupId === groupId),
+          simulationResults: simulationResultDocs.filter(
+            (result) => result.data.groupId === groupId,
+          ),
         });
       },
     },

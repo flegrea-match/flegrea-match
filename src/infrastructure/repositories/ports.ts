@@ -21,6 +21,7 @@ import type { PushEventInput, PushStatus } from '../../domain/push';
 import type { BalancedTeamsProposal } from '../../domain/balancedTeams';
 import type { CardRating, CardRatingKind, CardRatingValues } from '../../domain/playerCard';
 import type { AwardChoices, MatchAwardVote } from '../../domain/awardVotes';
+import type { StoredSimulationResult } from '../../domain/simulationStats';
 
 /**
  * Porte verso l'esterno. Stato e feature dipendono solo da queste
@@ -49,6 +50,7 @@ export interface AdminDeleteMemberSummary {
   futureMatches: number;
   openPolls: number;
   carpoolDocuments: number;
+  simulationResults: number;
 }
 
 export interface ProfileRepository {
@@ -299,6 +301,23 @@ export interface PushRepository {
   notify(event: PushEventInput): Promise<PushNotifyResult>;
 }
 
+export interface SimulationRepository {
+  /** Risultati simulati del gruppo, separati dalle partite reali. */
+  observeGroupSimulationResults(
+    groupId: string,
+    onChange: (results: StoredSimulationResult[]) => void,
+    onError: (error: Error) => void,
+  ): Unsubscribe;
+  /**
+   * Salva una simulazione completata una sola volta: id documento
+   * deterministico creatorUid_runId, rigioca con nuovo runId conta.
+   * Ritorna false se già salvata.
+   */
+  saveSimulationResult(
+    result: Omit<StoredSimulationResult, 'id' | 'createdAtMs'>,
+  ): Promise<boolean>;
+}
+
 export interface BackupRepository {
   /**
    * Solo admin: esporta i documenti grezzi del gruppo, incluse le
@@ -324,6 +343,7 @@ export interface Repositories {
   matches: MatchRepository;
   polls: PollRepository;
   cardRatings: CardRatingRepository;
+  simulations: SimulationRepository;
   backup: BackupRepository;
   push: PushRepository;
 }

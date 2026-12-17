@@ -1,10 +1,12 @@
+import { computeFantavoto } from './fantavoto.js';
 import type { PlayerCard } from './playerCard.js';
 import type { Role } from './types.js';
 
 /**
  * Simulatore partita stile FIFA/Foot Draft.
- * Logica pura e locale: nessun accesso a Firestore e nessuna
- * statistica reale viene letta o modificata dal motore.
+ * Logica pura: il motore non accede a Firestore e non modifica
+ * statistiche reali; a fine simulazione l'app può salvare solo il
+ * risultato aggregabile della Classifica Simulatore separata.
  */
 
 export const SIMULATION_SLOTS = ['POR', 'DIF', 'CEN', 'EST', 'ATT'] as const;
@@ -95,6 +97,10 @@ export interface SimulationEvent {
   secondarySide?: SimulationSide;
   secondaryPlayerId?: string;
   secondaryPlayerName?: string;
+  /** Gol segnato per gli avversari: protagonista e squadra restano suoi. */
+  ownGoal?: boolean;
+  /** Squadra a cui va il gol (diversa da side solo negli autogol). */
+  scoringSide?: SimulationSide;
   text: string;
   score: { bianchi: number; neri: number };
 }
@@ -108,13 +114,44 @@ export interface SimulationStats {
   saves: number;
 }
 
+export interface SimulationPlayerLine {
+  playerId: string;
+  playerName: string;
+  side: SimulationSide;
+  slot: SimulationSlot;
+  goals: number;
+  ownGoals: number;
+  saves: number;
+  /** Parate clamorose conteggiate nel fantavoto: solo portiere fisso. */
+  spectacularSaves: number;
+  injured: boolean;
+  /** Voto simulato 4-10 a mezzi voti, coerente con prestazione/eventi. */
+  vote: number;
+  /** Stessa formula reale: base + gol/MVP/parate clamorose - autogol. */
+  fantavoto: number;
+  isMvp: boolean;
+}
+
 export interface SimulationResult {
   seed: number;
   events: SimulationEvent[];
   score: { bianchi: number; neri: number };
-  scorers: Array<{ playerId: string; playerName: string; side: SimulationSide; minute: number }>;
+  scorers: Array<{
+    playerId: string;
+    playerName: string;
+    side: SimulationSide;
+    minute: number;
+    ownGoal?: boolean;
+  }>;
   stats: Record<SimulationSide, SimulationStats>;
-  mvp: { playerId: string; playerName: string; side: SimulationSide; rating: number } | null;
+  playerLines: SimulationPlayerLine[];
+  mvp: {
+    playerId: string;
+    playerName: string;
+    side: SimulationSide;
+    rating: number;
+    fantavoto: number;
+  } | null;
   assessments: Record<SimulationSide, TeamAssessment>;
 }
 
@@ -351,6 +388,15 @@ function goalText(side: SimulationSide, scorer: SimulatorPlayer, random: () => n
   ], random);
 }
 
+function ownGoalText(side: SimulationSide, player: SimulatorPlayer, random: () => number): string {
+  const team = side === 'bianchi' ? 'Bianchi' : 'Neri';
+  return pickText([
+    `AUTOGOL! ${player.name} la devia nella propria porta: gol per i ${team}, mani in testa e silenzio imbarazzato.`,
+    `AUTOGOL! ${player.name} prova a spazzare e la manda all’incrocio sbagliato. I ${team} ringraziano.`,
+    `AUTOGOL! Retropassaggio assassino di ${player.name}: il pallone rotola in rete e i ${team} esultano increduli.`,
+  ], random);
+}
+
 function saveText(shooter: SimulatorPlayer, keeper: SimulatorPlayer, random: () => number): string {
   const templates = [
     `${keeper.name} ha parato con la faccia! Rimane in piedi, ma lo sguardo dice tutto.`,
@@ -412,17 +458,35 @@ interface InjuryPlan {
   text: string;
 }
 
+/** Frasi generiche infortunio (icona 🩹), nome casuale del protagonista. */
+export function genericInjuryTexts(player: SimulatorPlayer): string[] {
+  return [
+    `${player.name} si ferma per i crampi: gambe di legno e richiesta immediata di cambio.`,
+    `${player.name} gira la caviglia e deve uscire zoppicando tra gli sfottò affettuosi.`,
+    `${player.name} ha finito il fiato: si appoggia alle ginocchia e dichiara forfait.`,
+    `${player.name} sente tirare il polpaccio e lascia il campo prima di peggiorare le cose.`,
+    `${player.name} sente tirare il polpaccio e chiede pietà.`,
+    `${player.name} atterra male: caviglia in vacanza.`,
+    `${player.name} prende una pallonata dove non batte il sole.`,
+    `${player.name} resta a terra: crampi, orgoglio ferito e zero fiato.`,
+  ];
+}
+
+/** Interventi killer generici (icona 🟨 fallo/cartellino), nome casuale. */
+export function killerTackleTexts(player: SimulatorPlayer): string[] {
+  return [
+    `Intervento da omicidio di ${player.name}: il pallone si salva, il compagno no.`,
+    `${player.name} falcia tutto: avversario, erba e dignità.`,
+    `${player.name} si butta in scivolata e resta incastrato nel campo.`,
+  ];
+}
+
 function injuryText(player: SimulatorPlayer, random: () => number): string {
   const name = normalizedName(player);
   if (name.includes('thomas')) return 'Thomas si è rotto il crociato! Esce tra gli applausi e le mani in testa di tutti.';
   if (name.includes('leone')) return 'Il Leone accusa un dolore al ginocchio.';
   if (name.includes('palumbo')) return 'Palumbo cade a faccia a terra e si rompe il naso.';
-  return pickText([
-    `${player.name} si ferma per i crampi: gambe di legno e richiesta immediata di cambio.`,
-    `${player.name} gira la caviglia e deve uscire zoppicando tra gli sfottò affettuosi.`,
-    `${player.name} ha finito il fiato: si appoggia alle ginocchia e dichiara forfait.`,
-    `${player.name} sente tirare il polpaccio e lascia il campo prima di peggiorare le cose.`,
-  ], random);
+  return pickText(genericInjuryTexts(player), random);
 }
 
 interface SpecificFunEvent {
@@ -649,6 +713,14 @@ export function simulateMatch(input: {
   const playerPoints = new Map<string, number>();
   const addPoints = (playerId: string, points: number) =>
     playerPoints.set(playerId, (playerPoints.get(playerId) ?? 0) + points);
+  const performance = new Map<string, number>();
+  const addPerformance = (playerId: string, points: number) =>
+    performance.set(playerId, (performance.get(playerId) ?? 0) + points);
+  const goalsByPlayer = new Map<string, number>();
+  const ownGoalsByPlayer = new Map<string, number>();
+  const savesByPlayer = new Map<string, number>();
+  const increment = (map: Map<string, number>, playerId: string) =>
+    map.set(playerId, (map.get(playerId) ?? 0) + 1);
 
   const eligibleEntries = (side: SimulationSide, minute: number) => {
     const eligible = placed[side].filter((entry) => isAvailableAt(entry.player.id, minute));
@@ -668,14 +740,47 @@ export function simulateMatch(input: {
     const minute = eventMinutes[index];
 
     if (planned.kind === 'goal') {
+      const otherSide: SimulationSide = planned.side === 'bianchi' ? 'neri' : 'bianchi';
+      // Autogol raro: il gol va alla squadra pianificata, ma il
+      // protagonista è un avversario e prende malus voto/fantavoto.
+      const isOwnGoal = random() < 0.08;
+      if (isOwnGoal) {
+        const ownScorer = weightedPlayer(
+          eligibleEntries(otherSide, minute).map((entry) => entry.player),
+          (player) => {
+            const slot = placed[otherSide].find((entry) => entry.player.id === player.id)?.slot;
+            return slot === 'DIF' ? 4 : slot === 'POR' ? 2.4 : slot === 'CEN' ? 1.6 : 0.7;
+          },
+          random,
+        );
+        stats[planned.side].shots += 1;
+        stats[planned.side].shotsOnTarget += 1;
+        increment(ownGoalsByPlayer, ownScorer.id);
+        addPoints(ownScorer.id, -1.2);
+        addPerformance(ownScorer.id, -0.75);
+        rawEvents.push({
+          minute,
+          type: 'goal',
+          side: otherSide,
+          scoringSide: planned.side,
+          ownGoal: true,
+          playerId: ownScorer.id,
+          playerName: ownScorer.name,
+          text: ownGoalText(planned.side, ownScorer, random),
+        });
+        return;
+      }
       const scorer = pickShooter(planned.side, minute);
       stats[planned.side].shots += 1;
       stats[planned.side].shotsOnTarget += 1;
+      increment(goalsByPlayer, scorer.id);
       addPoints(scorer.id, 3.2);
+      addPerformance(scorer.id, 0.62);
       rawEvents.push({
         minute,
         type: 'goal',
         side: planned.side,
+        scoringSide: planned.side,
         playerId: scorer.id,
         playerName: scorer.name,
         text: goalText(planned.side, scorer, random),
@@ -693,6 +798,7 @@ export function simulateMatch(input: {
         text: `${injury.text} ${injury.side === 'bianchi' ? 'Bianchi' : 'Neri'} restano in quattro e devono stringere i denti.`,
       });
       addPoints(injury.player.id, -0.5);
+      addPerformance(injury.player.id, -0.38);
       return;
     }
 
@@ -705,6 +811,7 @@ export function simulateMatch(input: {
         playerName: funEvent.player.name,
         text: funEvent.text,
       });
+      addPerformance(funEvent.player.id, -0.06);
       return;
     }
 
@@ -735,6 +842,7 @@ export function simulateMatch(input: {
               [
                 `Cartellino giallo per ${offender.name}: intervento in ritardo e faccia da innocente poco credibile.`,
                 `${offender.name} entra come un treno merci: giallo inevitabile.`,
+                ...killerTackleTexts(offender),
               ],
               random,
             )
@@ -742,10 +850,12 @@ export function simulateMatch(input: {
               [
                 `Fallo di ${offender.name}: punizione e proteste contenute, più o meno.`,
                 `${offender.name} trattiene l’avversario per la maglia: tutti si fermano protestando e ridendo.`,
+                ...killerTackleTexts(offender),
               ],
               random,
             ),
       });
+      addPerformance(offender.id, yellow ? -0.28 : -0.12);
       if (yellow) addPoints(offender.id, -0.35);
       return;
     }
@@ -758,7 +868,10 @@ export function simulateMatch(input: {
       stats[side].shotsOnTarget += 1;
       stats[other].saves += 1;
       stats[side].corners += 1;
+      increment(savesByPlayer, keeper.id);
       addPoints(keeper.id, 0.75);
+      addPerformance(keeper.id, 0.42);
+      addPerformance(shooter.id, -0.05);
       rawEvents.push({
         minute,
         type: 'save',
@@ -774,6 +887,7 @@ export function simulateMatch(input: {
     } else if (roll < 0.62) {
       stats[side].shotsOnTarget += 1;
       addPoints(shooter.id, 0.35);
+      addPerformance(shooter.id, 0.18);
       rawEvents.push({
         minute,
         type: 'post',
@@ -783,6 +897,7 @@ export function simulateMatch(input: {
         text: postText(shooter, random),
       });
     } else {
+      addPerformance(shooter.id, -0.09);
       rawEvents.push({
         minute,
         type: 'chance',
@@ -807,7 +922,7 @@ export function simulateMatch(input: {
 
   const score = { bianchi: 0, neri: 0 };
   const events = rawEvents.map((event, index) => {
-    if (event.type === 'goal' && event.side) score[event.side] += 1;
+    if (event.type === 'goal' && (event.scoringSide ?? event.side)) score[event.scoringSide ?? event.side as SimulationSide] += 1;
     return { ...event, id: `${input.seed}-${index}-${event.minute}-${event.type}`, score: { ...score } };
   });
   const scorers = events
@@ -815,19 +930,68 @@ export function simulateMatch(input: {
     .map((event) => ({
       playerId: event.playerId as string,
       playerName: event.playerName as string,
-      side: event.side as SimulationSide,
+      side: (event.scoringSide ?? event.side) as SimulationSide,
       minute: event.minute,
+      ownGoal: event.ownGoal,
     }));
 
-  const mvpCandidate = [...placed.bianchi, ...placed.neri]
-    .map((entry) => {
-      const side: SimulationSide = placed.bianchi.some((item) => item.player.id === entry.player.id)
-        ? 'bianchi'
-        : 'neri';
-      const points = (playerPoints.get(entry.player.id) ?? 0) + entry.player.overall / 100;
-      return { entry, side, points };
-    })
-    .sort((a, b) => b.points - a.points)[0];
+  const roundHalfVote = (value: number) =>
+    Math.min(10, Math.max(4, Math.round(value * 2) / 2));
+  const provisionalLines = allPlaced.map((entry) => {
+    const otherSide: SimulationSide = entry.side === 'bianchi' ? 'neri' : 'bianchi';
+    const conceded = score[otherSide];
+    const goalDifference = score[entry.side] - conceded;
+    let voteValue =
+      5.9 +
+      (entry.player.overall - 70) * 0.025 +
+      roleChemistry(entry.player, entry.slot) * 0.06 +
+      goalDifference * 0.08 +
+      (performance.get(entry.player.id) ?? 0) +
+      (random() * 0.7 - 0.35);
+    if (entry.slot === 'POR') voteValue += conceded === 0 ? 0.35 : -conceded * 0.12;
+    if (entry.slot === 'DIF') voteValue -= conceded * 0.05;
+    return {
+      entry,
+      vote: roundHalfVote(voteValue),
+      goals: goalsByPlayer.get(entry.player.id) ?? 0,
+      ownGoals: ownGoalsByPlayer.get(entry.player.id) ?? 0,
+      saves: savesByPlayer.get(entry.player.id) ?? 0,
+      performance: performance.get(entry.player.id) ?? 0,
+    };
+  });
+  const mvpLine = [...provisionalLines].sort(
+    (a, b) =>
+      b.vote - a.vote ||
+      b.goals - a.goals ||
+      b.performance - a.performance ||
+      b.entry.player.overall - a.entry.player.overall ||
+      a.entry.player.id.localeCompare(b.entry.player.id),
+  )[0];
+  const playerLines: SimulationPlayerLine[] = provisionalLines.map((line) => {
+    const isMvp = line.entry.player.id === mvpLine?.entry.player.id;
+    const spectacularSaves = line.entry.player.isFixedGoalkeeper ? line.saves : 0;
+    return {
+      playerId: line.entry.player.id,
+      playerName: line.entry.player.name,
+      side: line.entry.side,
+      slot: line.entry.slot,
+      goals: line.goals,
+      ownGoals: line.ownGoals,
+      saves: line.saves,
+      spectacularSaves,
+      injured: injury?.player.id === line.entry.player.id,
+      vote: line.vote,
+      fantavoto: computeFantavoto({
+        baseVote: line.vote,
+        goals: line.goals,
+        ownGoals: line.ownGoals,
+        isMvp,
+        spectacularSaves,
+      }).fantavoto,
+      isMvp,
+    };
+  });
+  const mvpPlayerLine = playerLines.find((line) => line.isMvp) ?? null;
 
   return {
     seed: input.seed,
@@ -835,12 +999,14 @@ export function simulateMatch(input: {
     score: { ...score },
     scorers,
     stats,
-    mvp: mvpCandidate
+    playerLines,
+    mvp: mvpPlayerLine
       ? {
-          playerId: mvpCandidate.entry.player.id,
-          playerName: mvpCandidate.entry.player.name,
-          side: mvpCandidate.side,
-          rating: Math.min(10, Math.round((6.4 + mvpCandidate.points * 0.55) * 10) / 10),
+          playerId: mvpPlayerLine.playerId,
+          playerName: mvpPlayerLine.playerName,
+          side: mvpPlayerLine.side,
+          rating: mvpPlayerLine.vote,
+          fantavoto: mvpPlayerLine.fantavoto,
         }
       : null,
     assessments,

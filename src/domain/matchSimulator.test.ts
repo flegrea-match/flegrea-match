@@ -4,6 +4,8 @@ import {
   assessTeam,
   assignBestSlots,
   draftOptions,
+  genericInjuryTexts,
+  killerTackleTexts,
   roleChemistry,
   simulateMatch,
   simulationEventIcon,
@@ -11,6 +13,7 @@ import {
   type SimulatorPlayer,
 } from './matchSimulator.js';
 import type { Role } from './types.js';
+import { computeFantavoto } from './fantavoto.js';
 
 function player(id: string, role: Role, overall = 70): SimulatorPlayer {
   return {
@@ -85,10 +88,10 @@ describe('simulateMatch', () => {
     const first = simulateMatch(input);
     const second = simulateMatch(input);
     expect(second).toEqual(first);
-    expect(first.events.filter((event) => event.type === 'goal' && event.side === 'bianchi')).toHaveLength(
+    expect(first.events.filter((event) => event.type === 'goal' && (event.scoringSide ?? event.side) === 'bianchi')).toHaveLength(
       first.score.bianchi,
     );
-    expect(first.events.filter((event) => event.type === 'goal' && event.side === 'neri')).toHaveLength(
+    expect(first.events.filter((event) => event.type === 'goal' && (event.scoringSide ?? event.side) === 'neri')).toHaveLength(
       first.score.neri,
     );
     expect(first.scorers).toHaveLength(first.score.bianchi + first.score.neri);
@@ -229,6 +232,76 @@ describe('simulateMatch', () => {
     expect(joined).toContain('viene sostituito dal fiatone');
     expect(joined).toContain('dribbla e inciampa sul pallone.');
     expect(joined.toLowerCase()).not.toContain('arbitro');
+  });
+
+  it('include frasi infortuni e interventi killer con icone coerenti', () => {
+    const sample = { ...pool[1], name: 'Walter' };
+    expect(genericInjuryTexts(sample)).toEqual(
+      expect.arrayContaining([
+        'Walter sente tirare il polpaccio e chiede pietà.',
+        'Walter atterra male: caviglia in vacanza.',
+        'Walter prende una pallonata dove non batte il sole.',
+        'Walter resta a terra: crampi, orgoglio ferito e zero fiato.',
+      ]),
+    );
+    expect(killerTackleTexts(sample)).toEqual([
+      'Intervento da omicidio di Walter: il pallone si salva, il compagno no.',
+      'Walter falcia tutto: avversario, erba e dignità.',
+      'Walter si butta in scivolata e resta incastrato nel campo.',
+    ]);
+    const all = [...genericInjuryTexts(sample), ...killerTackleTexts(sample)].join('\n');
+    expect(all).not.toContain('entra a gamba tesa');
+    expect(all).not.toContain('manda l’avversario in orbita');
+    expect(simulationEventIcon('injury')).toEqual({ emoji: '🩹', label: 'Infortunio' });
+    expect(simulationEventIcon('foul').emoji).toBe('🟨');
+    expect(simulationEventIcon('yellow').emoji).toBe('🟨');
+  });
+
+  it('assegna voto e fantavoto simulati a tutti con la formula reale', () => {
+    let sawOwnGoal = false;
+    let sawSpectacularSave = false;
+    for (let seed = 1; seed <= 500; seed += 1) {
+      const result = simulateMatch({
+        bianchi: picks(['p1', 'p2', 'p3', 'p4', 'p5']),
+        neri: picks(['p6', 'p7', 'p8', 'p9', 'p10']),
+        players: pool,
+        seed,
+      });
+      expect(result.playerLines).toHaveLength(10);
+      expect(new Set(result.playerLines.map((line) => line.playerId)).size).toBe(10);
+      expect(result.playerLines.filter((line) => line.isMvp)).toHaveLength(1);
+      expect(result.mvp?.playerId).toBe(result.playerLines.find((line) => line.isMvp)?.playerId);
+      result.playerLines.forEach((line) => {
+        expect(line.vote).toBeGreaterThanOrEqual(4);
+        expect(line.vote).toBeLessThanOrEqual(10);
+        expect((line.vote * 2) % 1).toBe(0);
+        expect(line.fantavoto).toBe(
+          computeFantavoto({
+            baseVote: line.vote,
+            goals: line.goals,
+            ownGoals: line.ownGoals,
+            isMvp: line.isMvp,
+            spectacularSaves: line.spectacularSaves,
+          }).fantavoto,
+        );
+        if (!pool.find((entry) => entry.id === line.playerId)?.isFixedGoalkeeper) {
+          expect(line.spectacularSaves).toBe(0);
+        }
+      });
+      const goals = (side: 'bianchi' | 'neri') =>
+        result.playerLines
+          .filter((line) => line.side === side)
+          .reduce((sum, line) => sum + line.goals, 0) +
+        result.playerLines
+          .filter((line) => line.side !== side)
+          .reduce((sum, line) => sum + line.ownGoals, 0);
+      expect(goals('bianchi')).toBe(result.score.bianchi);
+      expect(goals('neri')).toBe(result.score.neri);
+      sawOwnGoal ||= result.playerLines.some((line) => line.ownGoals > 0);
+      sawSpectacularSave ||= result.playerLines.some((line) => line.spectacularSaves > 0);
+    }
+    expect(sawOwnGoal).toBe(true);
+    expect(sawSpectacularSave).toBe(true);
   });
 
   it('una squadra molto più forte segna di più su molte simulazioni', () => {

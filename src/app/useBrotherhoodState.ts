@@ -40,6 +40,7 @@ import { computePlayerStats, rankPlayers, withPlayerHistories } from '../domain/
 import type { BalancedTeamsProposal } from '../domain/balancedTeams';
 import type { InitialMatchSetup } from '../domain/createMatchSetup';
 import type { CardRating, CardRatingKind, CardRatingValues } from '../domain/playerCard';
+import type { StoredSimulationResult } from '../domain/simulationStats';
 import type {
   AppTab,
   AuthUser,
@@ -138,6 +139,7 @@ export function useBrotherhoodState() {
   const [draftAwardChoices, setDraftAwardChoices] = useState<{ matchId: string; choices: AwardChoices } | null>(null);
   const [cardRatings, setCardRatings] = useState<CardRating[]>([]);
   const [cardRatingSaving, setCardRatingSaving] = useState(false);
+  const [simulationResults, setSimulationResults] = useState<StoredSimulationResult[]>([]);
 
   const [newMatchMode, setNewMatchMode] = useState<MatchMode>('5v5');
   const [newMatchDate, setNewMatchDate] = useState(todayIso());
@@ -202,6 +204,7 @@ export function useBrotherhoodState() {
             setAwardVotesByMatchId({});
             setDraftAwardChoices(null);
             setCardRatings([]);
+            setSimulationResults([]);
             setDraftVoteOverrides(null);
             setIsEditingProfile(false);
             hydratedProfileUid.current = null;
@@ -270,6 +273,15 @@ export function useBrotherhoodState() {
       ACTIVE_GROUP_ID,
       setCardRatings,
       (error) => setDataError(`Carte: ${error.message}`),
+    );
+  }, [authUid, isSuspended, profile?.isProfileCompleted]);
+
+  useEffect(() => {
+    if (!authUid || !profile?.isProfileCompleted || isSuspended) return undefined;
+    return repositories.simulations.observeGroupSimulationResults(
+      ACTIVE_GROUP_ID,
+      setSimulationResults,
+      (error) => setDataError(`Classifica Simulatore: ${error.message}`),
     );
   }, [authUid, isSuspended, profile?.isProfileCompleted]);
 
@@ -1945,7 +1957,7 @@ export function useBrotherhoodState() {
     runAdminAction(async () => {
       const summary = await repositories.profiles.adminDeleteMember(uid);
       triggerToast(
-        `${name} eliminato dall’app: avatar ${summary.avatarClaims}, valutazioni carta ${summary.cardRatings}, push ${summary.pushSubscriptions}, partite future ${summary.futureMatches}, sondaggi aperti ${summary.openPolls}. Elimina ora anche l’account in Firebase Console → Authentication.`,
+        `${name} eliminato dall’app: avatar ${summary.avatarClaims}, valutazioni carta ${summary.cardRatings}, push ${summary.pushSubscriptions}, partite future ${summary.futureMatches}, sondaggi aperti ${summary.openPolls}, simulazioni ${summary.simulationResults}. Elimina ora anche l’account in Firebase Console → Authentication.`,
       );
     }, 'Membro eliminato dall’app.');
   const handleAdminSendPasswordReset = (emailAddress: string) =>
@@ -1977,6 +1989,11 @@ export function useBrotherhoodState() {
       await repositories.matches.adminResetVotes(matchId, hours);
       await notifyPushBestEffort({ type: 'votingOpen', matchId });
     }, 'Voti azzerati e pagelle riaperte.');
+  const handleSaveSimulationResult = useCallback(
+    async (result: Omit<StoredSimulationResult, 'id' | 'createdAtMs'>) =>
+      repositories.simulations.saveSimulationResult(result),
+    [],
+  );
   const handleAdminExportBackup = async () => {
     if (!isAdmin) {
       triggerToast('Solo l’admin Domenico può scaricare il backup dati.');
@@ -2062,6 +2079,8 @@ export function useBrotherhoodState() {
     friends,
     cardRatings,
     cardRatingSaving,
+    simulationResults,
+    handleSaveSimulationResult,
     handleSaveCardRating,
     handleDeleteOwnCardRating,
     matches,
