@@ -1,4 +1,4 @@
-import { ChevronRight, Gamepad2, Lock, Sparkles, Star } from 'lucide-react';
+import { ChevronRight, Gamepad2, Lock, Star } from 'lucide-react';
 import { useMemo } from 'react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { getCardRatingPromptState } from '../../domain/cardRatingPrompt';
@@ -30,7 +30,7 @@ export function CardRatingPromptBanner() {
   if (!authUser) return null;
 
   const cardsComplete = !prompt;
-  const rowHeightClass = 'h-[124px]';
+  const rowHeightClass = 'h-[116px]';
 
   if (cardsComplete) {
     return (
@@ -40,19 +40,17 @@ export function CardRatingPromptBanner() {
       >
         <div className="pointer-events-none absolute -left-8 -top-10 h-24 w-24 rounded-full bg-emerald-400/20 blur-2xl" />
         <div className="pointer-events-none absolute -bottom-12 -right-6 h-28 w-28 rounded-full bg-cyan-400/15 blur-2xl" />
+        <span className="absolute left-2.5 top-2 z-10 rounded-full bg-amber-300 px-1.5 py-0.5 text-[8px] font-black leading-none tracking-wide text-slate-950 shadow-sm">
+          NEW
+        </span>
         <div className="relative flex min-w-0 flex-1 items-center gap-2.5">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-emerald-300/35 bg-emerald-400/15 text-emerald-200">
             <Gamepad2 className="h-4.5 w-4.5" />
           </span>
           <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <h3 className="min-w-0 whitespace-nowrap text-[17px] font-extrabold leading-none text-white">
-                Simulatore draft
-              </h3>
-              <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-emerald-400 px-1.5 py-0.5 text-[8px] font-black uppercase tracking-wide text-slate-950">
-                <Sparkles className="h-2.5 w-2.5" /> New
-              </span>
-            </div>
+            <h3 className="whitespace-nowrap text-[16px] font-extrabold leading-none text-white">
+              Simulatore draft
+            </h3>
             <p className="mt-1.5 whitespace-nowrap text-[12px] font-bold leading-none text-emerald-200">Novità Beta 1.1</p>
           </div>
           <button
@@ -136,7 +134,10 @@ export function CardRatingPromptBanner() {
         className="liquid-glass relative flex min-w-0 flex-col overflow-hidden rounded-[20px] border border-emerald-300/25 p-2.5"
       >
         <div className="pointer-events-none absolute -left-8 -top-10 h-24 w-24 rounded-full bg-emerald-400/20 blur-2xl" />
-        <div className="relative flex min-w-0 flex-1 flex-col justify-center">
+        <span className="absolute left-2.5 top-2 z-10 rounded-full bg-amber-300 px-1.5 py-0.5 text-[8px] font-black leading-none tracking-wide text-slate-950 shadow-sm">
+          NEW
+        </span>
+        <div className="relative flex min-w-0 flex-1 flex-col justify-center pt-3">
           <div className="flex items-start gap-2">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-emerald-300/35 bg-emerald-400/15 text-emerald-200">
               <Gamepad2 className="h-4 w-4" />
@@ -149,11 +150,11 @@ export function CardRatingPromptBanner() {
             </div>
           </div>
 
-          <p className="mt-1.5 whitespace-nowrap text-[10px] leading-tight text-slate-300">
+          <p className="mt-1 whitespace-nowrap text-[10px] leading-tight text-slate-300">
             Sbloccalo votando le carte
           </p>
 
-          <div className="mt-1.5 flex h-1.5 items-center" aria-hidden="true">
+          <div className="mt-1 flex h-1.5 items-center" aria-hidden="true">
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/40">
               <div
                 className="h-full rounded-full bg-gradient-to-r from-amber-400 to-orange-500 transition-all duration-500"
@@ -165,7 +166,7 @@ export function CardRatingPromptBanner() {
           <button
             type="button"
             onClick={() => setScreenMode('simulator')}
-            className="mt-2 inline-flex w-full items-center justify-center gap-1 rounded-full border border-amber-300/35 bg-amber-400/15 px-2 py-1.5 text-[11px] font-extrabold leading-none text-amber-100 active:scale-[0.98]"
+            className="mt-1.5 inline-flex w-full items-center justify-center gap-1 rounded-full border border-amber-300/35 bg-amber-400/15 px-2 py-1.5 text-[11px] font-extrabold leading-none text-amber-100 active:scale-[0.98]"
             aria-label="Apri il Simulatore draft bloccato finché non completi le carte"
           >
             <Lock className="h-3.5 w-3.5 shrink-0" /> Apri simulatore
