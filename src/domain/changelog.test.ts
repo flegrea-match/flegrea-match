@@ -8,9 +8,11 @@ describe('changelog', () => {
     const latestTitles = CHANGELOG[0].items.map((item) => item.title).join(' ');
     expect(latestTitles).toContain('Simulatore draft');
     expect(latestTitles).toContain('Schermata intera');
+    expect(latestTitles).toContain('Presenti e formazione già alla creazione');
     const latestDescriptions = CHANGELOG[0].items.map((item) => item.description).join(' ');
     expect(latestDescriptions).toContain('10-14 eventi');
     expect(latestDescriptions).toContain('avatar del protagonista e icona');
+    expect(latestDescriptions).toContain('Campo di gioco e Quota a persona');
     const titles = CHANGELOG[1].items.map((item) => item.title).join(' ');
     expect(titles).toContain('Carte giocatore');
     expect(titles).toContain('Squadre equilibrate');

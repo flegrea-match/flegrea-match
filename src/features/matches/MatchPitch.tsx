@@ -149,6 +149,10 @@ export interface MatchPitchProps {
   /** false dopo Terminata: formazione in sola lettura. */
   editable: boolean;
   slotSaving: boolean;
+  compact?: boolean;
+  explicitOnly?: boolean;
+  pendingOccupant?: PitchOccupantRef | null;
+  onPendingSlot?: (slotId: string, slotLabel: string) => void;
   onMovePlayer: (
     playerId: string,
     playerName: string,
@@ -170,6 +174,10 @@ export function MatchPitch({
   canManageFormation = true,
   editable,
   slotSaving,
+  compact = false,
+  explicitOnly = false,
+  pendingOccupant = null,
+  onPendingSlot,
   onMovePlayer,
   onMoveGuest,
 }: MatchPitchProps) {
@@ -178,11 +186,11 @@ export function MatchPitch({
     occupant: PitchOccupantRef;
   } | null>(null);
   const selectedOccupant =
-    editable && selection?.matchId === match.id ? selection.occupant : null;
+    editable && selection?.matchId === match.id ? selection.occupant : pendingOccupant;
   const setSelectedOccupant = (occupant: PitchOccupantRef | null) =>
     setSelection(occupant ? { matchId: match.id, occupant } : null);
 
-  const assignments = assignPitchSlots(match, players);
+  const assignments = assignPitchSlots(match, players, { explicitOnly });
   const slotsForTeam = (team: 'white' | 'black' | 'brotherhood') =>
     assignments.filter((assignment) => assignment.slot.team === team);
   const whiteSlots = slotsForTeam('white');
@@ -227,6 +235,10 @@ export function MatchPitch({
 
   const moveSelectedToSlot = async (assignment: PitchSlotAssignment) => {
     if (assignment.kind !== 'empty') return;
+    if (pendingOccupant && onPendingSlot) {
+      onPendingSlot(assignment.slot.id, assignment.slot.label);
+      return;
+    }
     const occupant =
       selectedOccupant ??
       (ownAssignment
@@ -279,7 +291,7 @@ export function MatchPitch({
   return (
     <div className="space-y-3">
       {match.mode === '5v5' ? (
-        <div className="relative flex h-[540px] w-full flex-col justify-between overflow-hidden rounded-[24px] border border-emerald-400/35 bg-gradient-to-b from-emerald-900/60 via-emerald-800/45 to-emerald-950/85 px-3 py-4">
+        <div className={`relative flex ${compact ? 'h-[430px]' : 'h-[540px]'} w-full flex-col justify-between overflow-hidden rounded-[24px] border border-emerald-400/35 bg-gradient-to-b from-emerald-900/60 via-emerald-800/45 to-emerald-950/85 px-3 py-4`}>
           <div className="pointer-events-none absolute inset-2.5 rounded-[18px] border border-white/20" />
           <div className="pointer-events-none absolute inset-x-2.5 top-1/2 border-t border-white/25" />
           <div className="pointer-events-none absolute left-1/2 top-1/2 h-20 w-20 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/25" />
@@ -313,7 +325,7 @@ export function MatchPitch({
           </div>
         </div>
       ) : (
-        <div className="relative flex h-[480px] w-full flex-col justify-between overflow-hidden rounded-[24px] border border-cyan-400/35 bg-gradient-to-b from-cyan-950/65 via-emerald-900/45 to-emerald-950/85 px-3 py-4">
+        <div className={`relative flex ${compact ? 'h-[400px]' : 'h-[480px]'} w-full flex-col justify-between overflow-hidden rounded-[24px] border border-cyan-400/35 bg-gradient-to-b from-cyan-950/65 via-emerald-900/45 to-emerald-950/85 px-3 py-4`}>
           <div className="pointer-events-none absolute inset-2.5 rounded-[18px] border border-white/20" />
           <div className="pointer-events-none absolute inset-x-2.5 top-[34%] border-t border-white/25" />
           <div className="pointer-events-none absolute left-1/2 top-[34%] h-20 w-20 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/25" />
@@ -349,7 +361,7 @@ export function MatchPitch({
           </div>
         </div>
       )}
-      {editable && selectedOccupant ? (
+      {editable && selectedOccupant && !pendingOccupant ? (
         <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-300/35 bg-amber-400/15 px-3 py-2">
           <p className="text-[12px] font-semibold text-amber-100">
             {selectedOccupant.label} selezionato: tocca uno slot libero per spostarlo.

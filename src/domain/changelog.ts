@@ -17,12 +17,17 @@ export interface ChangelogEntry {
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: 'Beta 1.1',
-    title: 'Simulatore draft stile FIFA',
+    title: 'Simulatore draft e formazione già alla creazione',
     items: [
       {
         title: 'Simulatore draft stile FIFA',
         description:
           'Da Partite apri il Simulatore draft: scegli un pool di 10 compagni, per ogni slot scegli 1 carta tra 3 proposte guardando overall, ruolo e intesa, poi i 5 rimasti diventano i Neri. La partita simulata dura 90 minuti in circa 40 secondi; puoi mettere pausa, andare a 2x o saltare al risultato. Non modifica statistiche, pagelle o database.',
+      },
+      {
+        title: 'Presenti e formazione già alla creazione',
+        description:
+          'Quando crei una partita normale, Campo di gioco e Quota a persona stanno sulla stessa riga e i campi frequenti sono compatti. Puoi già scegliere chi viene, il numero di esterni 0-5 nel 5v5 e posizionare membri ed esterni toccando il giocatore e poi uno slot libero Bianchi/Neri (o Brotherhood nell’8v8). Alla pubblicazione presenti, convocati, esterni e ruoli sono già salvati; chi non posizioni viene messo automaticamente negli slot rimasti.',
       },
       {
         title: 'Schermata intera e telecronaca divertente',

@@ -218,6 +218,12 @@ export interface CreateMatchInput {
   pricePerPerson?: number;
   createdBy: string;
   createdByName: string;
+  /** Formazione iniziale scelta dal creatore; assente = solo creatore. */
+  initialAttendanceIn?: string[];
+  initialGuestCount?: number;
+  initialSlotOverrides?: Record<string, string>;
+  initialGuestSlotOverrides?: Record<string, string>;
+  initialRoleOverrides?: Record<string, Role>;
 }
 
 export interface EditMatchInput {

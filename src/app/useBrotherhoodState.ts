@@ -38,6 +38,7 @@ import type { AwardChoices, MatchAwardVote } from '../domain/awardVotes';
 import { getMatchPhase } from '../domain/matchPhase';
 import { computePlayerStats, rankPlayers, withPlayerHistories } from '../domain/stats';
 import type { BalancedTeamsProposal } from '../domain/balancedTeams';
+import type { InitialMatchSetup } from '../domain/createMatchSetup';
 import type { CardRating, CardRatingKind, CardRatingValues } from '../domain/playerCard';
 import type {
   AppTab,
@@ -1256,7 +1257,7 @@ export function useBrotherhoodState() {
     triggerToast('Nome gruppo Brotherhood copiato!');
   };
 
-  const handleCreateMatchSubmit = async (event: FormEvent) => {
+  const handleCreateMatchSubmit = async (event: FormEvent, initialSetup?: InitialMatchSetup) => {
     event.preventDefault();
     if (!authUser || !profile) return;
     if (!newMatchDate || !newMatchTime || !newMatchLocation.trim()) {
@@ -1274,6 +1275,11 @@ export function useBrotherhoodState() {
         pricePerPerson: Number(newMatchPricePerPerson.replace(',', '.')) || undefined,
         createdBy: authUser.uid,
         createdByName: profile.name,
+        initialAttendanceIn: initialSetup?.attendanceIn,
+        initialGuestCount: initialSetup?.guestCount,
+        initialSlotOverrides: initialSetup?.slotOverrides,
+        initialGuestSlotOverrides: initialSetup?.guestSlotOverrides,
+        initialRoleOverrides: initialSetup?.roleOverrides,
       });
       const notified = await notifyPushBestEffort({ type: 'newMatch', matchId });
       // Schedule separato: fissata la partita, si chiude (derivata subito;

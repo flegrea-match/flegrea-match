@@ -156,6 +156,19 @@ describe('ruolo tattico nella singola partita', () => {
     expect(assignments.filter((assignment) => assignment.kind === 'empty')).toHaveLength(5);
   });
 
+  it('explicitOnly in creazione lascia liberi gli slot non scelti', () => {
+    const domenico = player('domenico', 'Domenico', ['EST']);
+    const andrea = player('andrea', 'Andrea', ['POR']);
+    const assignments = assignPitchSlots(
+      { ...match, guestCount: 1, slotOverrides: { domenico: 'black-att' } },
+      [domenico, andrea],
+      { explicitOnly: true },
+    );
+    expect(assignments.filter((assignment) => assignment.kind === 'player')).toHaveLength(1);
+    expect(assignments.filter((assignment) => assignment.kind === 'guest')).toHaveLength(0);
+    expect(assignments.filter((assignment) => assignment.kind === 'empty')).toHaveLength(9);
+  });
+
   it('solo slot liberi sono tappabili da convocato in partita programmata', () => {
     const domenico = player('domenico', 'Domenico', ['EST']);
     const andrea = player('andrea', 'Andrea', ['POR']);

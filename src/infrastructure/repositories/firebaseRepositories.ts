@@ -6,7 +6,6 @@ import {
   type User,
 } from 'firebase/auth';
 import {
-  addDoc,
   collection,
   deleteDoc,
   deleteField,
@@ -106,6 +105,7 @@ import {
 } from '../../domain/voting';
 import { canEditYoutubeLinks, sanitizeYoutubeLinks } from '../../domain/youtubeLinks';
 import { sanitizeAwardChoices } from '../../domain/awardVotes';
+import { normalizeInitialMatchSetup } from '../../domain/createMatchSetup';
 import {
   buildBackup,
   serializeBackupDocument,
@@ -1287,44 +1287,74 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
       },
 
       async createMatch(groupId, match) {
-        const ref = await addDoc(collection(getFirebaseDb(), 'matches'), {
-          groupId,
-          mode: match.mode,
-          isoDate: match.isoDate,
-          dateLabel: match.dateLabel,
-          time: match.time,
-          location: match.location,
-          ...(match.pricePerPerson && match.pricePerPerson > 0
-            ? { pricePerPerson: match.pricePerPerson }
-            : {}),
-          createdBy: match.createdBy,
-          createdByName: match.createdByName,
-          status: 'scheduled',
-          attendance: { in: [match.createdBy], maybe: [], out: [] },
-          selectedPlayerIds: [match.createdBy],
-          roleOverrides: {},
-          slotOverrides: {},
-          guestSlotOverrides: {},
-          guestCount: 0,
-          youtubeLinks: [],
-          score: { teamA: 0, teamB: 0 },
-          resultEntered: false,
-          goalDeclarationPlayerIds: [],
-          goalsByUser: {},
-          ownGoalsByUser: {},
-          guestGoalsByGuest: {},
-          guestOwnGoalsByGuest: {},
-          savesByUser: {},
-          penaltySavesByUser: {},
-          teamAssignments: {},
-          goalsOverrideReason: '',
-          finalMatchVotes: {},
-          votedPlayerIds: [],
-          completeVoterIds: [],
-          votingAutoClosed: false,
-          notificationVersion: 0,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
+        const actor = await currentActor();
+        if (actor.uid !== match.createdBy) {
+          throw new Error('Puoi creare una partita solo a tuo nome.');
+        }
+        const db = getFirebaseDb();
+        const ref = doc(collection(db, 'matches'));
+        const candidateIds = [...new Set([match.createdBy, ...(match.initialAttendanceIn ?? [])])];
+        await runTransaction(db, async (transaction) => {
+          const profiles = await Promise.all(
+            candidateIds.map((uid) => transaction.get(doc(db, 'users', uid))),
+          );
+          const activePlayerIds = profiles.flatMap((snapshot, index) => {
+            const data = snapshot.exists() ? snapshot.data() : null;
+            return data?.groupId === groupId && data?.isProfileCompleted === true && data?.suspended !== true
+              ? [candidateIds[index]]
+              : [];
+          });
+          if (!activePlayerIds.includes(match.createdBy)) {
+            throw new Error('Profilo creatore non attivo.');
+          }
+          const setup = normalizeInitialMatchSetup({
+            mode: match.mode,
+            creatorId: match.createdBy,
+            activePlayerIds,
+            attendanceIn: match.initialAttendanceIn,
+            guestCount: match.initialGuestCount,
+            slotOverrides: match.initialSlotOverrides,
+            guestSlotOverrides: match.initialGuestSlotOverrides,
+          });
+          transaction.set(ref, {
+            groupId,
+            mode: match.mode,
+            isoDate: match.isoDate,
+            dateLabel: match.dateLabel,
+            time: match.time,
+            location: match.location,
+            ...(match.pricePerPerson && match.pricePerPerson > 0
+              ? { pricePerPerson: match.pricePerPerson }
+              : {}),
+            createdBy: match.createdBy,
+            createdByName: match.createdByName,
+            status: 'scheduled',
+            attendance: { in: setup.attendanceIn, maybe: [], out: [] },
+            selectedPlayerIds: setup.attendanceIn,
+            roleOverrides: setup.roleOverrides,
+            slotOverrides: setup.slotOverrides,
+            guestSlotOverrides: setup.guestSlotOverrides,
+            guestCount: setup.guestCount,
+            youtubeLinks: [],
+            score: { teamA: 0, teamB: 0 },
+            resultEntered: false,
+            goalDeclarationPlayerIds: [],
+            goalsByUser: {},
+            ownGoalsByUser: {},
+            guestGoalsByGuest: {},
+            guestOwnGoalsByGuest: {},
+            savesByUser: {},
+            penaltySavesByUser: {},
+            teamAssignments: {},
+            goalsOverrideReason: '',
+            finalMatchVotes: {},
+            votedPlayerIds: [],
+            completeVoterIds: [],
+            votingAutoClosed: false,
+            notificationVersion: 0,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
         });
         return ref.id;
       },

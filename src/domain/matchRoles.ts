@@ -198,6 +198,7 @@ function slotPreferenceScore(
 export function assignPitchSlots(
   match: Pick<MatchRecord, 'mode' | 'guestCount' | 'roleOverrides' | 'slotOverrides' | 'guestSlotOverrides'>,
   selectedPlayers: Player[],
+  options: { explicitOnly?: boolean } = {},
 ): PitchSlotAssignment[] {
   const slots = getPitchSlots(match.mode);
   const assignments = new Map<string, PitchSlotAssignment>();
@@ -237,6 +238,12 @@ export function assignPitchSlots(
       explicit: true,
     });
     assignedGuestIds.add(guestId);
+  }
+
+  if (options.explicitOnly) {
+    return slots.map(
+      (slot) => assignments.get(slot.id) ?? { slot, kind: 'empty' as const },
+    );
   }
 
   const totalOccupants = Math.min(slots.length, selectedPlayers.length + guestCount);

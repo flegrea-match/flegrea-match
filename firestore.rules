@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// FlegreaMatch Beta 1.0 — regole compatte e robuste.
+// FlegreaMatch Beta 1.1 — regole compatte e robuste.
 // La logica dettagliata resta nell'app/repository; qui proteggiamo
 // identità, admin, campi sensibili e proprietà dei dati personali.
 // Admin: domenico.colandrea007@gmail.com
@@ -203,10 +203,98 @@ service cloud.firestore {
 
       allow read: if isActive();
 
+      // Creazione con presenti/formazione già impostati dal creatore:
+      // solo partita programmata pulita, creatore tra i convocati,
+      // capienza e slot coerenti con formato/esterni.
+      function validInitialSetup() {
+        let data = request.resource.data;
+        let mode = data.get('mode', '');
+        let guestCount = data.get('guestCount', -1);
+        let attendance = data.get('attendance', {});
+        let attendanceIn = attendance.get('in', []);
+        let capacity = mode == '8v8' ? 8 : 10 - guestCount;
+        let slotOverrides = data.get('slotOverrides', {});
+        let guestSlotOverrides = data.get('guestSlotOverrides', {});
+        let roleOverrides = data.get('roleOverrides', {});
+        let validSlots = mode == '8v8'
+          ? ['brotherhood-por', 'brotherhood-ts', 'brotherhood-dc',
+             'brotherhood-td', 'brotherhood-cen-left',
+             'brotherhood-cen-right', 'brotherhood-att-left',
+             'brotherhood-att-right']
+          : ['white-por', 'white-dc', 'white-es', 'white-ed', 'white-att',
+             'black-por', 'black-dc', 'black-es', 'black-ed', 'black-att'];
+        return (mode == '5v5' || mode == '8v8')
+          && guestCount is int
+          && guestCount >= 0
+          && guestCount <= 5
+          && (mode == '5v5' || guestCount == 0)
+          && attendance is map
+          && attendanceIn is list
+          && attendanceIn.size() >= 1
+          && attendanceIn.size() <= capacity
+          && attendanceIn.toSet().size() == attendanceIn.size()
+          && request.auth.uid in attendanceIn
+          && attendance.get('maybe', []) == []
+          && attendance.get('out', []) == []
+          && data.get('selectedPlayerIds', []) == attendanceIn
+          && slotOverrides is map
+          && slotOverrides.keys().hasOnly(attendanceIn)
+          && slotOverrides.values().hasOnly(validSlots)
+          && slotOverrides.values().toSet().size() == slotOverrides.size()
+          && guestSlotOverrides is map
+          && guestSlotOverrides.size() <= guestCount
+          && guestSlotOverrides.keys().hasOnly(
+            ['guest-1', 'guest-2', 'guest-3', 'guest-4', 'guest-5'])
+          && guestSlotOverrides.values().hasOnly(validSlots)
+          && guestSlotOverrides.values().toSet().size()
+            == guestSlotOverrides.size()
+          && roleOverrides is map
+          && roleOverrides.keys() == slotOverrides.keys()
+          && roleOverrides.values().hasOnly(
+            ['POR', 'DIF', 'EST', 'CEN', 'ATT'])
+          && (slotOverrides.values() + guestSlotOverrides.values())
+            .toSet().size()
+            == slotOverrides.size() + guestSlotOverrides.size();
+      }
+
+      function validNewMatch() {
+        let data = request.resource.data;
+        return data.get('isoDate', '') is string
+          && data.get('isoDate', '').size() == 10
+          && data.get('dateLabel', '') is string
+          && data.get('time', '') is string
+          && data.get('location', '') is string
+          && data.get('location', '').size() > 0
+          && data.get('createdByName', '') is string
+          && (!('pricePerPerson' in data)
+            || (data.pricePerPerson is number
+              && data.pricePerPerson > 0
+              && data.pricePerPerson <= 1000))
+          && data.get('youtubeLinks', []) == []
+          && data.get('score', {}) == {'teamA': 0, 'teamB': 0}
+          && data.get('resultEntered', true) == false
+          && data.get('goalDeclarationPlayerIds', ['x']) == []
+          && data.get('goalsOverrideReason', 'x') == ''
+          && data.get('goalsByUser', {'x': 1}) == {}
+          && data.get('ownGoalsByUser', {'x': 1}) == {}
+          && data.get('guestGoalsByGuest', {'x': 1}) == {}
+          && data.get('guestOwnGoalsByGuest', {'x': 1}) == {}
+          && data.get('savesByUser', {'x': 1}) == {}
+          && data.get('penaltySavesByUser', {'x': 1}) == {}
+          && data.get('teamAssignments', {'x': 1}) == {}
+          && data.get('finalMatchVotes', {'x': 1}) == {}
+          && data.get('votedPlayerIds', ['x']) == []
+          && data.get('completeVoterIds', ['x']) == []
+          && data.get('votingAutoClosed', true) == false
+          && data.get('notificationVersion', -1) == 0
+          && validInitialSetup();
+      }
+
       allow create: if isActive()
         && request.resource.data.get('createdBy', '') == request.auth.uid
         && request.resource.data.get('groupId', '') == 'brotherhood'
-        && request.resource.data.get('status', '') == 'scheduled';
+        && request.resource.data.get('status', '') == 'scheduled'
+        && validNewMatch();
 
       allow update: if isAdmin()
         // Antonio: solo link YouTube.
