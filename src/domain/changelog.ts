@@ -22,7 +22,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       {
         title: 'Simulatore draft stile FIFA',
         description:
-          'In Partite trovi il Simulatore draft, separato dalle partite reali: scegli un pool di 10 compagni, per ogni slot scegli 1 carta tra 3 proposte guardando overall, ruolo e intesa, poi i 5 rimasti diventano i Neri. La partita simulata dura 90 minuti in circa 40 secondi, con telecronaca assurda e divertente, gol in rovesciata, parate con la faccia, pali che tremano, infortuni rari e frasi specifiche dei compagni; puoi mettere pausa, andare a 2x o saltare al risultato. Non modifica statistiche, pagelle o database.',
+          'In Partite trovi il Simulatore draft, separato dalle partite reali: scegli un pool di 10 compagni, per ogni slot scegli 1 carta tra 3 proposte guardando overall, ruolo e intesa, poi i 5 rimasti diventano i Neri. La partita simulata dura 90 minuti in circa 40 secondi, con telecronaca assurda e divertente e avatar del protagonista accanto a ogni frase (bordo bianco per i Bianchi, nero per i Neri; nelle parate avatar grande del portiere e piccolo del tiratore), gol in rovesciata, parate con la faccia, pali che tremano, infortuni rari e frasi specifiche dei compagni; puoi mettere pausa, andare a 2x o saltare al risultato. Non modifica statistiche, pagelle o database.',
       },
       {
         title: 'Carte giocatore stile FIFA',

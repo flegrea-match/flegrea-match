@@ -54,9 +54,14 @@ export interface SimulationEvent {
   id: string;
   minute: number;
   type: SimulationEventType;
+  /** Squadra del protagonista principale mostrato con l'avatar grande. */
   side?: SimulationSide;
   playerId?: string;
   playerName?: string;
+  /** Secondo giocatore coinvolto (es. tiratore in una parata), mostrato piccolo. */
+  secondarySide?: SimulationSide;
+  secondaryPlayerId?: string;
+  secondaryPlayerName?: string;
   text: string;
   score: { bianchi: number; neri: number };
 }
@@ -496,9 +501,13 @@ export function simulateMatch(input: {
         rawEvents.push({
           minute,
           type: 'save',
-          side,
-          playerId: shooter.id,
-          playerName: shooter.name,
+          // Il protagonista della parata è il portiere; il tiratore è il secondo avatar.
+          side: other,
+          playerId: keeper.id,
+          playerName: keeper.name,
+          secondarySide: side,
+          secondaryPlayerId: shooter.id,
+          secondaryPlayerName: shooter.name,
           text: saveText(shooter, keeper, random),
         });
         stats[side].corners += 1;

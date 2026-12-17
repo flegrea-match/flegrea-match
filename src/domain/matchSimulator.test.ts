@@ -101,6 +101,43 @@ describe('simulateMatch', () => {
     expect(first.mvp).not.toBeNull();
   });
 
+  it('associa protagonista e squadra a ogni evento giocatore, con tiratore secondario nelle parate', () => {
+    let sawSave = false;
+    for (let seed = 1; seed <= 120; seed += 1) {
+      const result = simulateMatch({
+        bianchi: picks(['p1', 'p2', 'p3', 'p4', 'p5']),
+        neri: picks(['p6', 'p7', 'p8', 'p9', 'p10']),
+        players: pool,
+        seed,
+      });
+      const playerEvents = result.events.filter(
+        (event) => !['kickoff', 'half', 'fulltime'].includes(event.type),
+      );
+      expect(playerEvents.length).toBeGreaterThan(0);
+      playerEvents.forEach((event) => {
+        expect(event.playerId).toBeTruthy();
+        expect(event.playerName).toBeTruthy();
+        expect(['bianchi', 'neri']).toContain(event.side);
+        const expectedSide = ['p1', 'p2', 'p3', 'p4', 'p5'].includes(event.playerId as string)
+          ? 'bianchi'
+          : 'neri';
+        expect(event.side).toBe(expectedSide);
+      });
+      result.events
+        .filter((event) => event.type === 'save')
+        .forEach((event) => {
+          sawSave = true;
+          // Avatar principale: portiere che para. Avatar piccolo: chi ha tirato.
+          expect(['p1', 'p6']).toContain(event.playerId);
+          expect(event.secondaryPlayerId).toBeTruthy();
+          expect(event.secondaryPlayerName).toBeTruthy();
+          expect(event.secondarySide).toBe(event.side === 'bianchi' ? 'neri' : 'bianchi');
+          expect(event.secondaryPlayerId).not.toBe(event.playerId);
+        });
+    }
+    expect(sawSave).toBe(true);
+  });
+
   it('include telecronaca assurda, frasi specifiche e infortunato fuori dagli eventi successivi', () => {
     const named = pool.map((entry, index) => ({
       ...entry,
@@ -121,7 +158,9 @@ describe('simulateMatch', () => {
         sawInjury = true;
         expect(
           result.events.some(
-            (event) => event.playerId === injury.playerId && event.minute > injury.minute,
+            (event) =>
+              (event.playerId === injury.playerId || event.secondaryPlayerId === injury.playerId) &&
+              event.minute > injury.minute,
           ),
         ).toBe(false);
       }

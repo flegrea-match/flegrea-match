@@ -22,6 +22,7 @@ import {
   simulateMatch,
   simulatorPlayerFromCard,
   type DraftPick,
+  type SimulationEvent,
   type SimulationResult,
   type SimulationSide,
   type SimulationSlot,
@@ -154,6 +155,107 @@ function TeamColumn({
         })}
       </div>
     </section>
+  );
+}
+
+function sideAvatarClasses(side?: SimulationSide): string {
+  return side === 'bianchi'
+    ? 'border-2 border-white shadow-[0_0_0_2px_rgba(255,255,255,0.35)]'
+    : 'border-2 border-slate-950 shadow-[0_0_0_2px_rgba(148,163,184,0.75)]';
+}
+
+function sideLabel(side?: SimulationSide): string {
+  return side === 'bianchi' ? 'Bianchi' : side === 'neri' ? 'Neri' : 'Partita';
+}
+
+function SimulationEventCard({
+  event,
+  sourceById,
+}: {
+  event: SimulationEvent;
+  sourceById: Map<string, Player>;
+}) {
+  const protagonist = event.playerId ? sourceById.get(event.playerId) : undefined;
+  const secondary = event.secondaryPlayerId ? sourceById.get(event.secondaryPlayerId) : undefined;
+  const protagonistName = event.playerName ?? protagonist?.name;
+  const secondaryName = event.secondaryPlayerName ?? secondary?.name;
+
+  return (
+    <article
+      className={`rounded-2xl border px-3 py-2.5 ${
+        event.type === 'goal'
+          ? 'border-emerald-300/50 bg-emerald-400/15'
+          : 'border-white/10 bg-black/25'
+      }`}
+    >
+      <div className="flex items-start gap-3">
+        <div className="relative shrink-0" aria-hidden={!protagonistName}>
+          {protagonistName ? (
+            <PlayerAvatar
+              name={protagonistName}
+              color={protagonist?.color ?? 'from-emerald-400 to-cyan-500'}
+              avatarUrl={protagonist?.avatarUrl}
+              className={`h-11 w-11 text-sm ${sideAvatarClasses(event.side)}`}
+            />
+          ) : (
+            <div className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-full border-2 border-white/30 text-[9px] font-black text-white">
+              <span className="flex h-full flex-1 items-center justify-center bg-white text-slate-950">B</span>
+              <span className="flex h-full flex-1 items-center justify-center bg-slate-950">N</span>
+            </div>
+          )}
+          {secondaryName && (
+            <div
+              className="absolute -bottom-1 -right-1 rounded-full bg-slate-950 p-[1px]"
+              title={`${secondaryName} • ${sideLabel(event.secondarySide)}`}
+            >
+              <PlayerAvatar
+                name={secondaryName}
+                color={secondary?.color ?? 'from-slate-400 to-slate-600'}
+                avatarUrl={secondary?.avatarUrl}
+                className={`h-5 w-5 text-[8px] ${sideAvatarClasses(event.secondarySide)}`}
+              />
+            </div>
+          )}
+        </div>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="min-w-0 flex-1 truncate text-[12px] font-black text-white">
+              {protagonistName ?? 'Bianchi contro Neri'}
+            </span>
+            <span
+              className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide ${
+                event.side === 'bianchi'
+                  ? 'bg-white text-slate-950'
+                  : event.side === 'neri'
+                    ? 'bg-slate-950 text-white ring-1 ring-slate-400/70'
+                    : 'bg-white/10 text-slate-200'
+              }`}
+            >
+              {sideLabel(event.side)}
+            </span>
+            <span
+              className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-black ${
+                event.type === 'goal' ? 'bg-emerald-400 text-slate-950' : 'bg-white/10 text-slate-200'
+              }`}
+            >
+              {event.minute}'
+            </span>
+            {event.type === 'goal' && (
+              <span className="shrink-0 text-[12px] font-black text-white">
+                {event.score.bianchi}-{event.score.neri}
+              </span>
+            )}
+          </div>
+          {secondaryName && (
+            <div className="mt-0.5 truncate text-[10px] font-bold text-slate-400">
+              Tiro di {secondaryName} • {sideLabel(event.secondarySide)}
+            </div>
+          )}
+          <p className="mt-1 text-[12px] font-semibold leading-relaxed text-slate-100">{event.text}</p>
+        </div>
+      </div>
+    </article>
   );
 }
 
@@ -573,26 +675,7 @@ export function MatchSimulator() {
           {result && phase !== 'ready' && (
             <div ref={feedRef} className="mt-3 max-h-64 space-y-2 overflow-y-auto pr-1" aria-live="polite">
               {[...visibleEvents].reverse().map((event) => (
-                <article
-                  key={event.id}
-                  className={`rounded-2xl border px-3 py-2.5 ${
-                    event.type === 'goal'
-                      ? 'border-emerald-300/50 bg-emerald-400/15'
-                      : 'border-white/10 bg-black/25'
-                  }`}
-                >
-                  <div className="flex items-start gap-2.5">
-                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-black ${event.type === 'goal' ? 'bg-emerald-400 text-slate-950' : 'bg-white/10 text-slate-200'}`}>
-                      {event.minute}'
-                    </span>
-                    <p className="min-w-0 flex-1 text-[12px] font-semibold leading-relaxed text-slate-100">{event.text}</p>
-                    {event.type === 'goal' && (
-                      <span className="shrink-0 text-[12px] font-black text-white">
-                        {event.score.bianchi}-{event.score.neri}
-                      </span>
-                    )}
-                  </div>
-                </article>
+                <SimulationEventCard key={event.id} event={event} sourceById={sourceById} />
               ))}
             </div>
           )}
