@@ -5,23 +5,25 @@ import {
 } from './playerCard.js';
 import type { Player } from './types.js';
 
-export interface CardRatingPromptState<T extends Pick<Player, 'id' | 'name' | 'favoriteRoles' | 'isFixedGoalkeeper' | 'suspended'>> {
+export interface CardRatingPromptState<T extends Pick<Player, 'id' | 'name' | 'favoriteRoles' | 'isFixedGoalkeeper' | 'suspended' | 'isProfileCompleted'>> {
   ratedCount: number;
   totalCount: number;
   remainingCount: number;
   nextPlayer: T;
+  missingPlayers: T[];
 }
 
 /**
- * Progresso personale delle valutazioni carta per l'avviso in Home.
- * Conta solo compagni attivi diversi dall'utente e solo valutazioni
+ * Progresso personale delle valutazioni carta per Home e vincolo simulatore.
+ * Conta solo compagni attivi (profilo completato, non sospesi) diversi
+ * dall'utente e solo valutazioni
  * valide per il tipo carta corrente del compagno: se ruolo/portiere
  * fisso cambia, una vecchia valutazione di altro tipo va rifatta.
  * Restituisce null quando non c'è nulla da valutare (tutti valutati
  * o nessun compagno), così l'avviso sparisce senza occupare spazio.
  */
 export function getCardRatingPromptState<
-  T extends Pick<Player, 'id' | 'name' | 'favoriteRoles' | 'isFixedGoalkeeper' | 'suspended'>,
+  T extends Pick<Player, 'id' | 'name' | 'favoriteRoles' | 'isFixedGoalkeeper' | 'suspended' | 'isProfileCompleted'>,
 >(
   voterUid: string | null | undefined,
   players: readonly T[],
@@ -30,7 +32,7 @@ export function getCardRatingPromptState<
   if (!voterUid) return null;
 
   const teammates = players
-    .filter((player) => player.id !== voterUid && !player.suspended)
+    .filter((player) => player.id !== voterUid && !player.suspended && player.isProfileCompleted)
     .sort((a, b) => a.name.localeCompare(b.name, 'it', { sensitivity: 'base' }));
   if (teammates.length === 0) return null;
 
@@ -46,7 +48,8 @@ export function getCardRatingPromptState<
       .map((rating) => rating.targetUid),
   );
 
-  const nextPlayer = teammates.find((player) => !ratedTargetIds.has(player.id));
+  const missingPlayers = teammates.filter((player) => !ratedTargetIds.has(player.id));
+  const nextPlayer = missingPlayers[0];
   if (!nextPlayer) return null;
 
   return {
@@ -54,5 +57,6 @@ export function getCardRatingPromptState<
     totalCount: teammates.length,
     remainingCount: teammates.length - ratedTargetIds.size,
     nextPlayer,
+    missingPlayers,
   };
 }

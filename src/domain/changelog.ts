@@ -22,7 +22,12 @@ export const CHANGELOG: ChangelogEntry[] = [
       {
         title: 'Simulatore draft stile FIFA',
         description:
-          'Da Partite apri il Simulatore draft: scegli un pool di 10 compagni, per ogni slot scegli 1 carta tra 3 proposte guardando overall, ruolo e intesa, poi i 5 rimasti diventano i Neri. La partita simulata dura 90 minuti in circa 40 secondi; puoi mettere pausa, andare a 2x o saltare al risultato. A fine simulazione salva solo voti e fantavoti nella Classifica Simulatore separata, senza modificare statistiche o pagelle reali.',
+          'Da Partite apri il Simulatore draft: scegli un pool di 10 compagni, per ogni slot scegli 1 carta tra 3 proposte guardando overall, ruolo e intesa, poi i 5 rimasti diventano i Neri. La partita simulata dura 90 minuti in circa 40 secondi; puoi mettere pausa, andare a 2x o saltare al risultato. A fine partita vedi risultato e telecronaca con un solo tasto Prosegui: si apre un riepilogo separato a tutto schermo con vincitore, MVP, marcatori, formazioni, pagelle simulate con nomi interi e statistiche. Salva solo voti e fantavoti nella Classifica Simulatore separata, senza modificare statistiche o pagelle reali.',
+      },
+      {
+        title: 'Prima valuta tutte le carte',
+        description:
+          'In Home trovi una riga con due box compatti: a sinistra progresso carte e Valuta ora, a destra la novità Simulatore draft con accesso diretto. Il simulatore è bloccato finché non hai valutato i 6 parametri di tutti gli altri membri attivi, con il tipo carta corrente; la sua schermata mostra progresso, compagni mancanti e Valuta ora verso il primo da valutare. Appena completi l’ultima carta, il draft si sblocca subito: in Home il box carte scompare e il Simulatore draft occupa tutta la larghezza, con la stessa altezza compatta e il tasto Gioca ora.',
       },
       {
         title: 'Classifica Simulatore separata',

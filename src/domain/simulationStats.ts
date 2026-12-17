@@ -77,6 +77,85 @@ function numberMap(lines: readonly SimulationPlayerLine[], pick: (line: Simulati
   return Object.fromEntries(lines.map((line) => [line.playerId, pick(line)]));
 }
 
+const clampInt = (value: number, min: number, max: number) =>
+  Math.min(max, Math.max(min, Math.round(Number.isFinite(value) ? value : min)));
+const round2 = (value: number) => Math.round((Number.isFinite(value) ? value : 0) * 100) / 100;
+
+/**
+ * Normalizza il payload esattamente nei tipi/ranges accettati da
+ * repository e regole Firestore: seed/score/draft interi, conteggi
+ * interi non negativi, voto/FV con massimo due decimali.
+ */
+export function normalizeStoredSimulationResult(
+  input: Omit<StoredSimulationResult, 'id' | 'createdAtMs'>,
+): Omit<StoredSimulationResult, 'id' | 'createdAtMs'> {
+  const countMap = (map: Record<string, number>) =>
+    Object.fromEntries(Object.entries(map).map(([id, value]) => [id, clampInt(value, 0, 99)]));
+  const decimalMap = (map: Record<string, number>) =>
+    Object.fromEntries(Object.entries(map).map(([id, value]) => [id, round2(value)]));
+  return {
+    ...input,
+    groupId: input.groupId.trim(),
+    creatorUid: input.creatorUid.trim(),
+    runId: input.runId.trim(),
+    // Date.now() è int64 in Firestore, ma ridurlo a int32 positivo
+    // evita qualunque ambiguità di tipo nelle regole (`seed is int`).
+    seed: Math.abs(Math.trunc(Number.isFinite(input.seed) ? input.seed : 0)) % 2147483647,
+    scoreBianchi: clampInt(input.scoreBianchi, 0, 5),
+    scoreNeri: clampInt(input.scoreNeri, 0, 5),
+    goalsByPlayer: countMap(input.goalsByPlayer),
+    ownGoalsByPlayer: countMap(input.ownGoalsByPlayer),
+    savesByPlayer: countMap(input.savesByPlayer),
+    spectacularSavesByPlayer: countMap(input.spectacularSavesByPlayer),
+    votesByPlayer: decimalMap(input.votesByPlayer),
+    fantavotiByPlayer: decimalMap(input.fantavotiByPlayer),
+    injuredPlayerIds: [...new Set(input.injuredPlayerIds)].slice(0, 1),
+    draftBianchiOverall: clampInt(input.draftBianchiOverall, 40, 99),
+    draftBianchiChemistry: clampInt(input.draftBianchiChemistry, 0, 15),
+    draftNeriOverall: clampInt(input.draftNeriOverall, 40, 99),
+    draftNeriChemistry: clampInt(input.draftNeriChemistry, 0, 15),
+  };
+}
+
+export const SIMULATION_RESULT_FIELDS = [
+  'groupId', 'creatorUid', 'runId', 'seed', 'scoreBianchi', 'scoreNeri',
+  'bianchiPlayerIds', 'neriPlayerIds', 'playerIds', 'slotsByPlayer',
+  'goalsByPlayer', 'ownGoalsByPlayer', 'savesByPlayer',
+  'spectacularSavesByPlayer', 'votesByPlayer', 'fantavotiByPlayer',
+  'injuredPlayerIds', 'mvpPlayerId', 'draftBianchiOverall',
+  'draftBianchiChemistry', 'draftNeriOverall', 'draftNeriChemistry',
+] as const;
+
+/** Validazione pura speculare a repository/regole, utile nei test. */
+export function validateStoredSimulationResultPayload(
+  raw: Omit<StoredSimulationResult, 'id' | 'createdAtMs'>,
+): { ok: true; value: Omit<StoredSimulationResult, 'id' | 'createdAtMs'> } | { ok: false; error: string } {
+  const value = normalizeStoredSimulationResult(raw);
+  const maps = [
+    value.slotsByPlayer, value.goalsByPlayer, value.ownGoalsByPlayer,
+    value.savesByPlayer, value.spectacularSavesByPlayer,
+    value.votesByPlayer, value.fantavotiByPlayer,
+  ];
+  const sumFor = (ids: string[], map: Record<string, number>) =>
+    ids.reduce((sum, id) => sum + (map[id] ?? 0), 0);
+  if (value.groupId !== 'brotherhood') return { ok: false, error: 'Gruppo simulazione non valido.' };
+  if (!value.creatorUid) return { ok: false, error: 'Creatore simulazione mancante.' };
+  if (value.runId.length < 8 || value.runId.length > 80) return { ok: false, error: 'Run simulazione non valido.' };
+  if (
+    value.playerIds.length !== 10 || new Set(value.playerIds).size !== 10 ||
+    value.bianchiPlayerIds.length !== 5 || value.neriPlayerIds.length !== 5 ||
+    new Set([...value.bianchiPlayerIds, ...value.neriPlayerIds]).size !== 10 ||
+    ![...value.bianchiPlayerIds, ...value.neriPlayerIds].every((id) => value.playerIds.includes(id)) ||
+    !value.playerIds.includes(value.mvpPlayerId) ||
+    maps.some((map) => Object.keys(map).length !== 10 || !Object.keys(map).every((id) => value.playerIds.includes(id))) ||
+    value.injuredPlayerIds.some((id) => !value.playerIds.includes(id)) ||
+    value.scoreBianchi !== sumFor(value.bianchiPlayerIds, value.goalsByPlayer) + sumFor(value.neriPlayerIds, value.ownGoalsByPlayer) ||
+    value.scoreNeri !== sumFor(value.neriPlayerIds, value.goalsByPlayer) + sumFor(value.bianchiPlayerIds, value.ownGoalsByPlayer) ||
+    value.playerIds.some((id) => value.votesByPlayer[id] < 4 || value.votesByPlayer[id] > 10 || value.fantavotiByPlayer[id] < 0 || value.fantavotiByPlayer[id] > 20)
+  ) return { ok: false, error: 'Risultato simulazione non coerente.' };
+  return { ok: true, value };
+}
+
 export function buildStoredSimulationResult(input: {
   groupId: string;
   creatorUid: string;
@@ -85,7 +164,7 @@ export function buildStoredSimulationResult(input: {
 }): Omit<StoredSimulationResult, 'id' | 'createdAtMs'> {
   const { result } = input;
   const lines = result.playerLines;
-  return {
+  return normalizeStoredSimulationResult({
     groupId: input.groupId,
     creatorUid: input.creatorUid,
     runId: input.runId,
@@ -108,7 +187,7 @@ export function buildStoredSimulationResult(input: {
     draftBianchiChemistry: result.assessments.bianchi.chemistry,
     draftNeriOverall: result.assessments.neri.rating,
     draftNeriChemistry: result.assessments.neri.chemistry,
-  };
+  });
 }
 
 export function simulationResultDocumentId(creatorUid: string, runId: string): string {

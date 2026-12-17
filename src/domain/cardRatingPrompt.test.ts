@@ -46,6 +46,7 @@ describe('avviso Home valuta le carte', () => {
       totalCount: 3,
       remainingCount: 2,
       nextPlayer: players[1],
+      missingPlayers: [players[1], players[3]],
     });
   });
 
@@ -60,16 +61,19 @@ describe('avviso Home valuta le carte', () => {
       ...players,
       player('gk', 'Portiere', { favoriteRoles: ['POR'], role: 'POR' }),
       player('off', 'Sospeso', { suspended: true }),
+      player('new', 'Nuovo', { isProfileCompleted: false }),
     ];
     const state = getCardRatingPromptState('me', withGoalkeeper, [
       rating('me'),
       rating('a', 'outfield', 'altro'),
       rating('gk', 'outfield'),
       rating('off'),
+      rating('new'),
     ]);
     expect(state?.ratedCount).toBe(0);
     expect(state?.totalCount).toBe(4);
     expect(state?.nextPlayer.id).toBe('a');
+    expect(state?.missingPlayers.map((entry) => entry.id)).toEqual(['a', 'b', 'c', 'gk']);
   });
 
   it('senza utente o senza compagni non mostra nulla', () => {

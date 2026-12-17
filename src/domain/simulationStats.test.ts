@@ -1,3 +1,4 @@
+import firestoreRules from '../../firestore.rules?raw';
 import { describe, expect, it } from 'vitest';
 import { simulateMatch, SIMULATION_SLOTS, type DraftPick, type SimulatorPlayer } from './matchSimulator.js';
 import {
@@ -5,6 +6,8 @@ import {
   computeSimulationPlayerStats,
   rankSimulationPlayers,
   simulationResultDocumentId,
+  SIMULATION_RESULT_FIELDS,
+  validateStoredSimulationResultPayload,
   type StoredSimulationResult,
 } from './simulationStats.js';
 import type { Player, Role } from './types.js';
@@ -67,8 +70,8 @@ function stored(seed: number, runId: string, createdAtMs: number): StoredSimulat
 
 describe('Classifica Simulatore separata', () => {
   it('costruisce documento aggregabile con squadre, draft, voti e fantavoti', () => {
-    const doc = stored(42, 'run-1', 1000);
-    expect(doc.id).toBe('p1_run-1');
+    const doc = stored(42, 'run-0001', 1000);
+    expect(doc.id).toBe('p1_run-0001');
     expect(doc.playerIds).toHaveLength(10);
     expect(doc.bianchiPlayerIds).toHaveLength(5);
     expect(doc.neriPlayerIds).toHaveLength(5);
@@ -79,16 +82,50 @@ describe('Classifica Simulatore separata', () => {
   });
 
   it('aggrega solo voto/fantavoto/gol/presenze simulate, senza vittorie', () => {
-    const results = [stored(42, 'run-1', 1000), stored(43, 'run-2', 2000)];
+    const results = [stored(42, 'run-0001', 1000), stored(43, 'run-0002', 2000)];
     const stats = computeSimulationPlayerStats('p5', results);
     expect(stats.presenze).toBe(2);
     expect(stats.history).toHaveLength(2);
-    expect(stats.history[0].resultId).toBe('p1_run-2');
+    expect(stats.history[0].resultId).toBe('p1_run-0002');
     expect(stats.mediaVoto).toBeGreaterThanOrEqual(4);
     expect(stats.mediaFantavoto).toBeGreaterThan(0);
     expect(stats).not.toHaveProperty('vittorie');
     const ranked = rankSimulationPlayers(pool.map((entry) => player(entry.id)), results, 'mediaFantavoto');
     expect(ranked).toHaveLength(10);
     expect(ranked[0].stats.mediaFantavoto).toBeGreaterThanOrEqual(ranked[1].stats.mediaFantavoto);
+  });
+
+  it('normalizza payload nei tipi accettati da repository e regole', () => {
+    const doc = stored(Date.now(), '123e4567-e89b-12d3-a456-426614174000', 3000);
+    const { id: _id, createdAtMs: _createdAtMs, ...payload } = doc;
+    const validated = validateStoredSimulationResultPayload({
+      ...payload,
+      draftBianchiOverall: 72.4,
+      draftNeriChemistry: 12.6,
+    });
+    expect(validated.ok).toBe(true);
+    if (!validated.ok) return;
+    expect(Number.isInteger(validated.value.seed)).toBe(true);
+    expect(validated.value.seed).toBeGreaterThanOrEqual(0);
+    expect(validated.value.seed).toBeLessThan(2147483647);
+    expect(validated.value.draftBianchiOverall).toBe(72);
+    expect(validated.value.draftNeriChemistry).toBe(13);
+    expect(Object.keys(validated.value).sort()).toEqual([...SIMULATION_RESULT_FIELDS].sort());
+    expect(Object.values(validated.value.goalsByPlayer).every(Number.isInteger)).toBe(true);
+    expect(Object.values(validated.value.votesByPlayer).every((value) => value >= 4 && value <= 10)).toBe(true);
+  });
+
+  it('regole simulationResults: campi payload + createdAt server, validazione leggera', () => {
+    const rules = firestoreRules;
+    const block = rules.slice(rules.indexOf('match /simulationResults/{resultId}'));
+    const simulationBlock = block.slice(0, block.indexOf('// Sondaggi:'));
+    for (const field of SIMULATION_RESULT_FIELDS) {
+      expect(simulationBlock).toContain(`'${field}'`);
+    }
+    expect(simulationBlock).toContain("'createdAt'");
+    expect(simulationBlock).toContain('data.createdAt == request.time');
+    expect(simulationBlock).not.toContain('map.keys().hasOnly');
+    expect(simulationBlock).not.toContain('map.keys().hasAll');
+    expect(simulationBlock).not.toContain('.toSet()');
   });
 });

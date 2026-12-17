@@ -108,6 +108,7 @@ import { sanitizeAwardChoices } from '../../domain/awardVotes';
 import { normalizeInitialMatchSetup } from '../../domain/createMatchSetup';
 import {
   simulationResultDocumentId,
+  validateStoredSimulationResultPayload,
   type StoredSimulationResult,
 } from '../../domain/simulationStats';
 import { SIMULATION_SLOTS, type SimulationSlot } from '../../domain/matchSimulator';
@@ -3623,51 +3624,16 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           (error) => onError(asError(error)),
         );
       },
-      async saveSimulationResult(input) {
+      async saveSimulationResult(rawInput) {
         const actor = await currentActor();
+        const validated = validateStoredSimulationResultPayload(rawInput);
+        if (!validated.ok) throw new Error(validated.error);
+        const input = validated.value;
         if (actor.uid !== input.creatorUid) {
           throw new Error('Puoi salvare solo le tue simulazioni.');
         }
-        if (input.groupId !== 'brotherhood') throw new Error('Gruppo simulazione non valido.');
-        const playerIds = [...input.playerIds];
-        const bianchi = [...input.bianchiPlayerIds];
-        const neri = [...input.neriPlayerIds];
-        const maps = [
-          input.slotsByPlayer,
-          input.goalsByPlayer,
-          input.ownGoalsByPlayer,
-          input.savesByPlayer,
-          input.spectacularSavesByPlayer,
-          input.votesByPlayer,
-          input.fantavotiByPlayer,
-        ];
-        const sumFor = (ids: string[], map: Record<string, number>) =>
-          ids.reduce((sum, id) => sum + (map[id] ?? 0), 0);
-        if (
-          playerIds.length !== 10 ||
-          new Set(playerIds).size !== 10 ||
-          bianchi.length !== 5 ||
-          neri.length !== 5 ||
-          new Set([...bianchi, ...neri]).size !== 10 ||
-          ![...bianchi, ...neri].every((id) => playerIds.includes(id)) ||
-          !playerIds.includes(input.mvpPlayerId) ||
-          maps.some(
-            (map) =>
-              Object.keys(map).length !== 10 ||
-              !Object.keys(map).every((id) => playerIds.includes(id)),
-          ) ||
-          input.scoreBianchi !== sumFor(bianchi, input.goalsByPlayer) + sumFor(neri, input.ownGoalsByPlayer) ||
-          input.scoreNeri !== sumFor(neri, input.goalsByPlayer) + sumFor(bianchi, input.ownGoalsByPlayer) ||
-          playerIds.some((id) => {
-            const vote = input.votesByPlayer[id];
-            const fantavoto = input.fantavotiByPlayer[id];
-            return vote < 4 || vote > 10 || fantavoto < 0 || fantavoto > 20;
-          })
-        ) {
-          throw new Error('Risultato simulazione non coerente.');
-        }
         const db = getFirebaseDb();
-        const profileIds = [...new Set([actor.uid, ...playerIds])];
+        const profileIds = [...new Set([actor.uid, ...input.playerIds])];
         const profileSnapshots = await Promise.all(
           profileIds.map((uid) => getDoc(doc(db, 'users', uid))),
         );
@@ -3690,8 +3656,31 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         return runTransaction(db, async (transaction) => {
           const existing = await transaction.get(ref);
           if (existing.exists()) return false;
+          // Payload esplicito, senza spread: solo i campi attesi dalle
+          // regole + createdAt server (request.time lato Firestore).
           transaction.set(ref, {
-            ...input,
+            groupId: input.groupId,
+            creatorUid: input.creatorUid,
+            runId: input.runId,
+            seed: input.seed,
+            scoreBianchi: input.scoreBianchi,
+            scoreNeri: input.scoreNeri,
+            bianchiPlayerIds: input.bianchiPlayerIds,
+            neriPlayerIds: input.neriPlayerIds,
+            playerIds: input.playerIds,
+            slotsByPlayer: input.slotsByPlayer,
+            goalsByPlayer: input.goalsByPlayer,
+            ownGoalsByPlayer: input.ownGoalsByPlayer,
+            savesByPlayer: input.savesByPlayer,
+            spectacularSavesByPlayer: input.spectacularSavesByPlayer,
+            votesByPlayer: input.votesByPlayer,
+            fantavotiByPlayer: input.fantavotiByPlayer,
+            injuredPlayerIds: input.injuredPlayerIds,
+            mvpPlayerId: input.mvpPlayerId,
+            draftBianchiOverall: input.draftBianchiOverall,
+            draftBianchiChemistry: input.draftBianchiChemistry,
+            draftNeriOverall: input.draftNeriOverall,
+            draftNeriChemistry: input.draftNeriChemistry,
             createdAt: serverTimestamp(),
           });
           return true;

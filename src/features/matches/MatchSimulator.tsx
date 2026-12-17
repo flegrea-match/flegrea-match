@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ChevronRight,
   FastForward,
   Gamepad2,
+  Lock,
   Pause,
   Play,
   RotateCcw,
   Shuffle,
   Sparkles,
+  Star,
   Trophy,
   Undo2,
   Users,
@@ -35,9 +38,10 @@ import { buildStoredSimulationResult } from '../../domain/simulationStats';
 import { formatFantavoto } from '../../domain/fantavoto';
 import { voteBadgeClass } from '../../domain/voteColor';
 import { getSelectedPlayerIds } from '../../domain/selection';
+import { getCardRatingPromptState } from '../../domain/cardRatingPrompt';
 import type { Player } from '../../domain/types';
 
-type SimulatorPhase = 'pool' | 'draft' | 'manual' | 'ready' | 'live' | 'finished';
+type SimulatorPhase = 'pool' | 'draft' | 'manual' | 'ready' | 'live' | 'finished' | 'summary';
 
 const SLOT_LABEL: Record<SimulationSlot, string> = {
   POR: 'Portiere',
@@ -131,7 +135,7 @@ function TeamColumn({
   return (
     <section className="min-w-0 rounded-[22px] border border-white/10 bg-black/25 p-2">
       <div className="flex items-center justify-between gap-2">
-        <h4 className={`truncate text-[12px] font-black uppercase tracking-wide ${side === 'bianchi' ? 'text-white' : 'text-slate-300'}`}>
+        <h4 className={`text-[12px] font-black uppercase tracking-wide ${side === 'bianchi' ? 'text-white' : 'text-slate-300'}`}>
           {title}
         </h4>
         <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-black text-white">
@@ -144,13 +148,13 @@ function TeamColumn({
           const player = pick ? playersById.get(pick.playerId) : undefined;
           const source = pick ? sourceById.get(pick.playerId) : undefined;
           return (
-            <div key={slot} className="flex min-w-0 items-center gap-1.5 rounded-lg bg-white/[0.05] px-1.5 py-[3px]">
-              <span className="w-8 shrink-0 text-[9px] font-black tracking-wide text-emerald-300">{slot}</span>
+            <div key={slot} className="flex min-w-0 items-center gap-1.5 rounded-lg bg-white/[0.05] px-1.5 py-1">
+              <span className="w-7 shrink-0 text-[9px] font-black tracking-wide text-emerald-300">{slot}</span>
               {player && source ? (
                 <>
-                  <PlayerAvatar name={source.name} color={source.color} avatarUrl={source.avatarUrl} className="h-5 w-5 text-[9px]" />
-                  <span className="min-w-0 flex-1 truncate text-[11px] font-bold text-white">{player.name}</span>
-                  <span className="text-[11px] font-black text-amber-200">{player.overall}</span>
+                  <PlayerAvatar name={source.name} color={source.color} avatarUrl={source.avatarUrl} className="h-6 w-6 shrink-0 text-[9px]" />
+                  <span className="min-w-0 flex-1 break-words text-[11px] font-bold leading-tight text-white">{player.name}</span>
+                  <span className="shrink-0 text-[11px] font-black text-amber-200">{player.overall}</span>
                 </>
               ) : (
                 <span className="text-[11px] font-semibold text-slate-500">Da scegliere</span>
@@ -274,10 +278,23 @@ function SimulationEventCard({
 }
 
 export function MatchSimulator({ onBack }: { onBack: () => void }) {
-  const { friends, cardRatings, sortedMatches, now, authUser, handleSaveSimulationResult } = useBrotherhood();
+  const {
+    friends,
+    cardRatings,
+    sortedMatches,
+    now,
+    authUser,
+    handleSaveSimulationResult,
+    setActiveTab,
+    setSelectedPlayerId,
+  } = useBrotherhood();
   const activePlayers = useMemo(
     () => friends.filter((player) => !player.suspended && player.isProfileCompleted),
     [friends],
+  );
+  const ratingGate = useMemo(
+    () => getCardRatingPromptState(authUser?.uid, friends, cardRatings),
+    [authUser?.uid, cardRatings, friends],
   );
   const sourceById = useMemo(() => new Map(activePlayers.map((player) => [player.id, player])), [activePlayers]);
   const simulatorPlayers = useMemo(
@@ -324,6 +341,7 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
   const feedRef = useRef<HTMLDivElement | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [saveError, setSaveError] = useState<string | null>(null);
   const saveAttemptedRunId = useRef<string | null>(null);
 
   const validPoolIds = poolIds.filter((id) => sourceById.has(id));
@@ -352,7 +370,7 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
     : { bianchi: 0, neri: 0 };
 
   useEffect(() => {
-    if (!playing || phase !== 'live') return;
+    if (!playing || phase !== 'live' || ratingGate) return;
     const timer = window.setInterval(() => {
       setMinute((current) => {
         const next = current + (90 / 40) * 0.1 * speed;
@@ -365,17 +383,18 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
       });
     }, 100);
     return () => window.clearInterval(timer);
-  }, [phase, playing, speed]);
+  }, [phase, playing, ratingGate, speed]);
 
   useEffect(() => {
     feedRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   }, [visibleEvents.length]);
 
   useEffect(() => {
-    if (phase !== 'finished' || !result || !runId || !authUser) return;
+    if ((phase !== 'finished' && phase !== 'summary') || !result || !runId || !authUser) return;
     if (saveAttemptedRunId.current === runId) return;
     saveAttemptedRunId.current = runId;
     setSaveStatus('saving');
+    setSaveError(null);
     handleSaveSimulationResult(
       buildStoredSimulationResult({
         groupId: 'brotherhood',
@@ -385,26 +404,33 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
       }),
     )
       .then(() => setSaveStatus('saved'))
-      .catch(() => setSaveStatus('error'));
+      .catch((error: unknown) => {
+        setSaveStatus('error');
+        setSaveError(error instanceof Error && error.message ? error.message : 'Errore sconosciuto durante il salvataggio.');
+      });
   }, [authUser, handleSaveSimulationResult, phase, result, runId, saveStatus]);
 
   const startDraft = () => {
+    if (ratingGate) return;
     setPicks([]);
     setManualIds([]);
     setResult(null);
     setRunId(null);
     setSaveStatus('idle');
+    setSaveError(null);
     saveAttemptedRunId.current = null;
     setDraftSeed(Date.now());
     setPhase('draft');
   };
 
   const startManual = () => {
+    if (ratingGate) return;
     setPicks([]);
     setManualIds([]);
     setResult(null);
     setRunId(null);
     setSaveStatus('idle');
+    setSaveError(null);
     saveAttemptedRunId.current = null;
     setPhase('manual');
   };
@@ -432,6 +458,7 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
   };
 
   const startSimulation = () => {
+    if (ratingGate) return;
     const simulation = simulateMatch({
       bianchi: picks,
       neri: opponents,
@@ -445,6 +472,7 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
         : `${Date.now()}-${Math.random().toString(36).slice(2)}`,
     );
     setSaveStatus('idle');
+    setSaveError(null);
     saveAttemptedRunId.current = null;
     setMinute(0);
     setSpeed(1);
@@ -482,6 +510,96 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
     </header>
   );
 
+  if (ratingGate) {
+    const progressPercent = Math.round((ratingGate.ratedCount / ratingGate.totalCount) * 100);
+    const openNextPlayer = () => {
+      setSelectedPlayerId(ratingGate.nextPlayer.id);
+      setActiveTab('stats');
+      onBack();
+    };
+    return (
+      <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Simulatore draft bloccato">
+        {shellHeader}
+        <main className="min-h-0 flex-1 overflow-y-auto px-3 pb-[calc(env(safe-area-inset-bottom)+12px)] pt-1 no-scrollbar">
+          <section className="liquid-glass relative overflow-hidden rounded-[26px] border border-amber-300/25 p-4">
+            <div className="pointer-events-none absolute -right-10 -top-12 h-32 w-32 rounded-full bg-amber-400/20 blur-2xl" />
+            <div className="relative">
+              <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-amber-300/35 bg-amber-400/15 text-amber-200">
+                <Lock className="h-6 w-6" />
+              </span>
+              <h3 className="mt-3 text-center text-base font-black text-white">
+                Valuta tutte le carte per giocare
+              </h3>
+              <p className="mx-auto mt-1 max-w-sm text-center text-xs leading-relaxed text-slate-300">
+                Per usare il simulatore devi prima valutare i 6 parametri di tutti gli altri membri attivi.
+                Appena completi l’ultima carta, il draft si sblocca subito.
+              </p>
+
+              <div className="mt-4 rounded-2xl bg-black/25 p-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-xs font-extrabold text-white">Compagni valutati</span>
+                  <span className="text-sm font-black tabular-nums text-amber-200">
+                    {ratingGate.ratedCount}/{ratingGate.totalCount}
+                  </span>
+                </div>
+                <div
+                  className="mt-2 h-2 overflow-hidden rounded-full bg-black/45"
+                  role="progressbar"
+                  aria-label={`Compagni valutati ${ratingGate.ratedCount} su ${ratingGate.totalCount}`}
+                  aria-valuemin={0}
+                  aria-valuemax={ratingGate.totalCount}
+                  aria-valuenow={ratingGate.ratedCount}
+                >
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all duration-500"
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+                <p className="mt-2 text-[11px] font-bold text-slate-300">
+                  {ratingGate.remainingCount === 1
+                    ? `Manca solo ${ratingGate.nextPlayer.name}.`
+                    : `Ti mancano ${ratingGate.remainingCount} compagni. Prossimo: ${ratingGate.nextPlayer.name}.`}
+                </p>
+              </div>
+
+              <div className="mt-3 grid grid-cols-2 gap-1.5" aria-label="Compagni ancora da valutare">
+                {ratingGate.missingPlayers.map((player) => (
+                  <div
+                    key={player.id}
+                    className={`flex min-w-0 items-center gap-2 rounded-2xl border px-2.5 py-2 ${
+                      player.id === ratingGate.nextPlayer.id
+                        ? 'border-amber-300/50 bg-amber-400/15'
+                        : 'border-white/10 bg-white/[0.04]'
+                    }`}
+                  >
+                    <PlayerAvatar name={player.name} color={player.color} avatarUrl={player.avatarUrl} className="h-7 w-7 shrink-0 text-xs" />
+                    <span className="min-w-0 flex-1 break-words text-[12px] font-black leading-tight text-white">{player.name}</span>
+                    <Star className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                  </div>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={openNextPlayer}
+                className="mt-4 flex w-full items-center justify-center gap-1 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 py-3 text-sm font-black text-slate-950 shadow-lg shadow-amber-500/20 active:scale-[0.98]"
+              >
+                Valuta ora {ratingGate.nextPlayer.name} <ChevronRight className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={onBack}
+                className="mt-2 w-full rounded-2xl border border-white/10 bg-white/[0.05] py-2.5 text-xs font-bold text-slate-200"
+              >
+                Torna alle partite
+              </button>
+            </div>
+          </section>
+        </main>
+      </div>
+    );
+  }
+
   if (activePlayers.length < 10) {
     return (
       <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Simulatore draft">
@@ -500,18 +618,19 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
   }
 
   const isMatchPhase = phase === 'live' || phase === 'finished';
+  const isSummaryPhase = phase === 'summary';
 
   return (
     <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Simulatore draft">
       {shellHeader}
       <main
         className={`min-h-0 flex-1 px-3 pb-[calc(env(safe-area-inset-bottom)+12px)] pt-1 ${
-          isMatchPhase ? 'flex flex-col overflow-hidden' : 'overflow-y-auto overscroll-contain no-scrollbar'
+          isMatchPhase || isSummaryPhase ? 'flex flex-col overflow-hidden' : 'overflow-y-auto overscroll-contain no-scrollbar'
         }`}
       >
         <section
           className={`liquid-glass overflow-hidden rounded-[26px] p-3 ${
-            isMatchPhase ? 'flex min-h-0 flex-1 flex-col' : ''
+            isMatchPhase || isSummaryPhase ? 'flex min-h-0 flex-1 flex-col' : ''
           }`}
         >
 
@@ -700,8 +819,8 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
           </div>
 
           <div className="mt-2 grid shrink-0 grid-cols-2 gap-2">
-            <TeamColumn title="Bianchi • Tu" side="bianchi" picks={picks} playersById={playersById} sourceById={sourceById} />
-            <TeamColumn title="Neri • Restanti" side="neri" picks={opponents} playersById={playersById} sourceById={sourceById} />
+            <TeamColumn title="Bianchi" side="bianchi" picks={picks} playersById={playersById} sourceById={sourceById} />
+            <TeamColumn title="Neri" side="neri" picks={opponents} playersById={playersById} sourceById={sourceById} />
           </div>
 
           {phase === 'ready' && (
@@ -756,7 +875,24 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
           )}
 
           {phase === 'finished' && result && (
-            <div className="mt-2 shrink-0 rounded-[22px] border border-amber-300/30 bg-amber-400/10 p-3">
+            <button
+              type="button"
+              onClick={() => setPhase('summary')}
+              className="liquid-btn-emerald mt-2 w-full shrink-0 rounded-2xl py-3 text-sm font-black text-white"
+            >
+              Prosegui
+            </button>
+          )}
+        </div>
+      )}
+
+          {phase === 'summary' && result && (
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-[22px] border border-amber-300/30 bg-amber-400/10 p-3 no-scrollbar">
+              <div className="mb-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-center">
+                <span className="text-[12px] font-black uppercase tracking-wide text-white">Bianchi</span>
+                <span className="text-[30px] font-black leading-none text-white">{result.score.bianchi} - {result.score.neri}</span>
+                <span className="text-[12px] font-black uppercase tracking-wide text-slate-200">Neri</span>
+              </div>
               <div className="flex items-center gap-2">
                 <Trophy className="h-5 w-5 text-amber-300" />
                 <h4 className="text-sm font-black text-white">
@@ -778,8 +914,12 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
                   ? result.scorers.map((scorer) => `${scorer.minute}' ${scorer.playerName}`).join(' • ')
                   : 'nessun gol'}
               </div>
-              <div className="mt-2">
-                <div className="flex items-center justify-between gap-2">
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <TeamColumn title="Bianchi" side="bianchi" picks={picks} playersById={playersById} sourceById={sourceById} />
+                <TeamColumn title="Neri" side="neri" picks={opponents} playersById={playersById} sourceById={sourceById} />
+              </div>
+              <div className="mt-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h5 className="text-[11px] font-black uppercase tracking-wide text-white">Pagelle simulate</h5>
                   <span className="text-[10px] font-bold text-slate-300">
                     {saveStatus === 'saving'
@@ -791,21 +931,21 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
                           : 'Classifica Simulatore separata'}
                   </span>
                 </div>
-                <div className="mt-1 grid grid-cols-2 gap-1">
+                <div className="mt-1.5 space-y-1.5">
                   {[...result.playerLines]
                     .sort((a, b) => b.fantavoto - a.fantavoto || b.vote - a.vote)
                     .map((line) => {
                       const source = sourceById.get(line.playerId);
                       return (
-                        <div key={line.playerId} className="flex min-w-0 items-center gap-1.5 rounded-xl bg-black/25 px-1.5 py-1">
+                        <div key={line.playerId} className="flex min-w-0 items-center gap-2.5 rounded-2xl bg-black/25 px-2.5 py-2">
                           {source && (
-                            <PlayerAvatar name={source.name} color={source.color} avatarUrl={source.avatarUrl} className="h-5 w-5 shrink-0 text-[9px]" />
+                            <PlayerAvatar name={source.name} color={source.color} avatarUrl={source.avatarUrl} className="h-9 w-9 shrink-0 text-xs" />
                           )}
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate text-[10px] font-black text-white">
+                            <span className="block break-words text-[13px] font-black leading-tight text-white">
                               {line.isMvp ? '🏆 ' : ''}{line.playerName}
                             </span>
-                            <span className="block truncate text-[9px] font-bold text-slate-400">
+                            <span className="mt-0.5 block break-words text-[10px] font-bold leading-tight text-slate-400">
                               {line.side === 'bianchi' ? 'Bianchi' : 'Neri'} • {line.slot}
                               {line.goals ? ` • ${line.goals} gol` : ''}
                               {line.ownGoals ? ` • ${line.ownGoals} autogol` : ''}
@@ -813,18 +953,22 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
                               {line.injured ? ' • 🩹' : ''}
                             </span>
                           </span>
-                          <span className={`shrink-0 rounded-lg border px-1.5 py-0.5 text-[10px] font-black ${voteBadgeClass(line.fantavoto)}`}>
+                          <span className={`shrink-0 rounded-xl border px-2 py-1 text-[11px] font-black ${voteBadgeClass(line.fantavoto)}`}>
                             {line.vote.toFixed(1).replace('.', ',')} • FV {formatFantavoto(line.fantavoto)}
                           </span>
                         </div>
                       );
                     })}
                 </div>
+                {saveStatus === 'error' && saveError && (
+                  <p className="mt-1.5 break-words rounded-xl bg-rose-500/10 px-2.5 py-1.5 text-[10px] font-bold leading-snug text-rose-100">{saveError}</p>
+                )}
                 {saveStatus === 'error' && (
                   <button
                     type="button"
                     onClick={() => {
                       saveAttemptedRunId.current = null;
+                      setSaveError(null);
                       setSaveStatus('idle');
                       // Forza un nuovo tentativo dell'effetto di salvataggio.
                       setRunId((current) => current);
@@ -846,13 +990,11 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
                   <RotateCcw className="h-4 w-4" /> Rigioca
                 </button>
                 <button type="button" onClick={startDraft} className="flex items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-white/[0.06] py-2 text-xs font-black text-white">
-                  <Users className="h-4 w-4" /> Cambia formazione
+                  <Users className="h-4 w-4" /> Cambia draft
                 </button>
               </div>
             </div>
           )}
-        </div>
-      )}
         </section>
       </main>
     </div>

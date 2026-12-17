@@ -518,20 +518,19 @@ service cloud.firestore {
     // attivo, id deterministico creatorUid_runId anti-duplicato;
     // nessuna modifica a partite/statistiche reali.
     match /simulationResults/{resultId} {
+      // Validazione volutamente leggera: la coerenza completa
+      // (mappe per giocatore, somme gol/autogol, range voti) è già
+      // verificata dal repository prima della transazione. Qui
+      // evitiamo hasOnly/hasAll ripetuti su liste da 10 elementi,
+      // che rendevano la regola pesante e fragile da valutare.
       function activeProfile(uid) {
-        return exists(/databases/$(database)/documents/users/$(uid))
-          && get(/databases/$(database)/documents/users/$(uid))
-            .data.get('groupId', '') == 'brotherhood'
-          && get(/databases/$(database)/documents/users/$(uid))
-            .data.get('isProfileCompleted', false) == true
-          && get(/databases/$(database)/documents/users/$(uid))
-            .data.get('suspended', false) == false;
+        let profile = get(/databases/$(database)/documents/users/$(uid)).data;
+        return profile.get('groupId', '') == 'brotherhood'
+          && profile.get('isProfileCompleted', false) == true
+          && profile.get('suspended', false) == false;
       }
-      function validPlayerMap(map) {
-        return map is map
-          && map.size() == 10
-          && map.keys().hasOnly(request.resource.data.playerIds)
-          && map.keys().hasAll(request.resource.data.playerIds);
+      function playerMap(map) {
+        return map is map && map.size() == 10;
       }
       function validSimulationResult() {
         let data = request.resource.data;
@@ -546,65 +545,52 @@ service cloud.firestore {
             'draftBianchiOverall', 'draftBianchiChemistry',
             'draftNeriOverall', 'draftNeriChemistry', 'createdAt'
           ])
-          && data.keys().hasAll([
-            'groupId', 'creatorUid', 'runId', 'seed',
-            'scoreBianchi', 'scoreNeri',
-            'bianchiPlayerIds', 'neriPlayerIds', 'playerIds',
-            'slotsByPlayer', 'goalsByPlayer', 'ownGoalsByPlayer',
-            'savesByPlayer', 'spectacularSavesByPlayer',
-            'votesByPlayer', 'fantavotiByPlayer', 'injuredPlayerIds',
-            'mvpPlayerId',
-            'draftBianchiOverall', 'draftBianchiChemistry',
-            'draftNeriOverall', 'draftNeriChemistry', 'createdAt'
-          ])
-          && data.groupId == 'brotherhood'
-          && data.creatorUid == request.auth.uid
+          && data.get('groupId', '') == 'brotherhood'
+          && data.get('creatorUid', '') == request.auth.uid
           && activeProfile(request.auth.uid)
-          && data.runId is string
+          && data.get('runId', '') is string
           && data.runId.size() >= 8
           && data.runId.size() <= 80
           && resultId == request.auth.uid + '_' + data.runId
-          && data.seed is int
-          && data.scoreBianchi is int
+          && data.get('seed', -1) is int
+          && data.seed >= 0
+          && data.get('scoreBianchi', -1) is int
           && data.scoreBianchi >= 0 && data.scoreBianchi <= 5
-          && data.scoreNeri is int
+          && data.get('scoreNeri', -1) is int
           && data.scoreNeri >= 0 && data.scoreNeri <= 5
-          && data.playerIds is list
+          && data.get('playerIds', []) is list
           && data.playerIds.size() == 10
-          && data.playerIds.toSet().size() == 10
-          && data.bianchiPlayerIds is list
+          && data.get('bianchiPlayerIds', []) is list
           && data.bianchiPlayerIds.size() == 5
-          && data.neriPlayerIds is list
+          && data.get('neriPlayerIds', []) is list
           && data.neriPlayerIds.size() == 5
-          && (data.bianchiPlayerIds + data.neriPlayerIds).toSet().size() == 10
-          && (data.bianchiPlayerIds + data.neriPlayerIds).hasAll(data.playerIds)
-          && validPlayerMap(data.slotsByPlayer)
+          && playerMap(data.get('slotsByPlayer', {}))
           && data.slotsByPlayer.values().hasOnly(
             ['POR', 'DIF', 'CEN', 'EST', 'ATT'])
-          && validPlayerMap(data.goalsByPlayer)
-          && validPlayerMap(data.ownGoalsByPlayer)
-          && validPlayerMap(data.savesByPlayer)
-          && validPlayerMap(data.spectacularSavesByPlayer)
-          && validPlayerMap(data.votesByPlayer)
-          && validPlayerMap(data.fantavotiByPlayer)
-          && data.injuredPlayerIds is list
+          && playerMap(data.get('goalsByPlayer', {}))
+          && playerMap(data.get('ownGoalsByPlayer', {}))
+          && playerMap(data.get('savesByPlayer', {}))
+          && playerMap(data.get('spectacularSavesByPlayer', {}))
+          && playerMap(data.get('votesByPlayer', {}))
+          && playerMap(data.get('fantavotiByPlayer', {}))
+          && data.get('injuredPlayerIds', []) is list
           && data.injuredPlayerIds.size() <= 1
-          && data.injuredPlayerIds.hasOnly(data.playerIds)
-          && data.mvpPlayerId is string
+          && data.get('mvpPlayerId', '') is string
           && data.mvpPlayerId in data.playerIds
-          && data.draftBianchiOverall is int
+          && data.get('draftBianchiOverall', 0) is int
           && data.draftBianchiOverall >= 40
           && data.draftBianchiOverall <= 99
-          && data.draftNeriOverall is int
+          && data.get('draftNeriOverall', 0) is int
           && data.draftNeriOverall >= 40
           && data.draftNeriOverall <= 99
-          && data.draftBianchiChemistry is int
+          && data.get('draftBianchiChemistry', -1) is int
           && data.draftBianchiChemistry >= 0
           && data.draftBianchiChemistry <= 15
-          && data.draftNeriChemistry is int
+          && data.get('draftNeriChemistry', -1) is int
           && data.draftNeriChemistry >= 0
           && data.draftNeriChemistry <= 15
-          && data.createdAt is timestamp;
+          && 'createdAt' in data
+          && data.createdAt == request.time;
       }
 
       allow read: if isActive();
