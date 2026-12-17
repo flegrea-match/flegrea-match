@@ -1,8 +1,9 @@
-import { ChevronRight, Gamepad2, Lock, Star, Swords } from 'lucide-react';
+import { ChevronRight, Gamepad2, Lock, Star, Swords, Trophy } from 'lucide-react';
 import { useMemo } from 'react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { getCardRatingPromptState } from '../../domain/cardRatingPrompt';
 import { isActiveSimulationRoom, isSimulationRoomExpired } from '../../domain/simulationRooms';
+import { isActiveSimulationTournament, isSimulationTournamentExpired } from '../../domain/simulationTournaments';
 
 /**
  * Riga compatta in Home, sempre della stessa altezza:
@@ -21,6 +22,7 @@ export function CardRatingPromptBanner() {
     setActiveTab,
     setSelectedPlayerId,
     simulationRooms,
+    simulationTournaments,
     openSimulator,
     now,
   } = useBrotherhood();
@@ -48,7 +50,53 @@ export function CardRatingPromptBanner() {
       )
     : undefined;
   const openRoomHost = openRoom ? friends.find((player) => player.id === openRoom.hostUid) : undefined;
-  const roomNotice = myActiveRoom ? (
+  const myTournament = simulationTournaments.find(
+    (tournament) =>
+      isActiveSimulationTournament(tournament) &&
+      tournament.participantIds.includes(authUser.uid) &&
+      !tournament.withdrawnIds.includes(authUser.uid) &&
+      !tournament.matches.some((match) => match.loserUid === authUser.uid),
+  );
+  const openTournament = cardsComplete && !myTournament
+    ? simulationTournaments.find(
+        (tournament) =>
+          tournament.status === 'lobby' &&
+          tournament.participantIds.length < 8 &&
+          !isSimulationTournamentExpired(tournament, nowMs),
+      )
+    : undefined;
+  const openTournamentHost = openTournament
+    ? friends.find((player) => player.id === openTournament.hostUid)
+    : undefined;
+  const tournamentNotice = myTournament ? (
+    <button
+      type="button"
+      onClick={() => openSimulator('tournament')}
+      className="liquid-glass flex w-full items-center gap-2 rounded-2xl border border-amber-300/40 bg-amber-400/10 px-3 py-2 text-left active:scale-[0.99]"
+    >
+      <Trophy className="h-4 w-4 shrink-0 text-amber-200" />
+      <span className="min-w-0 flex-1 truncate text-[11px] font-black text-white">
+        {myTournament.status === 'lobby'
+          ? `Torneo da 8: ${myTournament.participantIds.length}/8 in lobby`
+          : 'Torneo da 8 in corso'}
+      </span>
+      <span className="shrink-0 text-[11px] font-black text-amber-200">Rientra ›</span>
+    </button>
+  ) : openTournament ? (
+    <button
+      type="button"
+      onClick={() => openSimulator('tournament')}
+      className="liquid-glass flex w-full items-center gap-2 rounded-2xl border border-amber-300/35 bg-amber-400/10 px-3 py-2 text-left active:scale-[0.99]"
+    >
+      <Trophy className="h-4 w-4 shrink-0 text-amber-200" />
+      <span className="min-w-0 flex-1 truncate text-[11px] font-black text-white">
+        Torneo aperto di {openTournamentHost?.name ?? 'un compagno'} •{' '}
+        {openTournament.participantIds.length}/8
+      </span>
+      <span className="shrink-0 text-[11px] font-black text-amber-200">Unisciti ›</span>
+    </button>
+  ) : null;
+  const roomNotice = tournamentNotice ?? (myActiveRoom ? (
     <button
       type="button"
       onClick={() => openSimulator('online')}
@@ -75,7 +123,7 @@ export function CardRatingPromptBanner() {
       </span>
       <span className="shrink-0 text-[11px] font-black text-emerald-200">Unisciti ›</span>
     </button>
-  ) : null;
+  ) : null);
 
   if (cardsComplete) {
     return (

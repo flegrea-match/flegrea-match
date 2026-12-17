@@ -17,12 +17,17 @@ export interface ChangelogEntry {
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: 'Beta 1.1',
-    title: 'Simulatore draft, stanze online e formazione alla creazione',
+    title: 'Simulatore draft, stanze online, torneo da 8 e formazione alla creazione',
     items: [
       {
         title: 'Simulatore draft stile FIFA',
         description:
           'Da Partite apri il Simulatore draft: scegli un pool di 10 compagni, per ogni slot scegli 1 carta tra 3 proposte guardando overall, ruolo e intesa, poi i 5 rimasti diventano i Neri. La partita simulata dura 90 minuti in circa 40 secondi; puoi mettere pausa, andare a 2x o saltare al risultato. A fine partita vedi risultato e telecronaca con un solo tasto Prosegui: si apre un riepilogo separato a tutto schermo con vincitore, MVP, marcatori, formazioni, pagelle simulate con nomi interi e statistiche. Salva solo voti e fantavoti nella Classifica Simulatore separata, senza modificare statistiche o pagelle reali.',
+      },
+      {
+        title: 'Torneo online da 8',
+        description:
+          'Nel simulatore trovi Solo, Stanze e Torneo. Chi ha valutato tutte le carte può creare o unirsi a una lobby da 8; quando siete pieni, chi ha creato avvia e l’app sorteggia quarti, semifinali e finale con tabellone live. Ogni sfida usa la stanza online con draft a turni e partita simulata sincronizzata, si gioca quando entrambi siete pronti e il vincitore avanza da solo. Pareggio deciso ai rigori simulati; abbandono o ritiro fanno passare l’avversario, stanza scaduta prima del draft riapribile, una sola partecipazione attiva e rientro dal tabellone o da Home. Risultati registrati una sola volta nella Classifica Simulatore. Il campione vede coppa e storico e può condividere su WhatsApp la foto vittoria con tabellone completo quarti → semifinali → finale → campione, nomi, risultati e data: solo immagine, senza descrizione.',
       },
       {
         title: 'Stanze online: sfida un compagno',

@@ -33,7 +33,7 @@ export interface BackupPoll extends BackupDocument {
 
 export interface FlegreaMatchBackup {
   app: 'FlegreaMatch';
-  backupVersion: 5;
+  backupVersion: 6;
   exportedAt: string;
   groupId: string;
   counts: {
@@ -49,6 +49,7 @@ export interface FlegreaMatchBackup {
     cardRatings: number;
     simulationResults: number;
     simulationRooms: number;
+    simulationTournaments: number;
   };
   excluded: string[];
   users: BackupDocument[];
@@ -59,6 +60,7 @@ export interface FlegreaMatchBackup {
   cardRatings: BackupDocument[];
   simulationResults: BackupDocument[];
   simulationRooms: BackupDocument[];
+  simulationTournaments: BackupDocument[];
 }
 
 /**
@@ -155,10 +157,11 @@ export function buildBackup(input: {
   cardRatings?: BackupDocument[];
   simulationResults?: BackupDocument[];
   simulationRooms?: BackupDocument[];
+  simulationTournaments?: BackupDocument[];
 }): FlegreaMatchBackup {
   return {
     app: 'FlegreaMatch',
-    backupVersion: 5,
+    backupVersion: 6,
     exportedAt: input.exportedAt,
     groupId: input.groupId,
     counts: {
@@ -186,6 +189,7 @@ export function buildBackup(input: {
       cardRatings: input.cardRatings?.length ?? 0,
       simulationResults: input.simulationResults?.length ?? 0,
       simulationRooms: input.simulationRooms?.length ?? 0,
+      simulationTournaments: input.simulationTournaments?.length ?? 0,
     },
     excluded: [
       'pushSubscriptions (endpoint cifrati: si riattivano dal Profilo)',
@@ -201,5 +205,6 @@ export function buildBackup(input: {
     cardRatings: input.cardRatings ?? [],
     simulationResults: input.simulationResults ?? [],
     simulationRooms: input.simulationRooms ?? [],
+    simulationTournaments: input.simulationTournaments ?? [],
   };
 }

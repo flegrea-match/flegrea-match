@@ -109,8 +109,14 @@ function MatchListCard({ match, now }: { match: MatchRecord; now: number }) {
 }
 
 export function MatchesScreen() {
-  const { setScreenMode, openSimulator, simulationRooms, authUser, sortedMatches, now } = useBrotherhood();
+  const { setScreenMode, openSimulator, simulationRooms, simulationTournaments, authUser, sortedMatches, now } = useBrotherhood();
   const hasActiveRoom = simulationRooms.some((room) => authUser && room.participantIds.includes(authUser.uid) && ['open','ready','draft','live'].includes(room.status));
+  const hasActiveTournament = simulationTournaments.some(
+    (tournament) =>
+      authUser &&
+      (tournament.status === 'lobby' || tournament.status === 'active') &&
+      tournament.participantIds.includes(authUser.uid),
+  );
 
   return (
     <div className="space-y-4">
@@ -139,7 +145,7 @@ export function MatchesScreen() {
           type="button"
           role="tab"
           aria-selected={false}
-          onClick={() => openSimulator(hasActiveRoom ? 'online' : 'solo')}
+          onClick={() => openSimulator(hasActiveTournament ? 'tournament' : hasActiveRoom ? 'online' : 'solo')}
           className="flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-black text-slate-300 transition active:scale-[0.98]"
         >
           <Gamepad2 className="h-4 w-4" /> Simulatore draft

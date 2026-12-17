@@ -59,6 +59,8 @@ function room(patch: Partial<SimulationRoom> = {}): SimulationRoom {
     abandonedBy: '',
     hostRematchReady: false,
     guestRematchReady: false,
+    tournamentId: '',
+    tournamentMatchId: '',
     ...patch,
   };
 }

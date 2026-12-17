@@ -23,6 +23,7 @@ import type { CardRating, CardRatingKind, CardRatingValues } from '../../domain/
 import type { AwardChoices, MatchAwardVote } from '../../domain/awardVotes';
 import type { StoredSimulationResult } from '../../domain/simulationStats';
 import type { SimulationRoom } from '../../domain/simulationRooms';
+import type { SimulationTournament } from '../../domain/simulationTournaments';
 import type { SimulatorPlayer } from '../../domain/matchSimulator';
 
 /**
@@ -54,6 +55,7 @@ export interface AdminDeleteMemberSummary {
   carpoolDocuments: number;
   simulationResults: number;
   simulationRooms: number;
+  simulationTournaments: number;
 }
 
 export interface ProfileRepository {
@@ -356,6 +358,40 @@ export interface SimulationRepository {
   ): Promise<boolean>;
   /** Rivincita: entrambi pronti = nuovo round/draft nella stessa stanza. */
   requestSimulationRoomRematch(roomId: string, uid: string): Promise<void>;
+  /** Tornei online da 8 del gruppo: lobby, tabellone e storico, realtime. */
+  observeGroupSimulationTournaments(
+    groupId: string,
+    onChange: (tournaments: SimulationTournament[]) => void,
+    onError: (error: Error) => void,
+  ): Unsubscribe;
+  /** Crea lobby torneo; solo carte complete e una partecipazione attiva. */
+  createSimulationTournament(input: {
+    groupId: string;
+    hostUid: string;
+    poolPlayers: SimulatorPlayer[];
+  }): Promise<string>;
+  joinSimulationTournament(tournamentId: string, uid: string): Promise<void>;
+  /** Lobby: esci. Torneo attivo: ritiro con passaggio dell'avversario. */
+  leaveSimulationTournament(tournamentId: string, uid: string): Promise<void>;
+  /** Solo host con 8 partecipanti: sorteggio e tabellone quarti. */
+  startSimulationTournament(tournamentId: string, uid: string): Promise<void>;
+  /**
+   * Apre/rientra nella stanza online della propria sfida torneo.
+   * Stanza scaduta prima del draft: viene riaperta senza bloccare.
+   */
+  openSimulationTournamentMatch(
+    tournamentId: string,
+    matchId: string,
+    uid: string,
+  ): Promise<string>;
+  /** Avanza vincitore/campione da stanza finita o abbandonata; idempotente. */
+  syncSimulationTournamentMatch(
+    tournamentId: string,
+    matchId: string,
+    uid: string,
+  ): Promise<boolean>;
+  /** Lobby scaduta o torneo attivo oltre il limite: chiudi e libera tutti. */
+  expireSimulationTournament(tournamentId: string, uid: string): Promise<boolean>;
 }
 
 export interface BackupRepository {

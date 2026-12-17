@@ -42,6 +42,7 @@ import type { InitialMatchSetup } from '../domain/createMatchSetup';
 import type { CardRating, CardRatingKind, CardRatingValues } from '../domain/playerCard';
 import type { StoredSimulationResult } from '../domain/simulationStats';
 import type { SimulationRoom } from '../domain/simulationRooms';
+import type { SimulationTournament } from '../domain/simulationTournaments';
 import { isActiveSimulationRoom } from '../domain/simulationRooms';
 import type { SimulatorPlayer } from '../domain/matchSimulator';
 import type {
@@ -144,7 +145,8 @@ export function useBrotherhoodState() {
   const [cardRatingSaving, setCardRatingSaving] = useState(false);
   const [simulationResults, setSimulationResults] = useState<StoredSimulationResult[]>([]);
   const [simulationRooms, setSimulationRooms] = useState<SimulationRoom[]>([]);
-  const [simulatorLaunchMode, setSimulatorLaunchMode] = useState<'solo' | 'online'>('solo');
+  const [simulationTournaments, setSimulationTournaments] = useState<SimulationTournament[]>([]);
+  const [simulatorLaunchMode, setSimulatorLaunchMode] = useState<'solo' | 'online' | 'tournament'>('solo');
 
   const [newMatchMode, setNewMatchMode] = useState<MatchMode>('5v5');
   const [newMatchDate, setNewMatchDate] = useState(todayIso());
@@ -211,6 +213,7 @@ export function useBrotherhoodState() {
             setCardRatings([]);
             setSimulationResults([]);
             setSimulationRooms([]);
+            setSimulationTournaments([]);
             setDraftVoteOverrides(null);
             setIsEditingProfile(false);
             hydratedProfileUid.current = null;
@@ -297,6 +300,15 @@ export function useBrotherhoodState() {
       ACTIVE_GROUP_ID,
       setSimulationRooms,
       (error) => setDataError(`Stanze online: ${error.message}`),
+    );
+  }, [authUid, isSuspended, profile?.isProfileCompleted]);
+
+  useEffect(() => {
+    if (!authUid || !profile?.isProfileCompleted || isSuspended) return undefined;
+    return repositories.simulations.observeGroupSimulationTournaments(
+      ACTIVE_GROUP_ID,
+      setSimulationTournaments,
+      (error) => setDataError(`Torneo online: ${error.message}`),
     );
   }, [authUid, isSuspended, profile?.isProfileCompleted]);
 
@@ -1999,7 +2011,7 @@ export function useBrotherhoodState() {
     runAdminAction(async () => {
       const summary = await repositories.profiles.adminDeleteMember(uid);
       triggerToast(
-        `${name} eliminato dall’app: avatar ${summary.avatarClaims}, valutazioni carta ${summary.cardRatings}, push ${summary.pushSubscriptions}, partite future ${summary.futureMatches}, sondaggi aperti ${summary.openPolls}, simulazioni ${summary.simulationResults}, stanze online ${summary.simulationRooms}. Elimina ora anche l’account in Firebase Console → Authentication.`,
+        `${name} eliminato dall’app: avatar ${summary.avatarClaims}, valutazioni carta ${summary.cardRatings}, push ${summary.pushSubscriptions}, partite future ${summary.futureMatches}, sondaggi aperti ${summary.openPolls}, simulazioni ${summary.simulationResults}, stanze online ${summary.simulationRooms}, tornei ${summary.simulationTournaments}. Elimina ora anche l’account in Firebase Console → Authentication.`,
       );
     }, 'Membro eliminato dall’app.');
   const handleAdminSendPasswordReset = (emailAddress: string) =>
@@ -2036,7 +2048,7 @@ export function useBrotherhoodState() {
       repositories.simulations.saveSimulationResult(result),
     [],
   );
-  const openSimulator = useCallback((mode: 'solo' | 'online' = 'solo') => {
+  const openSimulator = useCallback((mode: 'solo' | 'online' | 'tournament' = 'solo') => {
     setSimulatorLaunchMode(mode);
     setScreenMode('simulator');
   }, []);
@@ -2111,6 +2123,67 @@ export function useBrotherhoodState() {
     async (roomId: string) => {
       if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
       return repositories.simulations.requestSimulationRoomRematch(roomId, authUid);
+    },
+    [authUid],
+  );
+  const handleCreateSimulationTournament = useCallback(
+    async (poolPlayers: SimulatorPlayer[]) => {
+      if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
+      return repositories.simulations.createSimulationTournament({
+        groupId: ACTIVE_GROUP_ID,
+        hostUid: authUid,
+        poolPlayers,
+      });
+    },
+    [authUid],
+  );
+  const handleJoinSimulationTournament = useCallback(
+    async (tournamentId: string) => {
+      if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
+      return repositories.simulations.joinSimulationTournament(tournamentId, authUid);
+    },
+    [authUid],
+  );
+  const handleLeaveSimulationTournament = useCallback(
+    async (tournamentId: string) => {
+      if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
+      return repositories.simulations.leaveSimulationTournament(tournamentId, authUid);
+    },
+    [authUid],
+  );
+  const handleStartSimulationTournament = useCallback(
+    async (tournamentId: string) => {
+      if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
+      return repositories.simulations.startSimulationTournament(tournamentId, authUid);
+    },
+    [authUid],
+  );
+  const handleOpenSimulationTournamentMatch = useCallback(
+    async (tournamentId: string, matchId: string) => {
+      if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
+      return repositories.simulations.openSimulationTournamentMatch(
+        tournamentId,
+        matchId,
+        authUid,
+      );
+    },
+    [authUid],
+  );
+  const handleSyncSimulationTournamentMatch = useCallback(
+    async (tournamentId: string, matchId: string) => {
+      if (!authUid) return false;
+      return repositories.simulations.syncSimulationTournamentMatch(
+        tournamentId,
+        matchId,
+        authUid,
+      );
+    },
+    [authUid],
+  );
+  const handleExpireSimulationTournament = useCallback(
+    async (tournamentId: string) => {
+      if (!authUid) return false;
+      return repositories.simulations.expireSimulationTournament(tournamentId, authUid);
     },
     [authUid],
   );
@@ -2201,6 +2274,7 @@ export function useBrotherhoodState() {
     cardRatingSaving,
     simulationResults,
     simulationRooms,
+    simulationTournaments,
     simulatorLaunchMode,
     openSimulator,
     handleSaveSimulationResult,
@@ -2214,6 +2288,13 @@ export function useBrotherhoodState() {
     handleClaimDisconnectedSimulationRoom,
     handleFinalizeSimulationRoom,
     handleRequestSimulationRoomRematch,
+    handleCreateSimulationTournament,
+    handleJoinSimulationTournament,
+    handleLeaveSimulationTournament,
+    handleStartSimulationTournament,
+    handleOpenSimulationTournamentMatch,
+    handleSyncSimulationTournamentMatch,
+    handleExpireSimulationTournament,
     handleSaveCardRating,
     handleDeleteOwnCardRating,
     matches,

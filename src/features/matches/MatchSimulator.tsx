@@ -37,6 +37,7 @@ import { getSelectedPlayerIds } from '../../domain/selection';
 import { getCardRatingPromptState } from '../../domain/cardRatingPrompt';
 import { DraftCard, SimulationEventCard, TeamColumn } from './SimulatorShared';
 import { OnlineMatchSimulator } from './OnlineMatchSimulator';
+import { SimulationTournament } from './SimulationTournament';
 
 type SimulatorPhase = 'pool' | 'draft' | 'manual' | 'ready' | 'live' | 'finished' | 'summary';
 
@@ -94,7 +95,7 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
     return filled.slice(0, 10);
   }, [activePlayers, now, sortedMatches, sourceById]);
 
-  const [mode, setMode] = useState<'solo' | 'online'>(simulatorLaunchMode);
+  const [mode, setMode] = useState<'solo' | 'online' | 'tournament'>(simulatorLaunchMode);
   const [phase, setPhase] = useState<SimulatorPhase>('pool');
   const [poolIds, setPoolIds] = useState<string[]>([]);
   const [picks, setPicks] = useState<DraftPick[]>([]);
@@ -267,7 +268,7 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
           <Sparkles className="h-4 w-4 shrink-0 text-emerald-300" /> Simulatore partita
         </h2>
         <p className="truncate text-[11px] font-semibold text-slate-400">
-          {mode === 'online' ? 'Stanze online • draft a turni in tempo reale' : 'Foot Draft • 90 minuti in circa 40 secondi'}
+          {mode === 'tournament' ? 'Torneo da 8 • quarti, semifinali e finale' : mode === 'online' ? 'Stanze online • draft a turni in tempo reale' : 'Foot Draft • 90 minuti in circa 40 secondi'}
         </p>
       </div>
       <span className="shrink-0 rounded-full border border-emerald-300/30 bg-emerald-400/10 px-2.5 py-1 text-[10px] font-black text-emerald-200">
@@ -388,7 +389,7 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
       (room.status === 'live' || room.status === 'finished'),
   );
   const isMatchPhase =
-    mode === 'online' ? Boolean(myOnlineRoom) : phase === 'live' || phase === 'finished';
+    mode === 'online' || mode === 'tournament' ? Boolean(myOnlineRoom) : phase === 'live' || phase === 'finished';
   const isSummaryPhase = mode === 'solo' && phase === 'summary';
 
   return (
@@ -404,7 +405,7 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
             isMatchPhase || isSummaryPhase ? 'flex min-h-0 flex-1 flex-col' : ''
           }`}
         >
-        <div className="mb-2 grid shrink-0 grid-cols-2 gap-1 rounded-2xl border border-white/10 bg-black/30 p-1" role="tablist" aria-label="Modalità simulatore">
+        <div className="mb-2 grid shrink-0 grid-cols-3 gap-1 rounded-2xl border border-white/10 bg-black/30 p-1" role="tablist" aria-label="Modalità simulatore">
           <button
             type="button"
             role="tab"
@@ -421,12 +422,25 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
             onClick={() => setMode('online')}
             className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-black transition ${mode === 'online' ? 'bg-emerald-400 text-slate-950' : 'text-slate-300'}`}
           >
-            <Users className="h-4 w-4" /> Stanze online
+            <Users className="h-4 w-4" /> Stanze
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'tournament'}
+            onClick={() => setMode('tournament')}
+            className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-black transition ${mode === 'tournament' ? 'bg-amber-400 text-slate-950' : 'text-slate-300'}`}
+          >
+            <Trophy className="h-4 w-4" /> Torneo
           </button>
         </div>
 
       {mode === 'online' && (
         <OnlineMatchSimulator poolPlayers={pool} sourceById={sourceById} />
+      )}
+
+      {mode === 'tournament' && (
+        <SimulationTournament poolPlayers={pool} sourceById={sourceById} />
       )}
 
       {mode === 'solo' && phase === 'pool' && (

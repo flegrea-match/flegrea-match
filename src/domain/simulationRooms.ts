@@ -63,6 +63,9 @@ export interface SimulationRoom {
   abandonedBy: string;
   hostRematchReady: boolean;
   guestRematchReady: boolean;
+  /** Vuoti nelle sfide normali; collegano la stanza al torneo da 8. */
+  tournamentId: string;
+  tournamentMatchId: string;
   createdAtMs?: number;
   updatedAtMs?: number;
   expiresAtMs?: number;

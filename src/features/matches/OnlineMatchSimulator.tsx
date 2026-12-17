@@ -44,6 +44,7 @@ import {
   buildStoredSimulationResult,
   computeSimulationHeadToHead,
 } from '../../domain/simulationStats';
+import { deterministicPenaltyShootout } from '../../domain/simulationTournaments';
 import { formatFantavoto } from '../../domain/fantavoto';
 import { voteBadgeClass } from '../../domain/voteColor';
 import type { Player } from '../../domain/types';
@@ -79,14 +80,20 @@ function pseudoSource(player: SimulatorPlayer): Player {
 export function OnlineMatchSimulator({
   poolPlayers,
   sourceById,
+  tournamentRoomId,
+  onReturnToTournament,
 }: {
   poolPlayers: SimulatorPlayer[];
   sourceById: Map<string, Player>;
+  /** Se presente, mostra solo questa sfida torneo e torna al tabellone. */
+  tournamentRoomId?: string;
+  onReturnToTournament?: () => void;
 }) {
   const {
     authUser,
     friends,
     simulationRooms,
+    simulationTournaments,
     simulationResults,
     handleCreateSimulationRoom,
     handleJoinSimulationRoom,
@@ -147,18 +154,28 @@ export function OnlineMatchSimulator({
 
   const archiveTerminalRoomAndReturn = (room: SimulationRoom) => {
     const next = new Set(dismissedTerminalKeys);
-    dismissedSimulationRoomKeysForReturn(simulationRooms, uid, room).forEach((key) => next.add(key));
+    dismissedSimulationRoomKeysForReturn(simulationRooms.filter((item) => !item.tournamentId), uid, room).forEach((key) => next.add(key));
     next.add(simulationRoomTerminalKey(room));
     persistDismissedTerminalKeys(next);
     setSummaryRoomKey(null);
   };
 
   const myRoom = useMemo(
-    () => selectMySimulationRoom(simulationRooms, uid, dismissedTerminalKeys, nowMs),
-    [dismissedTerminalKeys, nowMs, simulationRooms, uid],
+    () =>
+      tournamentRoomId
+        ? simulationRooms.find(
+            (room) => room.id === tournamentRoomId && room.participantIds.includes(uid),
+          ) ?? null
+        : selectMySimulationRoom(
+            simulationRooms.filter((room) => !room.tournamentId),
+            uid,
+            dismissedTerminalKeys,
+            nowMs,
+          ),
+    [dismissedTerminalKeys, nowMs, simulationRooms, tournamentRoomId, uid],
   );
   const lastFinishedRoom = useMemo(
-    () => latestFinishedSimulationRoom(simulationRooms, uid, nowMs),
+    () => latestFinishedSimulationRoom(simulationRooms.filter((room) => !room.tournamentId), uid, nowMs),
     [nowMs, simulationRooms, uid],
   );
 
@@ -271,6 +288,25 @@ export function OnlineMatchSimulator({
       {error}
     </p>
   ) : null;
+
+  if (!myRoom && tournamentRoomId) {
+    return (
+      <div className="rounded-[24px] border border-white/10 bg-black/25 p-4 text-center">
+        {errorBanner}
+        <p className="text-sm font-black text-white">Apro la sfida torneo…</p>
+        <p className="mt-1 text-[11px] font-semibold text-slate-400">
+          Se la stanza è scaduta prima del draft, dal tabellone puoi riaprirla.
+        </p>
+        <button
+          type="button"
+          onClick={onReturnToTournament}
+          className="liquid-btn-emerald mt-3 w-full rounded-2xl py-2.5 text-sm font-black text-white"
+        >
+          Torna al tabellone
+        </button>
+      </div>
+    );
+  }
 
   if (!myRoom) {
     const poolAverage = poolPlayers.length
@@ -430,6 +466,23 @@ export function OnlineMatchSimulator({
     ? computeSimulationHeadToHead(simulationResults, uid, opponentUid)
     : null;
   const currentResultRegistered = simulationResults.some((result) => result.id === room.resultId);
+  const tournamentMatch = room.tournamentId
+    ? simulationTournaments
+        .find((tournament) => tournament.id === room.tournamentId)
+        ?.matches.find((match) => match.id === room.tournamentMatchId)
+    : undefined;
+  const penaltyShootout =
+    room.tournamentId &&
+    room.status === 'finished' &&
+    room.scoreBianchi === room.scoreNeri
+      ? deterministicPenaltyShootout({
+          seed: room.seed,
+          tournamentId: room.tournamentId,
+          matchId: room.tournamentMatchId,
+          playerAUid: room.hostUid,
+          playerBUid: room.guestUid,
+        })
+      : null;
 
   const participantCard = (
     player: Player | undefined,
@@ -499,7 +552,7 @@ export function OnlineMatchSimulator({
             onClick={() => void run(() => handleLeaveSimulationRoom(room.id))}
             className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-2xl border border-rose-300/30 bg-rose-500/10 py-2.5 text-xs font-black text-rose-100 disabled:opacity-40"
           >
-            <X className="h-4 w-4" /> {uid === room.hostUid ? 'Chiudi stanza' : 'Esci dalla stanza'}
+            <X className="h-4 w-4" /> {room.tournamentId ? 'Ritirati dalla sfida' : uid === room.hostUid ? 'Chiudi stanza' : 'Esci dalla stanza'}
           </button>
         </div>
       )}
@@ -620,17 +673,31 @@ export function OnlineMatchSimulator({
           <div className="flex items-center gap-2">
             <Trophy className="h-5 w-5 text-amber-300" />
             <h4 className="text-sm font-black text-white">
-              {!room.winnerUid
-                ? 'Pareggio'
-                : room.winnerUid === uid
-                  ? 'Hai vinto la sfida!'
-                  : `Vince ${friendById.get(room.winnerUid)?.name ?? 'l’avversario'}`}
+              {penaltyShootout
+                ? penaltyShootout.winnerUid === uid
+                  ? 'Pareggio, vinci ai rigori!'
+                  : `Pareggio, ${friendById.get(penaltyShootout.winnerUid)?.name ?? 'l’avversario'} vince ai rigori`
+                : !room.winnerUid
+                  ? 'Pareggio'
+                  : room.winnerUid === uid
+                    ? 'Hai vinto la sfida!'
+                    : `Vince ${friendById.get(room.winnerUid)?.name ?? 'l’avversario'}`}
             </h4>
           </div>
           {headToHead && opponent && (
             <p className="mt-1 text-[11px] font-bold text-slate-300">
               Sfide con {opponent.name}: {headToHead.aWins} vittorie tue • {headToHead.draws} pareggi • {headToHead.bWins} sue
               {!currentResultRegistered ? ' • registrazione in corso…' : ''}
+            </p>
+          )}
+          {penaltyShootout && (
+            <p className="mt-1 text-[12px] font-black text-amber-100">
+              Rigori: {host?.name ?? 'Bianchi'} {penaltyShootout.penaltyA}-
+              {penaltyShootout.penaltyB} {guest?.name ?? 'Neri'} • passa{' '}
+              {friendById.get(penaltyShootout.winnerUid)?.name ?? 'il vincitore'}
+              {tournamentMatch?.winnerUid === penaltyShootout.winnerUid
+                ? ' • tabellone aggiornato'
+                : ''}
             </p>
           )}
           {liveResult.mvp && (
@@ -683,6 +750,7 @@ export function OnlineMatchSimulator({
             <div className="rounded-xl bg-black/25 px-1 py-1.5">Possesso<br /><span className="text-[12px] font-black text-white">{liveResult.stats.bianchi.possession}-{liveResult.stats.neri.possession}%</span></div>
             <div className="rounded-xl bg-black/25 px-1 py-1.5">Parate<br /><span className="text-[12px] font-black text-white">{liveResult.stats.bianchi.saves}-{liveResult.stats.neri.saves}</span></div>
           </div>
+          {!room.tournamentId && (
           <button
             type="button"
             disabled={busy || myRematchReady}
@@ -696,21 +764,25 @@ export function OnlineMatchSimulator({
                 ? 'Accetta rivincita'
                 : 'Rivincita'}
           </button>
+          )}
           <button
             type="button"
             disabled={busy}
             onClick={() =>
-              void run(async () => {
-                try {
-                  await handleLeaveSimulationRoom(room.id);
-                } finally {
-                  archiveTerminalRoomAndReturn(room);
-                }
-              })
+              room.tournamentId
+                ? onReturnToTournament?.()
+                : void run(async () => {
+                    try {
+                      await handleLeaveSimulationRoom(room.id);
+                    } finally {
+                      archiveTerminalRoomAndReturn(room);
+                    }
+                  })
             }
             className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-white/[0.06] py-2.5 text-xs font-black text-white disabled:opacity-40"
           >
-            <Gamepad2 className="h-4 w-4" /> Torna alle stanze
+            <Gamepad2 className="h-4 w-4" />{' '}
+            {room.tournamentId ? 'Torna al tabellone' : 'Torna alle stanze'}
           </button>
         </div>
       )}
@@ -734,10 +806,12 @@ export function OnlineMatchSimulator({
           </p>
           <button
             type="button"
-            onClick={() => archiveTerminalRoomAndReturn(room)}
+            onClick={() =>
+              room.tournamentId ? onReturnToTournament?.() : archiveTerminalRoomAndReturn(room)
+            }
             className="liquid-btn-emerald mt-3 w-full rounded-2xl py-2.5 text-sm font-black text-white"
           >
-            Torna alle stanze
+            {room.tournamentId ? 'Torna al tabellone' : 'Torna alle stanze'}
           </button>
         </div>
       )}
