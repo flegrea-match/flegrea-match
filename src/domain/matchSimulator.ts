@@ -234,8 +234,8 @@ export const INTERACTIVE_MOMENT_COUNT = 4;
 /** Ogni decisione propria, rigore incluso: popup con 30 secondi reali. */
 export const INTERACTIVE_CHOICE_MS = 30000;
 export const INTERACTIVE_PENALTY_CHOICE_MS = INTERACTIVE_CHOICE_MS;
-/** In Solo l’avversario “pensa” in attesa esplicita, senza rubare il turno. */
-export const INTERACTIVE_OPPONENT_THINKING_MS = 3000;
+/** In Solo l’avversario sceglie subito nel popup di attesa: nessun countdown breve. */
+export const INTERACTIVE_SOLO_OPPONENT_DECISION_MS = 0;
 /** Animazione/esito dopo la scelta: non consuma il timer del momento dopo. */
 export const INTERACTIVE_RESOLUTION_ANIMATION_MS = 900;
 /** Gioco effettivo + finestre scelta nel popup in sovraimpressione. */
@@ -247,19 +247,19 @@ export const INTERACTIVE_TOTAL_MS =
 
 const INTERACTIVE_CHOICES: Record<InteractiveMomentKind, InteractiveChoice[]> = {
   attack: [
-    { id: 'shoot', label: 'Tira', hint: 'Conclusione subito, ma angolo e portiere contano' },
-    { id: 'pass', label: 'Passa', hint: 'Coinvolgi il compagno, con il rischio dell’intercetto' },
-    { id: 'dribble', label: 'Dribbla', hint: 'Salta l’uomo per aprirti uno spazio migliore' },
+    { id: 'shoot', label: 'Tira', hint: 'Conclusione subito' },
+    { id: 'pass', label: 'Passa', hint: 'Rischio intercetto' },
+    { id: 'dribble', label: 'Dribbla', hint: 'Salta l’uomo' },
   ],
   defence: [
-    { id: 'press', label: 'Pressa', hint: 'Aggredisci la palla, ma puoi essere saltato' },
-    { id: 'delay', label: 'Temporeggia', hint: 'Chiudi la porta e costringilo a una giocata difficile' },
-    { id: 'slide', label: 'Scivolata', hint: 'Intervento deciso: palla o fallo pesante' },
+    { id: 'press', label: 'Pressa', hint: 'Aggredisci la palla' },
+    { id: 'delay', label: 'Temporeggia', hint: 'Chiudi la porta' },
+    { id: 'slide', label: 'Scivolata', hint: 'Palla o fallo' },
   ],
   goalkeeper: [
-    { id: 'rush', label: 'Esci', hint: 'Accorcia lo specchio, ma rischi il pallonetto' },
-    { id: 'stay', label: 'Resta in porta', hint: 'Aspetti la conclusione e reagisci' },
-    { id: 'guess', label: 'Intuisci', hint: 'Scommetti sull’angolo prima del tiro' },
+    { id: 'rush', label: 'Esci', hint: 'Chiudi lo specchio' },
+    { id: 'stay', label: 'Resta in porta', hint: 'Proteggi la porta' },
+    { id: 'guess', label: 'Intuisci', hint: 'Anticipa l’angolo' },
   ],
   penalty: [
     { id: 'penalty-top-left', label: 'Alto sinistra', hint: 'Angolo difficile per il portiere, più rischio di sbagliare' },
@@ -1175,7 +1175,7 @@ export interface InteractivePlaybackWindow {
   startsAtOffsetMs: number;
   deadlineOffsetMs: number;
   endsAtOffsetMs: number;
-  /** Durata decisionale di questo momento: 30s propri, 3s attesa avversario Solo. */
+  /** Durata decisionale: 30s per chi decide; 0 per l’avversario Solo, senza countdown. */
   decisionWindowMs: number;
 }
 
@@ -1212,7 +1212,7 @@ export function interactivePlaybackState(input: {
       cursorMs + ((moment.minute - previousMinute) / 90) * INTERACTIVE_PLAY_MS;
     const requestedWindowMs = input.decisionWindowMsByMomentId?.[moment.id];
     const decisionWindowMs =
-      typeof requestedWindowMs === 'number' && requestedWindowMs > 0
+      typeof requestedWindowMs === 'number' && requestedWindowMs >= 0
         ? requestedWindowMs
         : INTERACTIVE_CHOICE_MS;
     const deadlineOffsetMs = startsAtOffsetMs + decisionWindowMs;
@@ -1223,7 +1223,8 @@ export function interactivePlaybackState(input: {
         : Math.max(startsAtOffsetMs, suppliedResolvedAt);
     const endsAtOffsetMs =
       resolvedAt === undefined
-        ? deadlineOffsetMs
+        ? deadlineOffsetMs +
+          (decisionWindowMs === 0 ? INTERACTIVE_RESOLUTION_ANIMATION_MS : 0)
         : Math.max(
             startsAtOffsetMs + 700,
             resolvedAt + INTERACTIVE_RESOLUTION_ANIMATION_MS,

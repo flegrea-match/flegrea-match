@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   INTERACTIVE_CHOICE_MS,
-  INTERACTIVE_OPPONENT_THINKING_MS,
+  INTERACTIVE_SOLO_OPPONENT_DECISION_MS,
   INTERACTIVE_RESOLUTION_ANIMATION_MS,
   PENALTY_ZONES,
   SIMULATION_SLOTS,
@@ -543,7 +543,7 @@ describe('momenti interattivi', () => {
     expect(atStart.totalDurationMs).toBeLessThanOrEqual(147600);
   });
 
-  it('sequenza 4 momenti: propri 30s interi, avversario Solo attesa 3s, nessun timer ereditato', () => {
+  it('sequenza 4 momenti: propri 30s interi, avversario Solo senza countdown, nessun timer ereditato', () => {
     const moments = planInteractiveMoments({ bianchi, neri, players: pool, seed: 42 });
     expect(moments).toHaveLength(4);
     expect(moments.filter((moment) => moment.side === 'bianchi')).toHaveLength(2);
@@ -553,7 +553,7 @@ describe('momenti interattivi', () => {
         moment.id,
         moment.side === 'bianchi'
           ? INTERACTIVE_CHOICE_MS
-          : INTERACTIVE_OPPONENT_THINKING_MS,
+          : INTERACTIVE_SOLO_OPPONENT_DECISION_MS,
       ]),
     );
     const resolvedAtOffsetByMomentId: Record<string, number> = {};
@@ -568,7 +568,7 @@ describe('momenti interattivi', () => {
       const window = atOpen.windows[index];
       const expectedWindowMs = moment.side === 'bianchi'
         ? INTERACTIVE_CHOICE_MS
-        : INTERACTIVE_OPPONENT_THINKING_MS;
+        : INTERACTIVE_SOLO_OPPONENT_DECISION_MS;
       expect(window.decisionWindowMs).toBe(expectedWindowMs);
       expect(window.deadlineOffsetMs - window.startsAtOffsetMs).toBeCloseTo(expectedWindowMs, 6);
 
@@ -581,19 +581,26 @@ describe('momenti interattivi', () => {
       expect(opened.activeMoment?.id).toBe(moment.id);
       expect(opened.remainingMs).toBeCloseTo(expectedWindowMs, 6);
 
-      // Un istante prima della scadenza il momento è ancora aperto:
-      // nessuna scelta automatica può partire in anticipo.
-      const justBeforeDeadline = interactivePlaybackState({
-        moments,
-        elapsedMs: window.deadlineOffsetMs - 1,
-        resolvedAtOffsetByMomentId,
-        decisionWindowMsByMomentId,
-      });
-      expect(justBeforeDeadline.activeMoment?.id).toBe(moment.id);
-      expect(justBeforeDeadline.remainingMs).toBeCloseTo(1, 6);
+      if (moment.side === 'bianchi') {
+        // Un istante prima della scadenza il momento proprio è ancora
+        // aperto: nessuna scelta automatica può partire in anticipo.
+        const justBeforeDeadline = interactivePlaybackState({
+          moments,
+          elapsedMs: window.deadlineOffsetMs - 1,
+          resolvedAtOffsetByMomentId,
+          decisionWindowMsByMomentId,
+        });
+        expect(justBeforeDeadline.activeMoment?.id).toBe(moment.id);
+        expect(justBeforeDeadline.remainingMs).toBeCloseTo(1, 6);
+      } else {
+        // Avversario Solo: finestra decisionale zero, nessun countdown
+        // breve da mostrare o far scadere.
+        expect(window.decisionWindowMs).toBe(0);
+        expect(window.deadlineOffsetMs).toBe(window.startsAtOffsetMs);
+      }
 
       // Prima e terza decisione proprie rapide/lente alternate; seconda
-      // e quarta avversario risolte solo dopo l’attesa esplicita.
+      // e quarta avversario risolte subito nel popup di attesa.
       const resolvedAt = moment.side === 'bianchi'
         ? window.startsAtOffsetMs + (index === 0 ? 2000 : 27000)
         : window.deadlineOffsetMs;

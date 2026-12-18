@@ -19,7 +19,7 @@ import { useBrotherhood } from '../../app/useBrotherhood';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
 import {
   INTERACTIVE_CHOICE_MS,
-  INTERACTIVE_OPPONENT_THINKING_MS,
+  INTERACTIVE_SOLO_OPPONENT_DECISION_MS,
   SIMULATION_SLOTS,
   SLOT_LABEL,
   assessTeam,
@@ -162,7 +162,7 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
           moment.id,
           moment.side === 'bianchi'
             ? INTERACTIVE_CHOICE_MS
-            : INTERACTIVE_OPPONENT_THINKING_MS,
+            : INTERACTIVE_SOLO_OPPONENT_DECISION_MS,
         ]),
       ),
     }),
@@ -203,8 +203,8 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
       if (!moment || decidedMomentIds.has(moment.id)) return;
       const windowState = playback.windows.find((item) => item.momentId === moment.id);
       if (!windowState) return;
-      // Proprio turno: auto solo a 30s scaduti. Turno avversario: attesa
-      // esplicita di 3s in popup, poi scelta avversaria con animazione.
+      // Proprio turno: auto solo a 30s scaduti. Turno avversario Solo:
+      // scelta immediata nel popup di attesa, senza countdown breve.
       if (nextElapsed < windowState.deadlineOffsetMs) return;
       const protagonist = simulationPool.find((player) => player.id === moment.playerId);
       const opponent = simulationPool.find((player) => player.id === moment.opponentPlayerId);
@@ -815,9 +815,10 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
                 canDecide={playback.activeMoment.side === 'bianchi'}
                 decidingLabel={
                   playback.activeMoment.side === 'bianchi'
-                    ? 'Partita in pausa • Decidi tu per i Bianchi • 30 secondi'
-                    : 'Partita in pausa • Turno avversario: sta decidendo per i Neri, aspetta'
+                    ? 'Decidi tu • Bianchi'
+                    : 'Turno avversario • aspetta'
                 }
+                showTimer={playback.activeMoment.side === 'bianchi'}
                 remainingMs={playback.remainingMs}
                 timerDurationMs={
                   playback.windows.find(

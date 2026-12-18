@@ -17,6 +17,7 @@ import {
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
 import {
+  INTERACTIVE_CHOICE_MS,
   SLOT_LABEL,
   assessTeam,
   chemistryLabel,
@@ -808,14 +809,15 @@ export function OnlineMatchSimulator({
                 canDecide={(playback.activeMoment.side === 'bianchi' ? room.hostUid : room.guestUid) === uid}
                 decidingLabel={
                   (playback.activeMoment.side === 'bianchi' ? room.hostUid : room.guestUid) === uid
-                    ? 'Partita in pausa • Decidi tu per la tua squadra • 30 secondi'
-                    : `Partita in pausa • Turno avversario: ${opponent?.name ?? 'Avversario'} sta decidendo, aspetta`
+                    ? 'Decidi tu • tua squadra'
+                    : `Turno avversario • ${opponent?.name ?? 'Avversario'} sta decidendo`
                 }
                 remainingMs={playback.remainingMs}
+                showTimer
                 timerDurationMs={
                   playback.windows.find(
                     (window) => window.momentId === playback.activeMoment?.id,
-                  )?.decisionWindowMs
+                  )?.decisionWindowMs ?? INTERACTIVE_CHOICE_MS
                 }
                 onChoose={(choiceId: InteractiveChoiceId, playerId?: string) => {
                   if (!playback.activeMoment) return;
@@ -884,7 +886,7 @@ export function OnlineMatchSimulator({
           )}
           {interactiveShootout && !legacyShootout && (!interactiveShootout.decided || showLastShootoutKick) && (
             <SimulationDecisionModal label="Rigori di spareggio: decisione entro 30 secondi">
-            <section className="rounded-[22px] border border-amber-300/40 bg-black/30 p-2.5" aria-live="polite">
+            <section className="max-h-full min-h-0 w-full overflow-y-auto overscroll-contain rounded-[22px] border border-amber-300/40 bg-black/30 p-3 [-webkit-overflow-scrolling:touch] sm:p-4" aria-live="polite">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <h5 className="text-[13px] font-black text-white">Rigori di spareggio • {interactiveShootout.penaltyA}-{interactiveShootout.penaltyB}</h5>
