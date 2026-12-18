@@ -386,6 +386,27 @@ function SceneAvatar({
   );
 }
 
+export function SimulationDecisionModal({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/75 p-3 backdrop-blur-md"
+      role="dialog"
+      aria-modal="true"
+      aria-label={label}
+    >
+      <div className="max-h-[calc(var(--app-height)-24px)] w-full max-w-[460px] overflow-y-auto overscroll-contain rounded-[28px] border border-amber-200/35 bg-[#0b1220]/95 p-2 shadow-[0_24px_80px_rgba(0,0,0,0.65)] no-scrollbar">
+        {children}
+      </div>
+    </div>
+  );
+}
+
 export function InteractiveMomentCard({
   moment,
   seed,
@@ -451,7 +472,7 @@ export function InteractiveMomentCard({
           <p className="mt-0.5 text-[11px] font-semibold leading-snug text-slate-100">{moment.description}</p>
           <p className="mt-1 text-[10px] font-black uppercase tracking-wide text-amber-200">{decidingLabel}</p>
         </div>
-        <span className={`shrink-0 rounded-full px-2.5 py-1 text-[12px] font-black tabular-nums ${seconds <= 3 ? 'bg-rose-500 text-white' : 'bg-amber-300 text-slate-950'}`}>
+        <span className={`shrink-0 rounded-full px-2.5 py-1 text-[12px] font-black tabular-nums ${seconds <= 5 ? 'bg-rose-500 text-white' : 'bg-amber-300 text-slate-950'}`}>
           {decision ? '✓' : `${seconds}s`}
         </span>
       </div>
@@ -459,7 +480,7 @@ export function InteractiveMomentCard({
         <div
           className="h-full rounded-full bg-amber-300 transition-[width] duration-200"
           style={{
-            width: `${Math.min(100, (remainingMs / (moment.kind === 'penalty' ? 30000 : 4000)) * 100)}%`,
+            width: `${Math.min(100, (remainingMs / 30000) * 100)}%`,
           }}
         />
       </div>

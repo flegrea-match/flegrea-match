@@ -124,8 +124,8 @@ describe('stanze online simulatore', () => {
     expect(simulationRoomRunId('room-12345678', 2)).toBe('room-room-12345678-2');
     expect(simulationRoomResultId('room-12345678', 2)).toBe('room_room-12345678_2');
     expect(onlineSimulationMinute(10_000, 9_000)).toBe(0);
-    expect(onlineSimulationMinute(10_000, 30_000)).toBe(45);
-    expect(onlineSimulationMinute(10_000, 90_000)).toBe(90);
+    expect(onlineSimulationMinute(10_000, 82_000)).toBe(45);
+    expect(onlineSimulationMinute(10_000, 154_000)).toBe(90);
   });
 
   it('scadenza solo open/ready e claim disconnessione dopo due minuti', () => {

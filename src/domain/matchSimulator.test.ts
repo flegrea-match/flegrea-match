@@ -410,7 +410,7 @@ describe('momenti interattivi', () => {
     expect(checked).toBe(true);
   });
 
-  it('playback si ferma ai momenti: 4s normali, 30s rigore, scelta anticipata riprende', () => {
+  it('playback si ferma ai momenti: popup 30s per ogni decisione, scelta anticipata riprende', () => {
     const moments = planInteractiveMoments({ bianchi, neri, players: pool, seed: 42 });
     const first = moments[0];
     const atStart = interactivePlaybackState({ moments, elapsedMs: 0, resolvedAtOffsetByMomentId: {} });
@@ -422,13 +422,14 @@ describe('momenti interattivi', () => {
     });
     expect(during.activeMoment?.id).toBe(first.id);
     expect(during.minute).toBe(first.minute);
-    expect(window.deadlineOffsetMs - window.startsAtOffsetMs).toBeCloseTo(first.kind === 'penalty' ? 30000 : 4000, 6);
+    expect(window.deadlineOffsetMs - window.startsAtOffsetMs).toBeCloseTo(30000, 6);
+    expect(atStart.windows.every((item) => Math.abs(item.deadlineOffsetMs - item.startsAtOffsetMs - 30000) < 0.000001)).toBe(true);
     const resolved = interactivePlaybackState({
       moments,
       elapsedMs: window.startsAtOffsetMs + 2500,
       resolvedAtOffsetByMomentId: { [first.id]: window.startsAtOffsetMs + 1000 },
     });
     expect(resolved.activeMoment?.id).not.toBe(first.id);
-    expect(atStart.totalDurationMs).toBeLessThanOrEqual(first.kind === 'penalty' ? 70000 : 42000);
+    expect(atStart.totalDurationMs).toBeLessThanOrEqual(144000);
   });
 });

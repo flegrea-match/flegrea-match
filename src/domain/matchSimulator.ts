@@ -220,10 +220,10 @@ export interface InteractiveDecision {
 }
 
 export const INTERACTIVE_MOMENT_COUNT = 4;
-export const INTERACTIVE_CHOICE_MS = 4000;
-/** Rigore raro: 30 secondi visibili per cambiare tiratore e scegliere zona. */
-export const INTERACTIVE_PENALTY_CHOICE_MS = 30000;
-/** Gioco effettivo + finestre scelta: totale circa 40 secondi. */
+/** Ogni decisione interattiva, rigore incluso: popup con 30 secondi. */
+export const INTERACTIVE_CHOICE_MS = 30000;
+export const INTERACTIVE_PENALTY_CHOICE_MS = INTERACTIVE_CHOICE_MS;
+/** Gioco effettivo + finestre scelta nel popup in sovraimpressione. */
 export const INTERACTIVE_PLAY_MS = 24000;
 export const INTERACTIVE_TOTAL_MS =
   INTERACTIVE_PLAY_MS + INTERACTIVE_MOMENT_COUNT * INTERACTIVE_CHOICE_MS;
@@ -970,9 +970,7 @@ export function interactivePlaybackState(input: {
   for (const moment of moments) {
     const startsAtOffsetMs =
       cursorMs + ((moment.minute - previousMinute) / 90) * INTERACTIVE_PLAY_MS;
-    const deadlineOffsetMs =
-      startsAtOffsetMs +
-      (moment.kind === 'penalty' ? INTERACTIVE_PENALTY_CHOICE_MS : INTERACTIVE_CHOICE_MS);
+    const deadlineOffsetMs = startsAtOffsetMs + INTERACTIVE_CHOICE_MS;
     const resolvedAt = input.resolvedAtOffsetByMomentId?.[moment.id];
     const endsAtOffsetMs =
       resolvedAt === undefined

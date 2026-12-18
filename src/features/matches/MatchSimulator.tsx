@@ -39,7 +39,7 @@ import { formatFantavoto } from '../../domain/fantavoto';
 import { voteBadgeClass } from '../../domain/voteColor';
 import { getSelectedPlayerIds } from '../../domain/selection';
 import { getCardRatingPromptState } from '../../domain/cardRatingPrompt';
-import { DraftCard, InteractiveMomentCard, SimulationEventCard, TeamColumn } from './SimulatorShared';
+import { DraftCard, InteractiveMomentCard, SimulationDecisionModal, SimulationEventCard, TeamColumn } from './SimulatorShared';
 import { OnlineMatchSimulator } from './OnlineMatchSimulator';
 import { SimulationTournament } from './SimulationTournament';
 
@@ -173,7 +173,8 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     if (!playing || phase !== 'live' || ratingGate || !result) return;
     const timer = window.setInterval(() => {
-      const nextElapsed = elapsedMs + 100 * speed;
+      // Nel popup il timer è sempre di 30 secondi reali, anche a velocità 2x.
+      const nextElapsed = elapsedMs + (playback.activeMoment ? 100 : 100 * speed);
       setElapsedMs(nextElapsed);
       if (nextElapsed >= playback.totalDurationMs) {
         setInteractiveDecisions(result.interactiveDecisions);
@@ -351,7 +352,7 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
           <Sparkles className="h-4 w-4 shrink-0 text-emerald-300" /> Simulatore partita
         </h2>
         <p className="truncate text-[11px] font-semibold text-slate-400">
-          {mode === 'tournament' ? 'Torneo da 8 • quarti, semifinali e finale' : mode === 'online' ? 'Stanze online • draft a turni in tempo reale' : 'Foot Draft • 90 minuti in circa 40 secondi'}
+          {mode === 'tournament' ? 'Torneo da 8 • quarti, semifinali e finale' : mode === 'online' ? 'Stanze online • draft a turni in tempo reale' : 'Foot Draft • 90 minuti interattivi'}
         </p>
       </div>
       <span className="shrink-0 rounded-full border border-emerald-300/30 bg-emerald-400/10 px-2.5 py-1 text-[10px] font-black text-emerald-200">
@@ -758,8 +759,8 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
             </div>
           )}
 
-          {phase === 'live' && result && playback.activeMoment && (
-            <div className="mt-2 min-h-0 overflow-y-auto overscroll-contain no-scrollbar">
+          {phase === 'live' && result && playback.activeMoment?.side === 'bianchi' && (
+            <SimulationDecisionModal label={`${playback.activeMoment.title}: hai 30 secondi per decidere`}>
               <InteractiveMomentCard
                 moment={playback.activeMoment}
                 seed={simulationSeed ?? 0}
@@ -768,12 +769,12 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
                   .map((pick) => simulationPool.find((player) => player.id === pick.playerId))
                   .filter((player): player is SimulatorPlayer => Boolean(player))}
                 decision={interactiveDecisions.find((decision) => decision.momentId === playback.activeMoment?.id)}
-                canDecide={playback.activeMoment.side === 'bianchi'}
-                decidingLabel={playback.activeMoment.side === 'bianchi' ? 'Decidi tu per i Bianchi' : 'I Neri stanno decidendo…'}
+                canDecide
+                decidingLabel="Partita in pausa • Decidi tu per i Bianchi"
                 remainingMs={playback.remainingMs}
                 onChoose={chooseInteractive}
               />
-            </div>
+            </SimulationDecisionModal>
           )}
 
           {result && phase !== 'ready' && (
