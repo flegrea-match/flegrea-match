@@ -79,6 +79,8 @@ describe('Classifica Simulatore separata', () => {
     expect(Object.keys(doc.fantavotiByPlayer)).toHaveLength(10);
     expect(doc.playerIds).toContain(doc.mvpPlayerId);
     expect(doc.draftBianchiChemistry).toBe(15);
+    expect(doc.interactiveDecisions).toHaveLength(4);
+    expect(doc.interactiveDecisions?.every((decision) => decision.split(':').length === 4)).toBe(true);
   });
 
   it('aggrega solo voto/fantavoto/gol/presenze simulate, senza vittorie', () => {

@@ -17,8 +17,13 @@ export interface ChangelogEntry {
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: 'Beta 1.1',
-    title: 'Simulatore draft, stanze online, torneo da 8 e formazione alla creazione',
+    title: 'Partite simulate interattive, torneo da 8 e formazione alla creazione',
     items: [
+      {
+        title: 'Partite simulate interattive',
+        description:
+          'In Solo, stanze online e torneo la partita si ferma in 4 momenti chiave: sopra una mini-scena grafica sul campo leggi minuto, protagonista, situazione concreta e pericolo o opportunità, poi tocchi frecce/zone coerenti con Tira/Passa/Dribbla, Pressa/Temporeggia/Scivolata o Esci/Resta in porta/Intuisci entro 4 secondi. Ogni scelta ha vantaggi e rischi diversi secondo parametri carta, intesa, avversario e portiere: aumenta o riduce le probabilità, ma non garantisce gol o parata e non mostra percentuali. Online decide solo lo sfidante della propria squadra, la scelta si sincronizza e a tempo scaduto parte automatica senza bloccare se qualcuno è disconnesso. Raramente un fallo in area genera un rigore: porta frontale con portiere rivale e avatar tiratore, Cambia tiratore tra i tuoi 5 con parametro TIR, 30 secondi per toccare uno dei 6 punti alto/basso sinistra/centro/destra, animazione palla/tiratore/tuffo ed esito gol/parata/fuori; a scadenza tiro automatico in zona casuale ponderata. Anche i rigori spareggio del torneo sono interattivi con la stessa porta.',
+      },
       {
         title: 'Simulatore draft stile FIFA',
         description:
@@ -27,7 +32,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       {
         title: 'Torneo online da 8',
         description:
-          'Nel simulatore trovi Solo, Stanze e Torneo. Chi ha valutato tutte le carte può creare o unirsi a una lobby da 8; quando siete pieni, chi ha creato avvia e l’app sorteggia quarti, semifinali e finale con tabellone live. Ogni sfida usa la stanza online con draft a turni e partita simulata sincronizzata, si gioca quando entrambi siete pronti e il vincitore avanza da solo. Pareggio deciso ai rigori simulati; abbandono o ritiro fanno passare l’avversario, stanza scaduta prima del draft riapribile, una sola partecipazione attiva e rientro dal tabellone o da Home. Risultati registrati una sola volta nella Classifica Simulatore. Il campione vede coppa e storico e può condividere su WhatsApp la foto vittoria con tabellone completo quarti → semifinali → finale → campione, nomi, risultati e data: solo immagine, senza descrizione.',
+          'Nel simulatore trovi Solo, Stanze e Torneo. Chi ha valutato tutte le carte può creare o unirsi a una lobby da 8; quando siete pieni, chi ha creato avvia e l’app sorteggia quarti, semifinali e finale con tabellone live. Ogni sfida usa la stanza online con draft a turni e partita simulata sincronizzata, si gioca quando entrambi siete pronti e il vincitore avanza da solo. Pareggio deciso ai rigori spareggio interattivi con porta a 6 punti, cambia tiratore e timer 30 secondi; abbandono o ritiro fanno passare l’avversario, stanza scaduta prima del draft riapribile, una sola partecipazione attiva e rientro dal tabellone o da Home. Risultati registrati una sola volta nella Classifica Simulatore. Il campione vede coppa e storico e può condividere su WhatsApp la foto vittoria con tabellone completo quarti → semifinali → finale → campione, nomi, risultati e data: solo immagine, senza descrizione.',
       },
       {
         title: 'Stanze online: sfida un compagno',

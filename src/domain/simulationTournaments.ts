@@ -1,5 +1,16 @@
-import type { SimulatorPlayer } from './matchSimulator.js';
-import type { SimulationRoom } from './simulationRooms.js';
+import {
+  PENALTY_ZONES,
+  interactiveOutcomeRoll,
+  penaltyKeeperDiveZone,
+  type InteractiveChoiceId,
+  type SimulatorPlayer,
+} from './matchSimulator.js';
+import {
+  picksForSide,
+  type PenaltyShootoutDecision,
+  type SimulationRoom,
+  type SimulationRoomPick,
+} from './simulationRooms.js';
 
 /**
  * Torneo online da 8 del Simulatore draft (Beta 1.1).
@@ -245,6 +256,165 @@ export function deterministicPenaltyShootout(input: {
   };
 }
 
+export interface PenaltyShootoutKick {
+  index: number;
+  uid: string;
+  side: 'bianchi' | 'neri';
+  shooterPlayerId: string;
+  shooterPlayerName: string;
+  keeperPlayerId: string;
+  keeperPlayerName: string;
+  choiceId: InteractiveChoiceId;
+  diveZone: InteractiveChoiceId;
+  outcome: 'goal' | 'saved' | 'missed';
+  auto: boolean;
+}
+
+export interface InteractivePenaltyShootoutState {
+  kicks: PenaltyShootoutKick[];
+  penaltyA: number;
+  penaltyB: number;
+  winnerUid: string;
+  nextIndex: number;
+  nextUid: string;
+  nextSide: 'bianchi' | 'neri' | '';
+  defaultShooterPlayerId: string;
+  keeperPlayerId: string;
+  decided: boolean;
+}
+
+const SHOOTOUT_SLOT_ORDER = ['ATT', 'EST', 'CEN', 'DIF', 'POR'] as const;
+
+/**
+ * Rigori spareggio torneo interattivi: ogni sfidante sceglie zona e
+ * tiratore tra i 5 della propria squadra. Esito probabilistico da
+ * TIR del tiratore, RIF/PRE del portiere rivale, zona e casualità
+ * deterministica seed+indice+scelta. Nessuna percentuale esposta.
+ */
+export function resolveInteractivePenaltyShootout(input: {
+  seed: number;
+  hostUid: string;
+  guestUid: string;
+  picks: readonly SimulationRoomPick[];
+  poolPlayers: readonly SimulatorPlayer[];
+  decisions: readonly PenaltyShootoutDecision[];
+}): InteractivePenaltyShootoutState {
+  const playersById = new Map(input.poolPlayers.map((player) => [player.id, player]));
+  const team = (side: 'bianchi' | 'neri') =>
+    picksForSide(input.picks, side)
+      .map((pick) => ({ slot: pick.slot, player: playersById.get(pick.playerId) }))
+      .filter((entry): entry is { slot: typeof entry.slot; player: SimulatorPlayer } => Boolean(entry.player));
+  const teams = { bianchi: team('bianchi'), neri: team('neri') };
+  const decisions = [...input.decisions].sort((a, b) => a.index - b.index);
+  const kicks: PenaltyShootoutKick[] = [];
+  let penaltyA = 0;
+  let penaltyB = 0;
+
+  const decided = () => {
+    const kicksA = kicks.filter((kick) => kick.side === 'bianchi').length;
+    const kicksB = kicks.filter((kick) => kick.side === 'neri').length;
+    if (kicksA <= 5 && kicksB <= 5) {
+      if (penaltyA > penaltyB + (5 - kicksB)) return true;
+      if (penaltyB > penaltyA + (5 - kicksA)) return true;
+      return kicksA === 5 && kicksB === 5 && penaltyA !== penaltyB;
+    }
+    return kicksA === kicksB && penaltyA !== penaltyB;
+  };
+
+  for (const decision of decisions) {
+    if (decided()) break;
+    const expectedSide = kicks.length % 2 === 0 ? 'bianchi' : 'neri';
+    if (decision.index !== kicks.length || decision.side !== expectedSide) break;
+    const expectedUid = expectedSide === 'bianchi' ? input.hostUid : input.guestUid;
+    if (decision.uid !== expectedUid || !PENALTY_ZONES.includes(decision.choiceId)) break;
+    const ownTeam = teams[expectedSide];
+    const otherSide = expectedSide === 'bianchi' ? 'neri' : 'bianchi';
+    const shooter =
+      ownTeam.find((entry) => entry.player.id === decision.playerId)?.player ??
+      ownTeam[0]?.player;
+    const keeper =
+      teams[otherSide].find((entry) => entry.slot === 'POR')?.player ??
+      teams[otherSide][0]?.player;
+    if (!shooter || !keeper) break;
+    const momentId = `shootout-${decision.index}`;
+    const diveZone = penaltyKeeperDiveZone(input.seed, momentId);
+    const roll = interactiveOutcomeRoll(input.seed, momentId, decision.choiceId);
+    const zone = decision.choiceId;
+    const top = zone.includes('top');
+    const corner = zone.includes('left') || zone.includes('right');
+    const sameZone = diveZone === zone;
+    const adjacent =
+      (top === diveZone.includes('top') && !sameZone) ||
+      (corner && diveZone.includes('center')) ||
+      (zone.includes('center') && (diveZone.includes('left') || diveZone.includes('right')));
+    const tir = shooter.stats.TIR ?? shooter.overall;
+    const rif = keeper.stats.RIF ?? keeper.overall;
+    const pre = keeper.stats.PRE ?? keeper.overall;
+    const missProbability = Math.min(
+      0.3,
+      Math.max(
+        0.025,
+        (top && corner ? 0.2 : top ? 0.13 : corner ? 0.09 : 0.045) -
+          (tir - 70) * 0.0022,
+      ),
+    );
+    const saveProbability = Math.min(
+      0.78,
+      Math.max(
+        0.04,
+        (sameZone ? 0.58 : adjacent ? 0.24 : 0.07) +
+          (rif - 70) * 0.003 +
+          (pre - 70) * 0.0018 -
+          (tir - 70) * 0.002,
+      ),
+    );
+    const outcome: PenaltyShootoutKick['outcome'] =
+      roll < missProbability ? 'missed' : roll < missProbability + saveProbability ? 'saved' : 'goal';
+    if (outcome === 'goal') {
+      if (expectedSide === 'bianchi') penaltyA += 1;
+      else penaltyB += 1;
+    }
+    kicks.push({
+      index: decision.index,
+      uid: decision.uid,
+      side: expectedSide,
+      shooterPlayerId: shooter.id,
+      shooterPlayerName: shooter.name,
+      keeperPlayerId: keeper.id,
+      keeperPlayerName: keeper.name,
+      choiceId: decision.choiceId,
+      diveZone,
+      outcome,
+      auto: decision.auto === true,
+    });
+  }
+
+  const isDecided = decided();
+  const nextIndex = kicks.length;
+  const nextSide = isDecided ? '' : nextIndex % 2 === 0 ? 'bianchi' : 'neri';
+  const nextUid = nextSide === 'bianchi' ? input.hostUid : nextSide === 'neri' ? input.guestUid : '';
+  const ownKicks = nextSide ? kicks.filter((kick) => kick.side === nextSide).length : 0;
+  const defaultSlot = SHOOTOUT_SLOT_ORDER[ownKicks % SHOOTOUT_SLOT_ORDER.length];
+  const defaultShooter = nextSide
+    ? teams[nextSide].find((entry) => entry.slot === defaultSlot)?.player ?? teams[nextSide][0]?.player
+    : undefined;
+  const keeper = nextSide
+    ? teams[nextSide === 'bianchi' ? 'neri' : 'bianchi'].find((entry) => entry.slot === 'POR')?.player
+    : undefined;
+  return {
+    kicks,
+    penaltyA,
+    penaltyB,
+    winnerUid: isDecided ? (penaltyA > penaltyB ? input.hostUid : input.guestUid) : '',
+    nextIndex,
+    nextUid,
+    nextSide,
+    defaultShooterPlayerId: defaultShooter?.id ?? '',
+    keeperPlayerId: keeper?.id ?? '',
+    decided: isDecided,
+  };
+}
+
 function cloneTournament(tournament: SimulationTournament): SimulationTournament {
   return {
     ...tournament,
@@ -355,19 +525,26 @@ export function syncSimulationTournamentRoom(
   }
   if (room.status === 'finished') {
     if (room.scoreBianchi === room.scoreNeri) {
-      const penalties = deterministicPenaltyShootout({
-        seed: room.seed,
-        tournamentId: tournament.id,
-        matchId: match.id,
-        playerAUid: match.playerAUid,
-        playerBUid: match.playerBUid,
-      });
+      if (!room.penaltyShootoutWinnerUid) {
+        // Pareggio torneo: si avanza solo dopo i rigori interattivi.
+        const next = cloneTournament(tournament);
+        const pending = next.matches.find((item) => item.id === room.tournamentMatchId);
+        if (pending) {
+          pending.scoreA = room.scoreBianchi;
+          pending.scoreB = room.scoreNeri;
+          pending.penaltyA = room.penaltyScoreBianchi ?? 0;
+          pending.penaltyB = room.penaltyScoreNeri ?? 0;
+          pending.resultId = room.resultId;
+          pending.status = 'live';
+        }
+        return next;
+      }
       return advanceSimulationTournament(tournament, match.id, {
-        winnerUid: penalties.winnerUid,
+        winnerUid: room.penaltyShootoutWinnerUid,
         scoreA: room.scoreBianchi,
         scoreB: room.scoreNeri,
-        penaltyA: penalties.penaltyA,
-        penaltyB: penalties.penaltyB,
+        penaltyA: room.penaltyScoreBianchi ?? 0,
+        penaltyB: room.penaltyScoreNeri ?? 0,
         resultId: room.resultId,
         finishedAtMs,
       });

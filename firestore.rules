@@ -541,7 +541,7 @@ service cloud.firestore {
             'bianchiPlayerIds', 'neriPlayerIds', 'playerIds',
             'slotsByPlayer', 'goalsByPlayer', 'ownGoalsByPlayer',
             'savesByPlayer', 'spectacularSavesByPlayer',
-            'votesByPlayer', 'fantavotiByPlayer', 'injuredPlayerIds',
+            'votesByPlayer', 'fantavotiByPlayer', 'injuredPlayerIds', 'interactiveDecisions',
             'mvpPlayerId',
             'draftBianchiOverall', 'draftBianchiChemistry',
             'draftNeriOverall', 'draftNeriChemistry', 'createdAt'
@@ -604,6 +604,8 @@ service cloud.firestore {
           && playerMap(data.get('fantavotiByPlayer', {}))
           && data.get('injuredPlayerIds', []) is list
           && data.injuredPlayerIds.size() <= 1
+          && data.get('interactiveDecisions', []) is list
+          && data.get('interactiveDecisions', []).size() <= 4
           && data.get('mvpPlayerId', '') is string
           && data.mvpPlayerId in data.playerIds
           && data.get('draftBianchiOverall', 0) is int
@@ -642,7 +644,10 @@ service cloud.firestore {
         return [
           'groupId', 'hostUid', 'guestUid', 'participantIds', 'status',
           'poolPlayerIds', 'poolPlayers', 'hostReady', 'guestReady',
-          'turnUid', 'picks', 'seed', 'runId', 'round',
+          'turnUid', 'picks', 'interactiveDecisions',
+          'penaltyShootoutDecisions', 'penaltyShootoutWinnerUid',
+          'penaltyScoreBianchi', 'penaltyScoreNeri',
+          'seed', 'runId', 'round',
           'scoreBianchi', 'scoreNeri', 'winnerUid', 'resultId',
           'abandonedBy', 'hostRematchReady', 'guestRematchReady',
           'tournamentId', 'tournamentMatchId',
@@ -685,6 +690,17 @@ service cloud.firestore {
           && data.get('turnUid', '') is string
           && data.get('picks', []) is list
           && data.picks.size() <= 10
+          && data.get('interactiveDecisions', []) is list
+          && data.get('interactiveDecisions', []).size() <= 4
+          && data.get('penaltyShootoutDecisions', []) is list
+          && data.get('penaltyShootoutDecisions', []).size() <= 40
+          && data.get('penaltyShootoutWinnerUid', '') is string
+          && data.get('penaltyScoreBianchi', 0) is int
+          && data.get('penaltyScoreBianchi', 0) >= 0
+          && data.get('penaltyScoreBianchi', 0) <= 20
+          && data.get('penaltyScoreNeri', 0) is int
+          && data.get('penaltyScoreNeri', 0) >= 0
+          && data.get('penaltyScoreNeri', 0) <= 20
           && data.get('seed', -1) is int
           && data.seed >= 0
           && data.get('runId', '') is string
@@ -746,7 +762,31 @@ service cloud.firestore {
             && old.get('tournamentId', '') != ''
             && data.get('status', '') == 'ready'
             && data.picks.size() == 0);
+        let decisionsOk =
+          data.get('interactiveDecisions', []).size()
+            == old.get('interactiveDecisions', []).size()
+          || (old.get('status', '') == 'live'
+            && data.get('interactiveDecisions', []).size()
+              == old.get('interactiveDecisions', []).size() + 1)
+          || (old.get('status', '') == 'live'
+            && data.get('status', '') == 'finished'
+            && data.get('interactiveDecisions', []).size() <= 4)
+          || ((old.get('status', '') == 'finished'
+              || old.get('status', '') in ['expired', 'cancelled'])
+            && data.get('interactiveDecisions', []).size() == 0);
+        let shootoutOk =
+          data.get('penaltyShootoutDecisions', []).size()
+            == old.get('penaltyShootoutDecisions', []).size()
+          || (old.get('status', '') == 'finished'
+            && old.get('tournamentId', '') != ''
+            && data.get('penaltyShootoutDecisions', []).size()
+              == old.get('penaltyShootoutDecisions', []).size() + 1)
+          || ((old.get('status', '') == 'finished'
+              || old.get('status', '') in ['expired', 'cancelled'])
+            && data.get('penaltyShootoutDecisions', []).size() == 0);
         return validRoomShape(data)
+          && decisionsOk
+          && shootoutOk
           && (isAdmin() || isRoomParticipant(old) || joining || expiring)
           && data.groupId == old.groupId
           && data.hostUid == old.hostUid
@@ -787,6 +827,8 @@ service cloud.firestore {
         && validRoomShape(request.resource.data)
         && request.auth.uid in request.resource.data.participantIds
         && request.resource.data.picks.size() == 0
+        && request.resource.data.get('interactiveDecisions', []).size() == 0
+        && request.resource.data.get('penaltyShootoutDecisions', []).size() == 0
         && request.resource.data.round == 1
         && request.resource.data.hostReady == false
         && request.resource.data.guestReady == false

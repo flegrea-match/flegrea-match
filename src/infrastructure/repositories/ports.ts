@@ -24,7 +24,7 @@ import type { AwardChoices, MatchAwardVote } from '../../domain/awardVotes';
 import type { StoredSimulationResult } from '../../domain/simulationStats';
 import type { SimulationRoom } from '../../domain/simulationRooms';
 import type { SimulationTournament } from '../../domain/simulationTournaments';
-import type { SimulatorPlayer } from '../../domain/matchSimulator';
+import type { InteractiveChoiceId, SimulatorPlayer } from '../../domain/matchSimulator';
 
 /**
  * Porte verso l'esterno. Stato e feature dipendono solo da queste
@@ -347,6 +347,18 @@ export interface SimulationRepository {
   /** Avversario offline da oltre 2 minuti in draft/live: chiudi per abbandono. */
   claimDisconnectedSimulationRoom(roomId: string, uid: string): Promise<void>;
   heartbeatSimulationRoom(roomId: string, uid: string): Promise<void>;
+  /** Scelta momento chiave propria squadra; auto solo dopo scadenza. */
+  submitSimulationRoomDecision(
+    roomId: string,
+    uid: string,
+    input: { momentId: string; choiceId: InteractiveChoiceId; playerId?: string; auto?: boolean },
+  ): Promise<boolean>;
+  /** Rigore spareggio torneo: zona + tiratore; auto dopo 30 secondi. */
+  submitPenaltyShootoutDecision(
+    roomId: string,
+    uid: string,
+    input: { choiceId: InteractiveChoiceId; playerId?: string; auto?: boolean },
+  ): Promise<boolean>;
   /**
    * Fine live sincronizzata: registra il risultato online una sola
    * volta (id room_<roomId>_<round>) e chiude la stanza in transazione.

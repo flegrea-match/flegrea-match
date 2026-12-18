@@ -1,7 +1,12 @@
 import {
+  INTERACTIVE_TOTAL_MS,
   SIMULATION_SLOTS,
+  interactivePlaybackState,
   roleChemistry,
   type DraftPick,
+  type InteractiveChoiceId,
+  type InteractiveDecision,
+  type InteractiveMoment,
   type SimulationSide,
   type SimulationSlot,
   type SimulatorPlayer,
@@ -15,7 +20,8 @@ import {
 
 export const SIMULATION_ROOM_TTL_MS = 10 * 60 * 1000;
 export const SIMULATION_PICK_MS = 30 * 1000;
-export const SIMULATION_ONLINE_DURATION_MS = 40 * 1000;
+export const SIMULATION_ONLINE_DURATION_MS = INTERACTIVE_TOTAL_MS;
+export const SIMULATION_PENALTY_SHOOTOUT_CHOICE_MS = 30 * 1000;
 export const SIMULATION_ONLINE_START_DELAY_MS = 3 * 1000;
 export const SIMULATION_PRESENCE_ONLINE_MS = 45 * 1000;
 export const SIMULATION_DISCONNECT_CLAIM_MS = 2 * 60 * 1000;
@@ -29,6 +35,17 @@ export type SimulationRoomStatus =
   | 'cancelled'
   | 'expired'
   | 'abandoned';
+
+export interface PenaltyShootoutDecision {
+  index: number;
+  uid: string;
+  side: SimulationSide;
+  choiceId: InteractiveChoiceId;
+  /** Tiratore scelto tra i 5 della propria squadra. */
+  playerId: string;
+  auto?: boolean;
+  decidedAtMs?: number;
+}
 
 export interface SimulationRoomPick {
   uid: string;
@@ -53,6 +70,13 @@ export interface SimulationRoom {
   guestReady: boolean;
   turnUid: string;
   picks: SimulationRoomPick[];
+  /** Scelte momenti chiave sincronizzate; assenti nelle stanze legacy. */
+  interactiveDecisions?: InteractiveDecision[];
+  /** Rigori spareggio torneo dopo pareggio; assenti nelle stanze legacy. */
+  penaltyShootoutDecisions?: PenaltyShootoutDecision[];
+  penaltyShootoutWinnerUid?: string;
+  penaltyScoreBianchi?: number;
+  penaltyScoreNeri?: number;
   seed: number;
   runId: string;
   round: number;
@@ -190,12 +214,47 @@ export function simulationRoomResultId(roomId: string, round: number): string {
   return `room_${roomId}_${round}`;
 }
 
-/** Minuto sincronizzato: 90 minuti in 40 secondi da startAt condiviso. */
-export function onlineSimulationMinute(startAtMs: number | undefined, nowMs: number): number {
+/** Minuto sincronizzato: si ferma nei momenti chiave interattivi. */
+export function onlineSimulationMinute(
+  startAtMs: number | undefined,
+  nowMs: number,
+  moments: readonly InteractiveMoment[] = [],
+  decisions: readonly InteractiveDecision[] = [],
+): number {
   if (!startAtMs) return 0;
   const elapsed = nowMs - startAtMs;
   if (elapsed <= 0) return 0;
-  return Math.min(90, (elapsed / SIMULATION_ONLINE_DURATION_MS) * 90);
+  if (!moments.length) {
+    return Math.min(90, (elapsed / SIMULATION_ONLINE_DURATION_MS) * 90);
+  }
+  return interactivePlaybackState({
+    moments,
+    elapsedMs: elapsed,
+    resolvedAtOffsetByMomentId: Object.fromEntries(
+      decisions.map((decision) => [
+        decision.momentId,
+        decision.decidedAtMs === undefined ? undefined : decision.decidedAtMs - startAtMs,
+      ]),
+    ),
+  }).minute;
+}
+
+export function onlineInteractivePlayback(
+  room: Pick<SimulationRoom, 'startAtMs' | 'interactiveDecisions'>,
+  moments: readonly InteractiveMoment[],
+  nowMs: number,
+) {
+  const startAtMs = room.startAtMs ?? nowMs;
+  return interactivePlaybackState({
+    moments,
+    elapsedMs: Math.max(0, nowMs - startAtMs),
+    resolvedAtOffsetByMomentId: Object.fromEntries(
+      (room.interactiveDecisions ?? []).map((decision) => [
+        decision.momentId,
+        decision.decidedAtMs === undefined ? undefined : decision.decidedAtMs - startAtMs,
+      ]),
+    ),
+  });
 }
 
 export function isSimulationRoomExpired(room: SimulationRoom, nowMs: number): boolean {

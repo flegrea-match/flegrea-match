@@ -118,6 +118,7 @@ export interface SimulationEvent {
   scoringSide?: SimulationSide;
   text: string;
   score: { bianchi: number; neri: number };
+  momentId?: string;
 }
 
 export interface SimulationStats {
@@ -168,6 +169,93 @@ export interface SimulationResult {
     fantavoto: number;
   } | null;
   assessments: Record<SimulationSide, TeamAssessment>;
+  interactiveMoments: InteractiveMoment[];
+  interactiveDecisions: InteractiveDecision[];
+}
+
+
+export type InteractiveMomentKind = 'attack' | 'defence' | 'goalkeeper' | 'penalty';
+export type InteractiveChoiceId =
+  | 'shoot' | 'pass' | 'dribble'
+  | 'press' | 'delay' | 'slide'
+  | 'rush' | 'stay' | 'guess'
+  | 'penalty-top-left' | 'penalty-top-center' | 'penalty-top-right'
+  | 'penalty-bottom-left' | 'penalty-bottom-center' | 'penalty-bottom-right';
+
+export interface InteractiveChoice {
+  id: InteractiveChoiceId;
+  label: string;
+  /** Vantaggio/rischio in parole, mai percentuali o etichette di scelta corretta. */
+  hint: string;
+}
+
+export interface InteractiveMoment {
+  id: string;
+  index: number;
+  minute: number;
+  /** Squadra che deve decidere: online decide solo il suo sfidante. */
+  side: SimulationSide;
+  kind: InteractiveMomentKind;
+  playerId: string;
+  playerName: string;
+  slot: SimulationSlot;
+  opponentPlayerId: string;
+  opponentPlayerName: string;
+  teammatePlayerId?: string;
+  teammatePlayerName?: string;
+  title: string;
+  /** Situazione concreta in quell'istante, prima delle scelte. */
+  description: string;
+  choices: InteractiveChoice[];
+}
+
+export interface InteractiveDecision {
+  momentId: string;
+  choiceId: InteractiveChoiceId;
+  auto?: boolean;
+  /** Rigore: tiratore scelto tra i 5 della propria squadra. */
+  playerId?: string;
+  uid?: string;
+  decidedAtMs?: number;
+}
+
+export const INTERACTIVE_MOMENT_COUNT = 4;
+export const INTERACTIVE_CHOICE_MS = 4000;
+/** Rigore raro: 30 secondi visibili per cambiare tiratore e scegliere zona. */
+export const INTERACTIVE_PENALTY_CHOICE_MS = 30000;
+/** Gioco effettivo + finestre scelta: totale circa 40 secondi. */
+export const INTERACTIVE_PLAY_MS = 24000;
+export const INTERACTIVE_TOTAL_MS =
+  INTERACTIVE_PLAY_MS + INTERACTIVE_MOMENT_COUNT * INTERACTIVE_CHOICE_MS;
+
+const INTERACTIVE_CHOICES: Record<InteractiveMomentKind, InteractiveChoice[]> = {
+  attack: [
+    { id: 'shoot', label: 'Tira', hint: 'Conclusione subito, ma angolo e portiere contano' },
+    { id: 'pass', label: 'Passa', hint: 'Coinvolgi il compagno, con il rischio dell’intercetto' },
+    { id: 'dribble', label: 'Dribbla', hint: 'Salta l’uomo per aprirti uno spazio migliore' },
+  ],
+  defence: [
+    { id: 'press', label: 'Pressa', hint: 'Aggredisci la palla, ma puoi essere saltato' },
+    { id: 'delay', label: 'Temporeggia', hint: 'Chiudi la porta e costringilo a una giocata difficile' },
+    { id: 'slide', label: 'Scivolata', hint: 'Intervento deciso: palla o fallo pesante' },
+  ],
+  goalkeeper: [
+    { id: 'rush', label: 'Esci', hint: 'Accorcia lo specchio, ma rischi il pallonetto' },
+    { id: 'stay', label: 'Resta in porta', hint: 'Aspetti la conclusione e reagisci' },
+    { id: 'guess', label: 'Intuisci', hint: 'Scommetti sull’angolo prima del tiro' },
+  ],
+  penalty: [
+    { id: 'penalty-top-left', label: 'Alto sinistra', hint: 'Angolo difficile per il portiere, più rischio di sbagliare' },
+    { id: 'penalty-top-center', label: 'Alto centro', hint: 'Sopra il portiere se resta basso' },
+    { id: 'penalty-top-right', label: 'Alto destra', hint: 'Angolo difficile per il portiere, più rischio di sbagliare' },
+    { id: 'penalty-bottom-left', label: 'Basso sinistra', hint: 'Rasoterra angolato, il portiere può arrivarci' },
+    { id: 'penalty-bottom-center', label: 'Basso centro', hint: 'Più controllo, ma il portiere può restare fermo' },
+    { id: 'penalty-bottom-right', label: 'Basso destra', hint: 'Rasoterra angolato, il portiere può arrivarci' },
+  ],
+};
+
+export function interactiveChoicesForKind(kind: InteractiveMomentKind): InteractiveChoice[] {
+  return INTERACTIVE_CHOICES[kind].map((choice) => ({ ...choice }));
 }
 
 export function simulatorPlayerFromCard(
@@ -581,11 +669,403 @@ function shuffled<T>(items: readonly T[], random: () => number): T[] {
   return copy;
 }
 
+interface PlacedSimulatorPlayer {
+  slot: SimulationSlot;
+  player: SimulatorPlayer;
+}
+
+function placedBySide(input: {
+  bianchi: readonly DraftPick[];
+  neri: readonly DraftPick[];
+  players: readonly SimulatorPlayer[];
+}): Record<SimulationSide, PlacedSimulatorPlayer[]> {
+  const byId = new Map(input.players.map((player) => [player.id, player]));
+  const place = (picks: readonly DraftPick[]) =>
+    picks
+      .map((pick) => ({ slot: pick.slot, player: byId.get(pick.playerId) }))
+      .filter((entry): entry is PlacedSimulatorPlayer => Boolean(entry.player));
+  return { bianchi: place(input.bianchi), neri: place(input.neri) };
+}
+
+function hashUnit(input: string): number {
+  let hash = 2166136261;
+  for (let index = 0; index < input.length; index += 1) {
+    hash ^= input.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return ((hash >>> 0) % 100000) / 100000;
+}
+
+/** Casualità verificabile: dipende solo da seed, momento e scelta. */
+export function interactiveOutcomeRoll(
+  seed: number,
+  momentId: string,
+  choiceId: InteractiveChoiceId,
+): number {
+  return hashUnit(`${seed}:${momentId}:${choiceId}`);
+}
+
+export const PENALTY_ZONES: InteractiveChoiceId[] = [
+  'penalty-top-left',
+  'penalty-top-center',
+  'penalty-top-right',
+  'penalty-bottom-left',
+  'penalty-bottom-center',
+  'penalty-bottom-right',
+];
+
+/** Zona del tuffo: nascosta prima del tiro, deterministica da seed. */
+export function penaltyKeeperDiveZone(seed: number, momentId: string): InteractiveChoiceId {
+  const roll = hashUnit(`${seed}:${momentId}:keeper-dive`);
+  const weights = [0.16, 0.08, 0.16, 0.24, 0.12, 0.24];
+  let cursor = roll;
+  for (let index = 0; index < PENALTY_ZONES.length; index += 1) {
+    cursor -= weights[index];
+    if (cursor <= 0) return PENALTY_ZONES[index];
+  }
+  return PENALTY_ZONES[PENALTY_ZONES.length - 1];
+}
+
+function pickWeightedEntry(
+  entries: readonly PlacedSimulatorPlayer[],
+  weight: (entry: PlacedSimulatorPlayer) => number,
+  random: () => number,
+  avoidIds: ReadonlySet<string>,
+): PlacedSimulatorPlayer {
+  const preferred = entries.filter((entry) => !avoidIds.has(entry.player.id));
+  const candidates = preferred.length ? preferred : entries;
+  const weights = candidates.map((entry) => Math.max(0.1, weight(entry)));
+  let cursor = random() * weights.reduce((sum, value) => sum + value, 0);
+  for (let index = 0; index < candidates.length; index += 1) {
+    cursor -= weights[index];
+    if (cursor <= 0) return candidates[index];
+  }
+  return candidates[candidates.length - 1];
+}
+
+function interactiveDescription(input: {
+  kind: InteractiveMomentKind;
+  minute: number;
+  protagonist: SimulatorPlayer;
+  opponent: SimulatorPlayer;
+  teammate?: SimulatorPlayer;
+  random: () => number;
+}): { title: string; description: string } {
+  const { kind, minute, protagonist, opponent, teammate, random } = input;
+  if (kind === 'penalty') {
+    return {
+      title: `Rigore al ${minute}'`,
+      description: pickText([
+        `${protagonist.name} viene steso in area da ${opponent.name}: rigore! Sul dischetto c’è ${protagonist.name}, in porta il portiere rivale. Scegli dove calciarlo.`,
+        `Mani in area e rigore assegnato al ${minute}'. ${protagonist.name} sistema il pallone sul dischetto e guarda la porta: tocca una delle sei zone.`,
+        `${opponent.name} entra in ritardo su ${protagonist.name} dentro l’area: è rigore. Il portiere rivale ti aspetta sulla linea.`,
+      ], random),
+    };
+  }
+  if (kind === 'attack') {
+    return {
+      title: `Occasione al ${minute}'`,
+      description: pickText([
+        `Contropiede due contro uno: ${protagonist.name} avanza palla al piede, ${teammate?.name ?? 'un compagno'} è libero sul secondo palo e ${opponent.name} indietreggia verso l’area.`,
+        `Cross teso in arrivo: ${protagonist.name} attacca il primo palo, ${opponent.name} è alle sue spalle e il portiere si sta spostando.`,
+        `${protagonist.name} riceve al limite con ${opponent.name} addosso e ${teammate?.name ?? 'un compagno'} che taglia in area: spazio per colpire, ma non per pensare troppo.`,
+        `Palla vagante in area: ${protagonist.name} ci arriva prima di ${opponent.name}, con ${teammate?.name ?? 'un compagno'} pronto sul rimbalzo.`,
+      ], random),
+    };
+  }
+  if (kind === 'defence') {
+    return {
+      title: `Pericolo al ${minute}'`,
+      description: pickText([
+        `${opponent.name} entra in area palla al piede e punta ${protagonist.name}: se lo salta, resta solo il portiere.`,
+        `Imbucata centrale per ${opponent.name}; ${protagonist.name} è l’ultimo uomo davanti all’area e deve decidere subito.`,
+        `${opponent.name} riceve sul lato e carica il tiro: ${protagonist.name} gli è vicino, ma un passo falso apre la porta.`,
+        `Cross sul secondo palo in arrivo per ${opponent.name}; ${protagonist.name} deve intervenire prima che colpisca.`,
+      ], random),
+    };
+  }
+  return {
+    title: `Uno contro uno al ${minute}'`,
+    description: pickText([
+      `${opponent.name} è solo davanti a ${protagonist.name} e sta per calciare da pochi metri: il portiere deve scegliere come chiudergli lo specchio.`,
+      `Tiro ravvicinato in arrivo di ${opponent.name}; ${protagonist.name} è sulla linea e vede partire la conclusione.`,
+      `${opponent.name} entra in area e finta il tiro: ${protagonist.name} resta l’ultimo ostacolo prima del gol.`,
+      `Palla alta verso il secondo palo per ${opponent.name}; ${protagonist.name} deve decidere se uscire o proteggere la porta.`,
+    ], random),
+  };
+}
+
+/**
+ * Quattro momenti chiave deterministici da seed e formazioni.
+ * Le squadre decidono a turno; raramente un fallo in area genera
+ * un rigore con porta frontale e sei zone. Nessuna percentuale viene esposta.
+ */
+export function planInteractiveMoments(input: {
+  bianchi: readonly DraftPick[];
+  neri: readonly DraftPick[];
+  players: readonly SimulatorPlayer[];
+  seed: number;
+  preferredPenaltySide?: SimulationSide;
+}): InteractiveMoment[] {
+  const placed = placedBySide(input);
+  if (placed.bianchi.length !== 5 || placed.neri.length !== 5) return [];
+  const random = createSeededRandom((input.seed ^ 0x9e3779b9) >>> 0);
+  const startSide: SimulationSide = random() < 0.5 ? 'bianchi' : 'neri';
+  const sides: SimulationSide[] = Array.from({ length: INTERACTIVE_MOMENT_COUNT }, (_, index) =>
+    index % 2 === 0 ? startSide : startSide === 'bianchi' ? 'neri' : 'bianchi',
+  );
+  // Il rigore è un evento raro generato da un fallo in area:
+  // non compare in ogni partita simulata.
+  const kinds = shuffled<InteractiveMomentKind>(
+    random() < 0.22
+      ? ['penalty', 'attack', 'defence', 'goalkeeper']
+      : ['attack', 'defence', 'goalkeeper', 'attack'],
+    random,
+  );
+  if (input.preferredPenaltySide) {
+    const penaltyIndex = kinds.indexOf('penalty');
+    if (penaltyIndex >= 0 && sides[penaltyIndex] !== input.preferredPenaltySide) {
+      const targetIndex = sides.findIndex((side) => side === input.preferredPenaltySide);
+      [kinds[penaltyIndex], kinds[targetIndex]] = [kinds[targetIndex], kinds[penaltyIndex]];
+    }
+  }
+  const baseMinutes = [14, 34, 56, 76];
+  const usedProtagonists = new Set<string>();
+
+  return kinds.map((kind, index) => {
+    const side = sides[index];
+    const other: SimulationSide = side === 'bianchi' ? 'neri' : 'bianchi';
+    const minute = baseMinutes[index] + Math.floor(random() * 5) - 2;
+    const protagonistEntry =
+      kind === 'goalkeeper'
+        ? placed[side].find((entry) => entry.slot === 'POR') ?? placed[side][0]
+        : pickWeightedEntry(
+            placed[side],
+            (entry) => {
+              if (kind === 'penalty') return shooterWeight(entry.player, entry.slot) + stat(entry.player, 'TIR') / 35;
+              if (kind === 'attack') return shooterWeight(entry.player, entry.slot);
+              return entry.slot === 'DIF' ? 5 : entry.slot === 'CEN' ? 3.4 : entry.slot === 'EST' ? 2 : 0.4;
+            },
+            random,
+            usedProtagonists,
+          );
+    usedProtagonists.add(protagonistEntry.player.id);
+    const opponentEntry =
+      kind === 'penalty'
+        ? placed[other].find((entry) => entry.slot === 'POR') ?? placed[other][0]
+        : pickWeightedEntry(
+            placed[other],
+            (entry) => {
+              if (kind === 'attack') return entry.slot === 'DIF' ? 5 : entry.slot === 'CEN' ? 3 : entry.slot === 'POR' ? 1.4 : 1;
+              return shooterWeight(entry.player, entry.slot);
+            },
+            random,
+            new Set(),
+          );
+    const teammateEntry =
+      kind === 'attack'
+        ? pickWeightedEntry(
+            placed[side].filter((entry) => entry.player.id !== protagonistEntry.player.id),
+            (entry) => shooterWeight(entry.player, entry.slot),
+            random,
+            new Set(),
+          )
+        : undefined;
+    const text = interactiveDescription({
+      kind,
+      minute,
+      protagonist: protagonistEntry.player,
+      opponent: opponentEntry.player,
+      teammate: teammateEntry?.player,
+      random,
+    });
+    return {
+      id: `moment-${index + 1}`,
+      index,
+      minute,
+      side,
+      kind,
+      playerId: protagonistEntry.player.id,
+      playerName: protagonistEntry.player.name,
+      slot: protagonistEntry.slot,
+      opponentPlayerId: opponentEntry.player.id,
+      opponentPlayerName: opponentEntry.player.name,
+      teammatePlayerId: teammateEntry?.player.id,
+      teammatePlayerName: teammateEntry?.player.name,
+      title: text.title,
+      description: text.description,
+      choices: interactiveChoicesForKind(kind),
+    };
+  });
+}
+
+/**
+ * Scelta automatica a tempo scaduto: usa parametri e contesto, con
+ * una componente casuale deterministica. Non è una scelta “giusta”
+ * garantita e non viene etichettata come tale.
+ */
+export function autoInteractiveChoice(input: {
+  moment: InteractiveMoment;
+  protagonist: SimulatorPlayer;
+  opponent: SimulatorPlayer;
+  teammate?: SimulatorPlayer;
+  seed: number;
+}): InteractiveChoiceId {
+  const { moment, protagonist, opponent, teammate, seed } = input;
+  const jitter = (choiceId: InteractiveChoiceId) =>
+    hashUnit(`${seed}:${moment.id}:auto:${choiceId}`) * 14;
+  const scores = new Map<InteractiveChoiceId, number>();
+  if (moment.kind === 'attack') {
+    scores.set('shoot', stat(protagonist, 'TIR') + jitter('shoot'));
+    scores.set('pass', stat(protagonist, 'PAS') * 0.72 + (teammate ? stat(teammate, 'TIR') * 0.38 : 24) + jitter('pass'));
+    scores.set('dribble', stat(protagonist, 'DRI') * 0.72 + stat(protagonist, 'VEL') * 0.34 - stat(opponent, 'DIF', opponent.overall) * 0.16 + jitter('dribble'));
+  } else if (moment.kind === 'defence') {
+    scores.set('press', stat(protagonist, 'VEL') * 0.55 + stat(protagonist, 'FIS') * 0.45 + jitter('press'));
+    scores.set('delay', stat(protagonist, 'DIF') * 0.78 + protagonist.overall * 0.3 + jitter('delay'));
+    scores.set('slide', stat(protagonist, 'DIF') * 0.62 + stat(protagonist, 'FIS') * 0.42 + jitter('slide'));
+  } else if (moment.kind === 'goalkeeper') {
+    scores.set('rush', stat(protagonist, 'PRE', protagonist.overall) * 0.62 + stat(protagonist, 'VEL', 60) * 0.38 + jitter('rush'));
+    scores.set('stay', stat(protagonist, 'RIF', protagonist.overall) * 0.62 + stat(protagonist, 'POS', protagonist.overall) * 0.42 + jitter('stay'));
+    scores.set('guess', stat(protagonist, 'RIF', protagonist.overall) * 0.72 + jitter('guess'));
+  } else {
+    // Scadenza rigore: zona casuale ponderata deterministica,
+    // non la zona apparentemente migliore.
+    const roll = hashUnit(`${seed}:${moment.id}:auto-penalty-zone`);
+    const weights = [0.17, 0.1, 0.17, 0.22, 0.12, 0.22];
+    let cursor = roll;
+    for (let index = 0; index < PENALTY_ZONES.length; index += 1) {
+      cursor -= weights[index];
+      if (cursor <= 0) return PENALTY_ZONES[index];
+    }
+    return PENALTY_ZONES[PENALTY_ZONES.length - 1];
+  }
+  return [...scores.entries()].sort((a, b) => b[1] - a[1])[0][0];
+}
+
+export interface InteractivePlaybackState {
+  minute: number;
+  activeMoment: InteractiveMoment | null;
+  /** Millisecondi alla scadenza scelta o alla fine animazione esito. */
+  remainingMs: number;
+  finished: boolean;
+  totalDurationMs: number;
+  /** Offset reale di inizio/fine finestra per ciascun momento. */
+  windows: Array<{ momentId: string; startsAtOffsetMs: number; deadlineOffsetMs: number; endsAtOffsetMs: number }>;
+}
+
+/**
+ * Orologio condiviso solo/online: il minuto si ferma nei momenti
+ * chiave. Se la scelta arriva presto, resta solo il tempo per
+ * vedere conseguenza/animazione; a timeout si riparte comunque.
+ */
+export function interactivePlaybackState(input: {
+  moments: readonly InteractiveMoment[];
+  elapsedMs: number;
+  resolvedAtOffsetByMomentId?: Readonly<Record<string, number | undefined>>;
+}): InteractivePlaybackState {
+  const moments = [...input.moments].sort((a, b) => a.minute - b.minute);
+  const windows: InteractivePlaybackState['windows'] = [];
+  let cursorMs = 0;
+  let previousMinute = 0;
+  for (const moment of moments) {
+    const startsAtOffsetMs =
+      cursorMs + ((moment.minute - previousMinute) / 90) * INTERACTIVE_PLAY_MS;
+    const deadlineOffsetMs =
+      startsAtOffsetMs +
+      (moment.kind === 'penalty' ? INTERACTIVE_PENALTY_CHOICE_MS : INTERACTIVE_CHOICE_MS);
+    const resolvedAt = input.resolvedAtOffsetByMomentId?.[moment.id];
+    const endsAtOffsetMs =
+      resolvedAt === undefined
+        ? deadlineOffsetMs
+        : Math.min(deadlineOffsetMs, Math.max(startsAtOffsetMs + 700, resolvedAt + 900));
+    windows.push({ momentId: moment.id, startsAtOffsetMs, deadlineOffsetMs, endsAtOffsetMs });
+    cursorMs = endsAtOffsetMs;
+    previousMinute = moment.minute;
+  }
+  const totalDurationMs = cursorMs + ((90 - previousMinute) / 90) * INTERACTIVE_PLAY_MS;
+  let minute = 90;
+  let activeMoment: InteractiveMoment | null = null;
+  let remainingMs = 0;
+  let segmentStartMs = 0;
+  let segmentStartMinute = 0;
+  for (let index = 0; index < moments.length; index += 1) {
+    const moment = moments[index];
+    const window = windows[index];
+    if (input.elapsedMs < window.startsAtOffsetMs) {
+      minute =
+        segmentStartMinute +
+        ((input.elapsedMs - segmentStartMs) / INTERACTIVE_PLAY_MS) * 90;
+      break;
+    }
+    if (input.elapsedMs < window.endsAtOffsetMs) {
+      activeMoment = moment;
+      minute = moment.minute;
+      const resolvedAt = input.resolvedAtOffsetByMomentId?.[moment.id];
+      remainingMs = Math.max(
+        0,
+        (resolvedAt === undefined ? window.deadlineOffsetMs : window.endsAtOffsetMs) -
+          input.elapsedMs,
+      );
+      break;
+    }
+    segmentStartMs = window.endsAtOffsetMs;
+    segmentStartMinute = moment.minute;
+    if (index === moments.length - 1) {
+      minute =
+        input.elapsedMs >= totalDurationMs
+          ? 90
+          : segmentStartMinute +
+            ((input.elapsedMs - segmentStartMs) / INTERACTIVE_PLAY_MS) * 90;
+    }
+  }
+  if (!moments.length) {
+    minute = Math.min(90, (input.elapsedMs / INTERACTIVE_PLAY_MS) * 90);
+  }
+  return {
+    minute: Math.min(90, Math.max(0, minute)),
+    activeMoment,
+    remainingMs,
+    finished: input.elapsedMs >= totalDurationMs,
+    totalDurationMs,
+    windows,
+  };
+}
+
+function plannedMinutesAvoidingMoments(
+  count: number,
+  random: () => number,
+  momentMinutes: readonly number[],
+): number[] {
+  if (count <= 0) return [];
+  const candidates = [
+    ...Array.from({ length: 36 }, (_, index) => index + 5),
+    ...Array.from({ length: 37 }, (_, index) => index + 50),
+  ].filter((minute) => momentMinutes.every((moment) => Math.abs(minute - moment) >= 5));
+  const shuffledCandidates = shuffled(candidates, random);
+  const selected: number[] = [];
+  const visit = (startIndex: number): boolean => {
+    if (selected.length === count) return true;
+    for (let index = startIndex; index < shuffledCandidates.length; index += 1) {
+      const minute = shuffledCandidates[index];
+      if (selected.every((chosen) => Math.abs(chosen - minute) >= 5)) {
+        selected.push(minute);
+        if (visit(index + 1)) return true;
+        selected.pop();
+      }
+    }
+    return false;
+  };
+  if (visit(0)) return selected.sort((a, b) => a - b);
+  return spacedEventMinutes(count, random);
+}
+
 export function simulateMatch(input: {
   bianchi: readonly DraftPick[];
   neri: readonly DraftPick[];
   players: readonly SimulatorPlayer[];
   seed: number;
+  interactiveDecisions?: readonly InteractiveDecision[];
+  preferredPenaltySide?: SimulationSide;
 }): SimulationResult {
   const playersById = new Map(input.players.map((player) => [player.id, player]));
   const assessments = {
@@ -606,23 +1086,67 @@ export function simulateMatch(input: {
     ...placed.bianchi.map((entry) => ({ ...entry, side: 'bianchi' as SimulationSide })),
     ...placed.neri.map((entry) => ({ ...entry, side: 'neri' as SimulationSide })),
   ];
+  const interactiveMoments = planInteractiveMoments({
+    bianchi: input.bianchi,
+    neri: input.neri,
+    players: input.players,
+    seed: input.seed,
+    preferredPenaltySide: input.preferredPenaltySide,
+  });
+  const suppliedDecisions = new Map(
+    (input.interactiveDecisions ?? []).map((decision) => [decision.momentId, decision]),
+  );
+  const interactiveDecisions: InteractiveDecision[] = interactiveMoments.map((moment) => {
+    const supplied = suppliedDecisions.get(moment.id);
+    if (supplied && moment.choices.some((choice) => choice.id === supplied.choiceId)) {
+      return { ...supplied };
+    }
+    const protagonist = playersById.get(moment.playerId) as SimulatorPlayer;
+    const opponent = playersById.get(moment.opponentPlayerId) as SimulatorPlayer;
+    const teammate = moment.teammatePlayerId
+      ? playersById.get(moment.teammatePlayerId)
+      : undefined;
+    return {
+      momentId: moment.id,
+      choiceId: autoInteractiveChoice({
+        moment,
+        protagonist,
+        opponent,
+        teammate,
+        seed: input.seed,
+      }),
+      auto: true,
+    };
+  });
+  const interactiveInvolvedIds = new Set([
+    ...placed.bianchi.filter((entry) => entry.slot === 'POR').map((entry) => entry.player.id),
+    ...placed.neri.filter((entry) => entry.slot === 'POR').map((entry) => entry.player.id),
+    ...interactiveMoments.flatMap((moment) => [
+      moment.playerId,
+      moment.opponentPlayerId,
+      ...(moment.teammatePlayerId ? [moment.teammatePlayerId] : []),
+    ]),
+  ]);
 
   // L'infortunio resta raro. Il minuto viene assegnato insieme agli altri
   // eventi, così anche lui rispetta le distanze della telecronaca.
   let injury: InjuryPlan | null = null;
   if (random() < 0.26 && allPlaced.length) {
-    const special = allPlaced.filter((entry) => {
+    const available = allPlaced;
+    const special = available.filter((entry) => {
       const name = normalizedName(entry.player);
       return name.includes('thomas') || name.includes('leone') || name.includes('palumbo');
     });
-    const candidates = special.length && random() < 0.72 ? special : allPlaced;
-    const chosen = candidates[Math.floor(random() * candidates.length)];
-    injury = {
-      minute: 0,
-      side: chosen.side,
-      player: chosen.player,
-      text: injuryText(chosen.player, random),
-    };
+    const candidates = special.length && random() < 0.72 ? special : available;
+    if (candidates.length) {
+      const chosen = candidates[Math.floor(random() * candidates.length)];
+      injury = {
+        minute: 0,
+        side: chosen.side,
+        player: chosen.player,
+        text: injuryText(chosen.player, random),
+      };
+    }
   }
   const isAvailableAt = (playerId: string, minute: number) =>
     !injury || injury.player.id !== playerId || minute <= injury.minute;
@@ -643,12 +1167,12 @@ export function simulateMatch(input: {
   };
 
   const goalsTarget: Record<SimulationSide, number> = {
-    bianchi: Math.min(5, poisson(expectedGoals('bianchi'), random)),
-    neri: Math.min(5, poisson(expectedGoals('neri'), random)),
+    bianchi: Math.min(3, poisson(expectedGoals('bianchi') * 0.78, random)),
+    neri: Math.min(3, poisson(expectedGoals('neri') * 0.78, random)),
   };
   // Tetto complessivo rarissimo da raggiungere: garantisce che anche una
   // partita piena di gol resti dentro le 14 schede di telecronaca.
-  while (goalsTarget.bianchi + goalsTarget.neri > 8) {
+  while (goalsTarget.bianchi + goalsTarget.neri > 5) {
     if (goalsTarget.bianchi > goalsTarget.neri) goalsTarget.bianchi -= 1;
     else if (goalsTarget.neri > goalsTarget.bianchi) goalsTarget.neri -= 1;
     else if (random() < 0.5) goalsTarget.bianchi -= 1;
@@ -664,7 +1188,7 @@ export function simulateMatch(input: {
       : null;
 
   const goalCount = goalsTarget.bianchi + goalsTarget.neri;
-  const reservedPlayerEvents = goalCount + (injury ? 1 : 0) + (funEvent ? 1 : 0);
+  const reservedPlayerEvents = goalCount + (injury ? 1 : 0) + (funEvent ? 1 : 0) + interactiveMoments.length;
   // 11-14 schede totali, inclusi calcio d'inizio, intervallo e fischio finale.
   const desiredTotalEvents = Math.min(
     14,
@@ -687,7 +1211,7 @@ export function simulateMatch(input: {
     ],
     random,
   );
-  const eventMinutes = spacedEventMinutes(plannedEvents.length, random);
+  const eventMinutes = plannedMinutesAvoidingMoments(plannedEvents.length, random, interactiveMoments.map((moment) => moment.minute));
 
   // Se la battuta riguarda proprio l'infortunato, deve uscire prima
   // dell'infortunio: scambiamo i due slot pianificati.
@@ -702,7 +1226,15 @@ export function simulateMatch(input: {
     }
   }
   if (injury) {
-    const injuryIndex = plannedEvents.findIndex((event) => event.kind === 'injury');
+    let injuryIndex = plannedEvents.findIndex((event) => event.kind === 'injury');
+    if (interactiveInvolvedIds.has(injury.player.id) && plannedEvents.length > 1) {
+      const lastIndex = plannedEvents.length - 1;
+      [plannedEvents[injuryIndex], plannedEvents[lastIndex]] = [
+        plannedEvents[lastIndex],
+        plannedEvents[injuryIndex],
+      ];
+      injuryIndex = lastIndex;
+    }
     injury.minute = eventMinutes[injuryIndex] ?? 45;
   }
 
@@ -751,7 +1283,530 @@ export function simulateMatch(input: {
       random,
     );
 
-  plannedEvents.forEach((planned, index) => {
+  const runningScore = { bianchi: 0, neri: 0 };
+  const clampProbability = (value: number, min = 0.07, max = 0.8) =>
+    Math.min(max, Math.max(min, value));
+
+  const processInteractiveMoment = (moment: InteractiveMoment) => {
+    const decision = interactiveDecisions.find((item) => item.momentId === moment.id) as InteractiveDecision;
+    const choice = moment.choices.find((item) => item.id === decision.choiceId) as InteractiveChoice;
+    let protagonist = playersById.get(moment.playerId) as SimulatorPlayer;
+    if (moment.kind === 'penalty' && decision.playerId) {
+      const selected = placed[moment.side].find((entry) => entry.player.id === decision.playerId);
+      if (selected) protagonist = selected.player;
+    }
+    const opponent = playersById.get(moment.opponentPlayerId) as SimulatorPlayer;
+    const teammate = moment.teammatePlayerId ? playersById.get(moment.teammatePlayerId) : undefined;
+    const otherSide: SimulationSide = moment.side === 'bianchi' ? 'neri' : 'bianchi';
+    const roll = interactiveOutcomeRoll(input.seed, moment.id, decision.choiceId);
+    const chemistry = roleChemistry(protagonist, moment.slot);
+    const scoreContext =
+      runningScore[moment.side] < runningScore[otherSide]
+        ? 0.025
+        : runningScore[moment.side] > runningScore[otherSide]
+          ? -0.015
+          : 0;
+    const choicePrefix = decision.auto
+      ? `Tempo scaduto, scelta automatica: ${choice.label}.`
+      : `Scelta: ${choice.label}.`;
+
+    const registerGoal = (scorer: SimulatorPlayer, side: SimulationSide, text: string) => {
+      stats[side].shots += 1;
+      stats[side].shotsOnTarget += 1;
+      increment(goalsByPlayer, scorer.id);
+      addPoints(scorer.id, 3.2);
+      addPerformance(scorer.id, 0.62);
+      if (scorer.id !== protagonist.id) addPerformance(protagonist.id, 0.28);
+      runningScore[side] += 1;
+      rawEvents.push({
+        minute: moment.minute,
+        momentId: moment.id,
+        type: 'goal',
+        side,
+        scoringSide: side,
+        playerId: scorer.id,
+        playerName: scorer.name,
+        secondarySide: scorer.id === protagonist.id ? otherSide : moment.side,
+        secondaryPlayerId: scorer.id === protagonist.id ? opponent.id : protagonist.id,
+        secondaryPlayerName: scorer.id === protagonist.id ? opponent.name : protagonist.name,
+        text: `${choicePrefix} ${text}`,
+      });
+    };
+    const registerSave = (
+      keeper: SimulatorPlayer,
+      keeperSide: SimulationSide,
+      shooter: SimulatorPlayer,
+      shooterSide: SimulationSide,
+      text: string,
+    ) => {
+      stats[shooterSide].shots += 1;
+      stats[shooterSide].shotsOnTarget += 1;
+      stats[keeperSide].saves += 1;
+      increment(savesByPlayer, keeper.id);
+      addPoints(keeper.id, 0.85);
+      addPerformance(keeper.id, 0.48);
+      addPerformance(shooter.id, -0.08);
+      rawEvents.push({
+        minute: moment.minute,
+        momentId: moment.id,
+        type: 'save',
+        side: keeperSide,
+        playerId: keeper.id,
+        playerName: keeper.name,
+        secondarySide: shooterSide,
+        secondaryPlayerId: shooter.id,
+        secondaryPlayerName: shooter.name,
+        text: `${choicePrefix} ${text}`,
+      });
+    };
+    const registerChance = (
+      player: SimulatorPlayer,
+      side: SimulationSide,
+      text: string,
+      performanceDelta = -0.08,
+      type: SimulationEventType = 'chance',
+    ) => {
+      addPerformance(player.id, performanceDelta);
+      rawEvents.push({
+        minute: moment.minute,
+        momentId: moment.id,
+        type,
+        side,
+        playerId: player.id,
+        playerName: player.name,
+        secondarySide: side === moment.side ? otherSide : moment.side,
+        secondaryPlayerId: player.id === protagonist.id ? opponent.id : protagonist.id,
+        secondaryPlayerName: player.id === protagonist.id ? opponent.name : protagonist.name,
+        text: `${choicePrefix} ${text}`,
+      });
+    };
+    const keeperFor = (side: SimulationSide) =>
+      placed[side].find((entry) => entry.slot === 'POR')?.player as SimulatorPlayer;
+
+    if (moment.kind === 'penalty') {
+      const keeper = opponent;
+      const zone = decision.choiceId;
+      const diveZone = penaltyKeeperDiveZone(input.seed, moment.id);
+      const top = zone.includes('top');
+      const corner = zone.includes('left') || zone.includes('right');
+      const center = zone.includes('center');
+      const sameZone = diveZone === zone;
+      const adjacent =
+        (top === diveZone.includes('top') && !sameZone) ||
+        (corner && diveZone.includes('center')) ||
+        (center && (diveZone.includes('left') || diveZone.includes('right')));
+      const missProbability = clampProbability(
+        (top && corner ? 0.2 : top ? 0.13 : corner ? 0.09 : 0.045) -
+          (stat(protagonist, 'TIR') - 70) * 0.0022 -
+          chemistry * 0.008,
+        0.025,
+        0.3,
+      );
+      const saveProbability = clampProbability(
+        (sameZone ? 0.58 : adjacent ? 0.24 : 0.07) +
+          (stat(keeper, 'RIF', keeper.overall) - 70) * 0.003 +
+          (stat(keeper, 'PRE', keeper.overall) - 70) * 0.0018 -
+          (stat(protagonist, 'TIR') - 70) * 0.002,
+        0.04,
+        0.78,
+      );
+      const zoneLabel = choice.label.toLowerCase();
+      if (roll < missProbability) {
+        stats[moment.side].shots += 1;
+        registerChance(
+          protagonist,
+          moment.side,
+          `${protagonist.name} calcia ${zoneLabel}: palla fuori di un soffio, ${keeper.name} era andato dall’altra parte. Rigore sbagliato!`,
+          -0.42,
+        );
+      } else if (roll < missProbability + saveProbability) {
+        registerSave(
+          keeper,
+          otherSide,
+          protagonist,
+          moment.side,
+          `${keeper.name} intuisce la traiettoria ${zoneLabel} e para il rigore di ${protagonist.name}!`,
+        );
+        addPerformance(protagonist.id, -0.3);
+      } else {
+        registerGoal(
+          protagonist,
+          moment.side,
+          `GOL ${moment.side === 'bianchi' ? 'Bianchi' : 'Neri'}! ${protagonist.name} trasforma il rigore calciando ${zoneLabel}, ${keeper.name} non ci arriva.`,
+        );
+      }
+      return;
+    }
+
+    if (moment.kind === 'attack') {
+      const keeper = keeperFor(otherSide);
+      if (decision.choiceId === 'shoot') {
+        const goalProbability = clampProbability(
+          0.34 +
+            (stat(protagonist, 'TIR') - 70) * 0.004 +
+            chemistry * 0.018 +
+            (assessments[moment.side].attack - assessments[otherSide].goalkeeper) * 0.003 +
+            scoreContext,
+          0.16,
+          0.62,
+        );
+        if (roll < goalProbability) {
+          registerGoal(protagonist, moment.side, goalText(moment.side, protagonist, () => roll));
+        } else if (roll < goalProbability + 0.34) {
+          registerSave(keeper, otherSide, protagonist, moment.side, saveText(protagonist, keeper, () => roll));
+        } else if (roll < goalProbability + 0.47) {
+          stats[moment.side].shots += 1;
+          stats[moment.side].shotsOnTarget += 1;
+          registerChance(protagonist, moment.side, postText(protagonist, () => roll), 0.16, 'post');
+        } else {
+          stats[moment.side].shots += 1;
+          registerChance(protagonist, moment.side, chanceText(moment.side, protagonist, () => roll, keeper));
+        }
+        return;
+      }
+      if (decision.choiceId === 'pass' && teammate) {
+        const passProbability = clampProbability(
+          0.68 +
+            (stat(protagonist, 'PAS') - 70) * 0.004 +
+            chemistry * 0.02 -
+            (stat(opponent, 'DIF', opponent.overall) - 70) * 0.0025,
+          0.42,
+          0.9,
+        );
+        if (roll >= passProbability) {
+          registerChance(
+            protagonist,
+            moment.side,
+            `${opponent.name} legge il passaggio per ${teammate.name} e intercetta: occasione sfumata.`,
+            -0.18,
+          );
+          return;
+        }
+        const goalProbability = clampProbability(
+          0.42 +
+            (stat(teammate, 'TIR') - 70) * 0.004 +
+            (assessments[moment.side].attack - assessments[otherSide].goalkeeper) * 0.003 +
+            scoreContext,
+          0.2,
+          0.68,
+        );
+        const shotRoll = interactiveOutcomeRoll(input.seed, `${moment.id}-pass-shot`, decision.choiceId);
+        if (shotRoll < goalProbability) {
+          registerGoal(
+            teammate,
+            moment.side,
+            `Passaggio perfetto di ${protagonist.name} e GOL di ${teammate.name} sul secondo palo!`,
+          );
+        } else if (shotRoll < goalProbability + 0.36) {
+          registerSave(
+            keeper,
+            otherSide,
+            teammate,
+            moment.side,
+            `${protagonist.name} serve ${teammate.name}, ma ${keeper.name} si supera e para da due passi.`,
+          );
+          addPerformance(protagonist.id, 0.18);
+        } else {
+          stats[moment.side].shots += 1;
+          registerChance(
+            teammate,
+            moment.side,
+            `${protagonist.name} mette ${teammate.name} davanti alla porta, ma la conclusione finisce fuori.`,
+            -0.12,
+          );
+          addPerformance(protagonist.id, 0.14);
+        }
+        return;
+      }
+      const dribbleProbability = clampProbability(
+        0.56 +
+          (stat(protagonist, 'DRI') - 70) * 0.0045 +
+          (stat(protagonist, 'VEL') - 70) * 0.0025 -
+          (stat(opponent, 'DIF', opponent.overall) - 70) * 0.0035 +
+          chemistry * 0.012,
+        0.3,
+        0.84,
+      );
+      if (roll >= dribbleProbability) {
+        registerChance(
+          protagonist,
+          moment.side,
+          `${opponent.name} non abbocca alla finta e ruba palla a ${protagonist.name}: azione fermata.`,
+          -0.16,
+        );
+        return;
+      }
+      const goalProbability = clampProbability(
+        0.4 +
+          (stat(protagonist, 'TIR') - 70) * 0.004 +
+          (assessments[moment.side].attack - assessments[otherSide].goalkeeper) * 0.003 +
+          scoreContext,
+        0.18,
+        0.66,
+      );
+      const shotRoll = interactiveOutcomeRoll(input.seed, `${moment.id}-dribble-shot`, decision.choiceId);
+      if (shotRoll < goalProbability) {
+        registerGoal(
+          protagonist,
+          moment.side,
+          `${protagonist.name} salta ${opponent.name} e segna: dribbling riuscito e gol da applausi!`,
+        );
+      } else if (shotRoll < goalProbability + 0.38) {
+        registerSave(
+          keeper,
+          otherSide,
+          protagonist,
+          moment.side,
+          `${protagonist.name} salta ${opponent.name}, ma ${keeper.name} gli chiude la porta in faccia.`,
+        );
+        addPerformance(protagonist.id, 0.16);
+      } else {
+        stats[moment.side].shots += 1;
+        registerChance(
+          protagonist,
+          moment.side,
+          `${protagonist.name} supera ${opponent.name}, poi calcia fuori: che occasione buttata.`,
+          0.02,
+        );
+      }
+      return;
+    }
+
+    if (moment.kind === 'defence') {
+      const keeper = keeperFor(moment.side);
+      const opponentGoal = (quality: number, text: string) => {
+        const goalProbability = clampProbability(
+          quality +
+            (stat(opponent, 'TIR') - 70) * 0.004 -
+            (assessments[moment.side].goalkeeper - 70) * 0.003 -
+            scoreContext,
+          0.12,
+          0.72,
+        );
+        const shotRoll = interactiveOutcomeRoll(input.seed, `${moment.id}-opponent-shot`, decision.choiceId);
+        if (shotRoll < goalProbability) {
+          registerGoal(opponent, otherSide, text);
+          addPerformance(protagonist.id, -0.28);
+        } else if (shotRoll < goalProbability + 0.42) {
+          registerSave(
+            keeper,
+            moment.side,
+            opponent,
+            otherSide,
+            `${opponent.name} calcia a botta sicura, ma ${keeper.name} salva i ${moment.side === 'bianchi' ? 'Bianchi' : 'Neri'}.`,
+          );
+          addPerformance(protagonist.id, 0.08);
+        } else {
+          stats[otherSide].shots += 1;
+          registerChance(
+            opponent,
+            otherSide,
+            `${opponent.name} ha la palla del gol, ma la manda fuori: sospiro di sollievo.`,
+            -0.14,
+          );
+          addPerformance(protagonist.id, 0.12);
+        }
+      };
+      if (decision.choiceId === 'press') {
+        const successProbability = clampProbability(
+          0.54 +
+            (stat(protagonist, 'VEL') - 70) * 0.003 +
+            (stat(protagonist, 'FIS') - 70) * 0.003 +
+            (stat(protagonist, 'DIF') - 70) * 0.0025 -
+            (stat(opponent, 'DRI') - 70) * 0.0035 +
+            chemistry * 0.012,
+          0.3,
+          0.82,
+        );
+        if (roll < successProbability) {
+          registerChance(
+            protagonist,
+            moment.side,
+            `${protagonist.name} aggredisce ${opponent.name}, gli ruba palla e fa ripartire i suoi.`,
+            0.34,
+          );
+        } else {
+          opponentGoal(
+            0.46,
+            `${opponent.name} salta la pressione di ${protagonist.name} e segna davanti al portiere.`,
+          );
+        }
+        return;
+      }
+      if (decision.choiceId === 'delay') {
+        const successProbability = clampProbability(
+          0.62 +
+            (stat(protagonist, 'DIF') - 70) * 0.004 +
+            chemistry * 0.014 -
+            (stat(opponent, 'VEL') - 70) * 0.002,
+          0.4,
+          0.88,
+        );
+        if (roll < successProbability) {
+          registerChance(
+            protagonist,
+            moment.side,
+            `${protagonist.name} temporeggia, chiude la linea di tiro e costringe ${opponent.name} a tornare indietro.`,
+            0.26,
+          );
+        } else {
+          opponentGoal(
+            0.34,
+            `${opponent.name} trova comunque lo spiraglio e batte ${keeper.name}.`,
+          );
+        }
+        return;
+      }
+      const successProbability = clampProbability(
+        0.58 +
+          (stat(protagonist, 'DIF') - 70) * 0.004 +
+          (stat(protagonist, 'FIS') - 70) * 0.002 -
+          (stat(opponent, 'VEL') - 70) * 0.0025 +
+          chemistry * 0.01,
+        0.34,
+        0.85,
+      );
+      if (roll < successProbability) {
+        registerChance(
+          protagonist,
+          moment.side,
+          `Scivolata pulita di ${protagonist.name}: palla allontanata e ${opponent.name} fermato sul più bello.`,
+          0.38,
+        );
+      } else if (roll < successProbability + 0.24) {
+        const yellow = interactiveOutcomeRoll(input.seed, `${moment.id}-card`, decision.choiceId) < 0.55;
+        registerChance(
+          protagonist,
+          moment.side,
+          yellow
+            ? `Scivolata in ritardo di ${protagonist.name} su ${opponent.name}: cartellino giallo e punizione pericolosa.`
+            : `Intervento duro di ${protagonist.name} su ${opponent.name}: fallo, ma niente cartellino.`,
+          yellow ? -0.3 : -0.16,
+          yellow ? 'yellow' : 'foul',
+        );
+      } else {
+        opponentGoal(
+          0.52,
+          `${protagonist.name} va a vuoto in scivolata e ${opponent.name} segna indisturbato.`,
+        );
+      }
+      return;
+    }
+
+    // Portiere: protagonista è il portiere, opponent il tiratore.
+    const keeper = protagonist;
+    const shooter = opponent;
+    const keeperSkill =
+      (stat(keeper, 'RIF', keeper.overall) - 70) * 0.0035 +
+      (stat(keeper, 'POS', keeper.overall) - 70) * 0.002 +
+      chemistry * 0.012 -
+      (stat(shooter, 'TIR') - 70) * 0.003 -
+      scoreContext;
+    if (decision.choiceId === 'rush') {
+      const saveProbability = clampProbability(
+        0.52 + keeperSkill + (stat(keeper, 'PRE', keeper.overall) - 70) * 0.003 + (stat(keeper, 'VEL', 60) - 60) * 0.002,
+        0.28,
+        0.82,
+      );
+      if (roll < saveProbability) {
+        registerSave(
+          keeper,
+          moment.side,
+          shooter,
+          otherSide,
+          `${keeper.name} esce coraggioso e soffoca il tiro di ${shooter.name} tra le braccia.`,
+        );
+      } else if (roll < saveProbability + 0.3) {
+        registerGoal(
+          shooter,
+          otherSide,
+          `${shooter.name} vede ${keeper.name} uscire e lo supera con un pallonetto delizioso.`,
+        );
+        addPerformance(keeper.id, -0.3);
+      } else {
+        stats[otherSide].shots += 1;
+        registerChance(
+          shooter,
+          otherSide,
+          `${keeper.name} esce e costringe ${shooter.name} ad allungarsi troppo: palla fuori.`,
+          -0.1,
+        );
+        addPerformance(keeper.id, 0.18);
+      }
+      return;
+    }
+    if (decision.choiceId === 'guess') {
+      const saveProbability = clampProbability(0.46 + keeperSkill, 0.24, 0.76);
+      if (roll < saveProbability) {
+        registerSave(
+          keeper,
+          moment.side,
+          shooter,
+          otherSide,
+          `${keeper.name} intuisce l’angolo e vola a togliere il tiro di ${shooter.name} dall’incrocio!`,
+        );
+      } else if (roll < saveProbability + 0.42) {
+        registerGoal(
+          shooter,
+          otherSide,
+          `${keeper.name} si tuffa da una parte, ${shooter.name} calcia dall’altra: gol.`,
+        );
+        addPerformance(keeper.id, -0.24);
+      } else {
+        stats[otherSide].shots += 1;
+        stats[otherSide].shotsOnTarget += 1;
+        registerChance(shooter, otherSide, postText(shooter, () => roll), 0.12, 'post');
+      }
+      return;
+    }
+    const saveProbability = clampProbability(0.56 + keeperSkill, 0.32, 0.85);
+    if (roll < saveProbability) {
+      registerSave(
+        keeper,
+        moment.side,
+        shooter,
+        otherSide,
+        `${keeper.name} resta in porta, aspetta e respinge il tiro ravvicinato di ${shooter.name}.`,
+      );
+    } else if (roll < saveProbability + 0.34) {
+      registerGoal(
+        shooter,
+        otherSide,
+        `${shooter.name} calcia forte e preciso: ${keeper.name} ci arriva tardi e la palla entra.`,
+      );
+      addPerformance(keeper.id, -0.2);
+    } else {
+      stats[otherSide].shots += 1;
+      registerChance(
+        shooter,
+        otherSide,
+        `${keeper.name} resta fermo e guarda il tiro di ${shooter.name} uscire di poco.`,
+        -0.08,
+      );
+      addPerformance(keeper.id, 0.1);
+    }
+  };
+
+  const timeline: Array<
+    | { minute: number; planned: PlannedEvent; plannedIndex: number }
+    | { minute: number; moment: InteractiveMoment }
+  > = [
+    ...plannedEvents.map((planned, plannedIndex) => ({
+      minute: eventMinutes[plannedIndex],
+      planned,
+      plannedIndex,
+    })),
+    ...interactiveMoments.map((moment) => ({ minute: moment.minute,
+        momentId: moment.id, moment })),
+  ].sort((a, b) => a.minute - b.minute);
+
+  timeline.forEach((item) => {
+    if ('moment' in item) {
+      processInteractiveMoment(item.moment);
+      return;
+    }
+    const planned = item.planned;
+    const index = item.plannedIndex;
     const minute = eventMinutes[index];
 
     if (planned.kind === 'goal') {
@@ -771,6 +1826,7 @@ export function simulateMatch(input: {
         stats[planned.side].shots += 1;
         stats[planned.side].shotsOnTarget += 1;
         increment(ownGoalsByPlayer, ownScorer.id);
+        runningScore[planned.side] += 1;
         addPoints(ownScorer.id, -1.2);
         addPerformance(ownScorer.id, -0.75);
         rawEvents.push({
@@ -1025,5 +2081,7 @@ export function simulateMatch(input: {
         }
       : null,
     assessments,
+    interactiveMoments,
+    interactiveDecisions,
   };
 }

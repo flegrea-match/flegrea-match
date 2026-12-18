@@ -20,8 +20,11 @@ import {
   SLOT_LABEL,
   assessTeam,
   chemistryLabel,
+  penaltyKeeperDiveZone,
+  planInteractiveMoments,
   roleChemistry,
   simulateMatch,
+  type InteractiveChoiceId,
   type SimulatorPlayer,
 } from '../../domain/matchSimulator';
 import {
@@ -32,7 +35,7 @@ import {
   isSimulationRoomExpired,
   latestFinishedSimulationRoom,
   nextSlotForSide,
-  onlineSimulationMinute,
+  onlineInteractivePlayback,
   picksForSide,
   selectMySimulationRoom,
   simulationRoomOpponentUid,
@@ -44,11 +47,11 @@ import {
   buildStoredSimulationResult,
   computeSimulationHeadToHead,
 } from '../../domain/simulationStats';
-import { deterministicPenaltyShootout } from '../../domain/simulationTournaments';
+import { deterministicPenaltyShootout, resolveInteractivePenaltyShootout } from '../../domain/simulationTournaments';
 import { formatFantavoto } from '../../domain/fantavoto';
 import { voteBadgeClass } from '../../domain/voteColor';
 import type { Player } from '../../domain/types';
-import { SimulationEventCard, TeamColumn } from './SimulatorShared';
+import { InteractiveMomentCard, PenaltyGoal, SimulationEventCard, TeamColumn } from './SimulatorShared';
 
 function countdownLabel(targetMs: number | undefined, nowMs: number): string {
   if (!targetMs) return '';
@@ -104,6 +107,8 @@ export function OnlineMatchSimulator({
     handleExpireSimulationRoom,
     handleClaimDisconnectedSimulationRoom,
     handleFinalizeSimulationRoom,
+    handleSubmitSimulationRoomDecision,
+    handleSubmitPenaltyShootoutDecision,
     handleRequestSimulationRoomRematch,
   } = useBrotherhood();
   const uid = authUser?.uid ?? '';
@@ -118,6 +123,10 @@ export function OnlineMatchSimulator({
   const expireAttempted = useRef(new Set<string>());
   const autoPickAttempted = useRef(new Set<string>());
   const finalizeAttempted = useRef(new Set<string>());
+  const autoDecisionAttempted = useRef(new Set<string>());
+  const autoShootoutAttempted = useRef(new Set<string>());
+  const [shootoutSelection, setShootoutSelection] = useState<{ index: number; playerId: string } | null>(null);
+  const [showShootoutPicker, setShowShootoutPicker] = useState(false);
   const feedRef = useRef<HTMLDivElement | null>(null);
 
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -228,6 +237,19 @@ export function OnlineMatchSimulator({
     void handleAutoPickSimulationRoomPlayer(myRoom.id).catch(() => undefined);
   }, [handleAutoPickSimulationRoomPlayer, myRoom, nowMs]);
 
+  const interactiveMoments = useMemo(() => {
+    if (!myRoom || myRoom.picks.length !== 10) return [];
+    return planInteractiveMoments({
+      bianchi: picksForSide(myRoom.picks, 'bianchi'),
+      neri: picksForSide(myRoom.picks, 'neri'),
+      players: myRoom.poolPlayers,
+      seed: myRoom.seed,
+    });
+  }, [myRoom]);
+  const playback = useMemo(
+    () => myRoom ? onlineInteractivePlayback(myRoom, interactiveMoments, nowMs) : null,
+    [interactiveMoments, myRoom, nowMs],
+  );
   const liveResult = useMemo(() => {
     if (!myRoom || myRoom.picks.length !== 10) return null;
     return simulateMatch({
@@ -235,11 +257,19 @@ export function OnlineMatchSimulator({
       neri: picksForSide(myRoom.picks, 'neri'),
       players: myRoom.poolPlayers,
       seed: myRoom.seed,
+      interactiveDecisions: myRoom.interactiveDecisions ?? [],
     });
   }, [myRoom]);
 
-  const minute = myRoom?.status === 'finished' ? 90 : onlineSimulationMinute(myRoom?.startAtMs, nowMs);
-  const visibleEvents = liveResult?.events.filter((event) => event.minute <= Math.floor(minute)) ?? [];
+  const minute = myRoom?.status === 'finished' ? 90 : playback?.minute ?? 0;
+  const decidedMomentIds = useMemo(
+    () => new Set((myRoom?.interactiveDecisions ?? []).map((decision) => decision.momentId)),
+    [myRoom?.interactiveDecisions],
+  );
+  const visibleEvents = liveResult?.events.filter(
+    (event) => event.minute <= Math.floor(minute)
+      && (!event.momentId || decidedMomentIds.has(event.momentId) || myRoom?.status === 'finished'),
+  ) ?? [];
   const liveScore = visibleEvents.length
     ? visibleEvents[visibleEvents.length - 1].score
     : { bianchi: 0, neri: 0 };
@@ -249,7 +279,21 @@ export function OnlineMatchSimulator({
   }, [visibleEvents.length]);
 
   useEffect(() => {
-    if (!myRoom || myRoom.status !== 'live' || !liveResult || minute < 90) return;
+    if (!myRoom || myRoom.status !== 'live' || !playback?.activeMoment) return;
+    const moment = playback.activeMoment;
+    if (decidedMomentIds.has(moment.id) || playback.remainingMs > 0) return;
+    const key = `${myRoom.id}:${myRoom.round}:${moment.id}`;
+    if (autoDecisionAttempted.current.has(key)) return;
+    autoDecisionAttempted.current.add(key);
+    void handleSubmitSimulationRoomDecision(myRoom.id, {
+      momentId: moment.id,
+      choiceId: moment.choices[0].id,
+      auto: true,
+    }).catch(() => autoDecisionAttempted.current.delete(key));
+  }, [decidedMomentIds, handleSubmitSimulationRoomDecision, myRoom, playback]);
+
+  useEffect(() => {
+    if (!myRoom || myRoom.status !== 'live' || !liveResult || !playback?.finished) return;
     const key = `${myRoom.id}:${myRoom.round}`;
     if (finalizeAttempted.current.has(key)) return;
     finalizeAttempted.current.add(key);
@@ -268,7 +312,32 @@ export function OnlineMatchSimulator({
       finalizeAttempted.current.delete(key);
       setError(caught instanceof Error ? caught.message : 'Registrazione sfida non riuscita.');
     });
-  }, [handleFinalizeSimulationRoom, liveResult, minute, myRoom]);
+  }, [handleFinalizeSimulationRoom, liveResult, myRoom, playback?.finished]);
+
+  useEffect(() => {
+    if (!myRoom?.tournamentId || myRoom.status !== 'finished' || myRoom.scoreBianchi !== myRoom.scoreNeri || myRoom.penaltyShootoutWinnerUid) return;
+    const state = resolveInteractivePenaltyShootout({
+      seed: myRoom.seed,
+      hostUid: myRoom.hostUid,
+      guestUid: myRoom.guestUid,
+      picks: myRoom.picks,
+      poolPlayers: myRoom.poolPlayers,
+      decisions: myRoom.penaltyShootoutDecisions ?? [],
+    });
+    if (state.decided) return;
+    const decisions = myRoom.penaltyShootoutDecisions ?? [];
+    const startedAt = decisions.length
+      ? decisions[decisions.length - 1].decidedAtMs ?? myRoom.updatedAtMs ?? nowMs
+      : myRoom.updatedAtMs ?? nowMs;
+    if (nowMs < startedAt + 30000) return;
+    const key = `${myRoom.id}:${state.nextIndex}:${startedAt}`;
+    if (autoShootoutAttempted.current.has(key)) return;
+    autoShootoutAttempted.current.add(key);
+    void handleSubmitPenaltyShootoutDecision(myRoom.id, {
+      choiceId: 'penalty-bottom-left',
+      auto: true,
+    }).catch(() => autoShootoutAttempted.current.delete(key));
+  }, [handleSubmitPenaltyShootoutDecision, myRoom, nowMs]);
 
   const run = async (action: () => Promise<unknown>) => {
     if (busy) return;
@@ -471,10 +540,25 @@ export function OnlineMatchSimulator({
         .find((tournament) => tournament.id === room.tournamentId)
         ?.matches.find((match) => match.id === room.tournamentMatchId)
     : undefined;
-  const penaltyShootout =
-    room.tournamentId &&
+  const isTournamentDraw =
+    Boolean(room.tournamentId) &&
     room.status === 'finished' &&
-    room.scoreBianchi === room.scoreNeri
+    room.scoreBianchi === room.scoreNeri;
+  const interactiveShootout = isTournamentDraw
+    ? resolveInteractivePenaltyShootout({
+        seed: room.seed,
+        hostUid: room.hostUid,
+        guestUid: room.guestUid,
+        picks: room.picks,
+        poolPlayers: room.poolPlayers,
+        decisions: room.penaltyShootoutDecisions ?? [],
+      })
+    : null;
+  const legacyShootout =
+    isTournamentDraw &&
+    !(room.penaltyShootoutDecisions?.length) &&
+    !room.penaltyShootoutWinnerUid &&
+    tournamentMatch?.winnerUid
       ? deterministicPenaltyShootout({
           seed: room.seed,
           tournamentId: room.tournamentId,
@@ -483,6 +567,33 @@ export function OnlineMatchSimulator({
           playerBUid: room.guestUid,
         })
       : null;
+  const penaltyShootout = legacyShootout ?? (interactiveShootout?.decided
+    ? {
+        winnerUid: interactiveShootout.winnerUid,
+        penaltyA: interactiveShootout.penaltyA,
+        penaltyB: interactiveShootout.penaltyB,
+      }
+    : null);
+  const shootoutDecisions = room.penaltyShootoutDecisions ?? [];
+  const shootoutStartedAtMs = shootoutDecisions.length
+    ? shootoutDecisions[shootoutDecisions.length - 1].decidedAtMs ?? room.updatedAtMs ?? nowMs
+    : room.updatedAtMs ?? nowMs;
+  const shootoutRemainingMs = interactiveShootout && !interactiveShootout.decided && !legacyShootout
+    ? Math.max(0, shootoutStartedAtMs + 30000 - nowMs)
+    : 0;
+  const shootoutShooter = interactiveShootout
+    ? room.poolPlayers.find((player) => player.id === (shootoutSelection?.index === interactiveShootout.nextIndex ? shootoutSelection.playerId : interactiveShootout.defaultShooterPlayerId))
+    : undefined;
+  const shootoutKeeper = interactiveShootout
+    ? room.poolPlayers.find((player) => player.id === interactiveShootout.keeperPlayerId)
+    : undefined;
+  const lastShootoutKick = interactiveShootout?.kicks[interactiveShootout.kicks.length - 1];
+  const lastShootoutDecision = shootoutDecisions[shootoutDecisions.length - 1];
+  const showLastShootoutKick = Boolean(
+    lastShootoutKick &&
+    lastShootoutDecision?.decidedAtMs &&
+    (interactiveShootout?.decided || nowMs - lastShootoutDecision.decidedAtMs < 1400),
+  );
 
   const participantCard = (
     player: Player | undefined,
@@ -646,6 +757,34 @@ export function OnlineMatchSimulator({
             <TeamColumn title="Bianchi" side="bianchi" picks={bianchiPicks} playersById={roomPlayersById} sourceById={roomSourceById} />
             <TeamColumn title="Neri" side="neri" picks={neriPicks} playersById={roomPlayersById} sourceById={roomSourceById} />
           </div>
+          {room.status === 'live' && playback?.activeMoment && (
+            <div className="mt-2 min-h-0 overflow-y-auto overscroll-contain no-scrollbar">
+              <InteractiveMomentCard
+                moment={playback.activeMoment}
+                seed={room.seed}
+                sourceById={roomSourceById}
+                ownTeamPlayers={picksForSide(room.picks, playback.activeMoment.side)
+                  .map((pick) => roomPlayersById.get(pick.playerId))
+                  .filter((player): player is SimulatorPlayer => Boolean(player))}
+                decision={(room.interactiveDecisions ?? []).find((decision) => decision.momentId === playback.activeMoment?.id)}
+                canDecide={(playback.activeMoment.side === 'bianchi' ? room.hostUid : room.guestUid) === uid}
+                decidingLabel={
+                  (playback.activeMoment.side === 'bianchi' ? room.hostUid : room.guestUid) === uid
+                    ? 'Decidi tu per la tua squadra'
+                    : `${opponent?.name ?? 'Avversario'} sta decidendo per la sua squadra…`
+                }
+                remainingMs={playback.remainingMs}
+                onChoose={(choiceId: InteractiveChoiceId, playerId?: string) => {
+                  if (!playback.activeMoment) return;
+                  void handleSubmitSimulationRoomDecision(room.id, {
+                    momentId: playback.activeMoment.id,
+                    choiceId,
+                    playerId,
+                  }).catch((caught: unknown) => setError(caught instanceof Error ? caught.message : 'Scelta non sincronizzata.'));
+                }}
+              />
+            </div>
+          )}
           <div ref={feedRef} className="mt-2 min-h-[104px] flex-1 space-y-1.5 overflow-y-auto overscroll-contain pr-1 no-scrollbar" aria-live="polite">
             {[...visibleEvents].reverse().map((event) => (
               <SimulationEventCard key={event.id} event={event} sourceById={roomSourceById} />
@@ -657,7 +796,7 @@ export function OnlineMatchSimulator({
               onClick={() => setSummaryRoomKey(roomKey)}
               className="liquid-btn-emerald mt-2 w-full shrink-0 rounded-2xl py-3 text-sm font-black text-white"
             >
-              Prosegui
+              {room.tournamentId && room.scoreBianchi === room.scoreNeri && !room.penaltyShootoutWinnerUid ? 'Rigori di spareggio' : 'Prosegui'}
             </button>
           )}
         </div>
@@ -699,6 +838,88 @@ export function OnlineMatchSimulator({
                 ? ' • tabellone aggiornato'
                 : ''}
             </p>
+          )}
+          {interactiveShootout && !legacyShootout && (
+            <section className="mt-2 rounded-[22px] border border-amber-300/40 bg-black/30 p-2.5" aria-live="polite">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h5 className="text-[13px] font-black text-white">Rigori di spareggio • {interactiveShootout.penaltyA}-{interactiveShootout.penaltyB}</h5>
+                  <p className="mt-0.5 text-[11px] font-semibold leading-snug text-slate-200">
+                    {interactiveShootout.decided
+                      ? `${friendById.get(interactiveShootout.winnerUid)?.name ?? 'Vincitore'} passa il turno ai rigori.`
+                      : interactiveShootout.nextUid === uid
+                        ? `Tocca a te: ${shootoutShooter?.name ?? 'tiratore'} contro ${shootoutKeeper?.name ?? 'portiere rivale'}. Cambia tiratore o tocca uno dei 6 punti.`
+                        : `${friendById.get(interactiveShootout.nextUid)?.name ?? 'Avversario'} sta scegliendo il rigore: ${shootoutShooter?.name ?? ''} contro ${shootoutKeeper?.name ?? ''}.`}
+                  </p>
+                </div>
+                {!interactiveShootout.decided && (
+                  <span className="shrink-0 rounded-full bg-amber-300 px-2.5 py-1 text-[12px] font-black text-slate-950">
+                    {Math.ceil(shootoutRemainingMs / 1000)}s
+                  </span>
+                )}
+              </div>
+              <div className="mt-2">
+                <PenaltyGoal
+                  keeperName={showLastShootoutKick && lastShootoutKick ? lastShootoutKick.keeperPlayerName : shootoutKeeper?.name ?? 'Portiere'}
+                  keeperSource={roomSourceById.get(showLastShootoutKick && lastShootoutKick ? lastShootoutKick.keeperPlayerId : shootoutKeeper?.id ?? '')}
+                  shooterName={showLastShootoutKick && lastShootoutKick ? lastShootoutKick.shooterPlayerName : shootoutShooter?.name ?? 'Tiratore'}
+                  shooterSource={roomSourceById.get(showLastShootoutKick && lastShootoutKick ? lastShootoutKick.shooterPlayerId : shootoutShooter?.id ?? '')}
+                  selectedZone={showLastShootoutKick ? lastShootoutKick?.choiceId : undefined}
+                  diveZone={showLastShootoutKick && lastShootoutKick ? penaltyKeeperDiveZone(room.seed, `shootout-${lastShootoutKick.index}`) : undefined}
+                  disabled={interactiveShootout.decided || interactiveShootout.nextUid !== uid || showLastShootoutKick}
+                  onZone={(zone) => {
+                    void handleSubmitPenaltyShootoutDecision(room.id, {
+                      choiceId: zone,
+                      playerId: shootoutShooter?.id,
+                    }).then(() => {
+                      setShootoutSelection(null);
+                      setShowShootoutPicker(false);
+                    }).catch((caught: unknown) => setError(caught instanceof Error ? caught.message : 'Rigore non sincronizzato.'));
+                  }}
+                />
+              </div>
+              {interactiveShootout.nextUid === uid && !interactiveShootout.decided && !showLastShootoutKick && (
+                <button
+                  type="button"
+                  onClick={() => setShowShootoutPicker((current) => !current)}
+                  className="mt-2 w-full rounded-2xl border border-white/15 bg-white/[0.07] py-2 text-[12px] font-black text-white"
+                >
+                  Cambia tiratore • {shootoutShooter?.name} • TIR {shootoutShooter?.stats.TIR ?? shootoutShooter?.overall}
+                </button>
+              )}
+              {showShootoutPicker && interactiveShootout.nextSide && interactiveShootout.nextUid === uid && (
+                <div className="mt-1.5 grid grid-cols-5 gap-1" aria-label="Scegli tiratore rigore spareggio">
+                  {picksForSide(room.picks, interactiveShootout.nextSide).map((pick) => {
+                    const player = roomPlayersById.get(pick.playerId);
+                    const source = roomSourceById.get(pick.playerId);
+                    if (!player) return null;
+                    const selected = player.id === shootoutShooter?.id;
+                    return (
+                      <button
+                        key={player.id}
+                        type="button"
+                        onClick={() => { setShootoutSelection({ index: interactiveShootout.nextIndex, playerId: player.id }); setShowShootoutPicker(false); }}
+                        aria-pressed={selected}
+                        className={`min-w-0 rounded-2xl border px-1 py-1.5 text-center ${selected ? 'border-amber-200 bg-amber-300/25' : 'border-white/10 bg-black/25'}`}
+                      >
+                        {source && <PlayerAvatar name={source.name} color={source.color} avatarUrl={source.avatarUrl} className="mx-auto h-8 w-8 text-[10px]" />}
+                        <span className="mt-0.5 block truncate text-[9px] font-black text-white">{player.name}</span>
+                        <span className="block text-[9px] font-bold text-amber-200">TIR {player.stats.TIR ?? player.overall}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {interactiveShootout.kicks.length > 0 && (
+                <div className="mt-2 space-y-1">
+                  {interactiveShootout.kicks.map((kick) => (
+                    <p key={kick.index} className="rounded-xl bg-black/25 px-2.5 py-1.5 text-[11px] font-bold text-slate-200">
+                      {kick.index + 1}. {kick.shooterPlayerName} • {kick.outcome === 'goal' ? '⚽ Gol' : kick.outcome === 'saved' ? `🧤 Parata di ${kick.keeperPlayerName}` : '❌ Fuori'}
+                    </p>
+                  ))}
+                </div>
+              )}
+            </section>
           )}
           {liveResult.mvp && (
             <p className="mt-1.5 text-[12px] font-bold text-amber-100">
