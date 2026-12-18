@@ -22,10 +22,14 @@ import {
   SLOT_LABEL,
   assessTeam,
   assignBestSlots,
+  autoInteractiveChoice,
   draftOptions,
+  interactivePlaybackState,
   simulateMatch,
   simulatorPlayerFromCard,
   type DraftPick,
+  type InteractiveChoiceId,
+  type InteractiveDecision,
   type SimulationResult,
   type SimulatorPlayer,
 } from '../../domain/matchSimulator';
@@ -35,7 +39,7 @@ import { formatFantavoto } from '../../domain/fantavoto';
 import { voteBadgeClass } from '../../domain/voteColor';
 import { getSelectedPlayerIds } from '../../domain/selection';
 import { getCardRatingPromptState } from '../../domain/cardRatingPrompt';
-import { DraftCard, SimulationEventCard, TeamColumn } from './SimulatorShared';
+import { DraftCard, InteractiveMomentCard, SimulationEventCard, TeamColumn } from './SimulatorShared';
 import { OnlineMatchSimulator } from './OnlineMatchSimulator';
 import { SimulationTournament } from './SimulationTournament';
 
@@ -101,8 +105,11 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
   const [picks, setPicks] = useState<DraftPick[]>([]);
   const [manualIds, setManualIds] = useState<string[]>([]);
   const [draftSeed, setDraftSeed] = useState(() => Date.now());
-  const [result, setResult] = useState<SimulationResult | null>(null);
-  const [minute, setMinute] = useState(0);
+  const [simulationSeed, setSimulationSeed] = useState<number | null>(null);
+  const [simulationPool, setSimulationPool] = useState<SimulatorPlayer[]>([]);
+  const [interactiveDecisions, setInteractiveDecisions] = useState<InteractiveDecision[]>([]);
+  const [resolvedOffsets, setResolvedOffsets] = useState<Record<string, number>>({});
+  const [elapsedMs, setElapsedMs] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<1 | 2>(1);
   const feedRef = useRef<HTMLDivElement | null>(null);
@@ -131,26 +138,84 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
   }, [pickedIds, picks.length, pool]);
   const myAssessment = assessTeam(picks, playersById);
   const opponentAssessment = assessTeam(opponents, playersById);
-  const visibleEvents = result?.events.filter((event) => event.minute <= Math.floor(minute)) ?? [];
+  const result = useMemo<SimulationResult | null>(() => {
+    if (simulationSeed === null || picks.length !== 5 || opponents.length !== 5 || simulationPool.length !== 10) return null;
+    return simulateMatch({
+      bianchi: picks,
+      neri: opponents,
+      players: simulationPool,
+      seed: simulationSeed,
+      interactiveDecisions,
+      preferredPenaltySide: 'bianchi',
+    });
+  }, [interactiveDecisions, opponents, picks, simulationPool, simulationSeed]);
+  const playback = useMemo(
+    () => interactivePlaybackState({
+      moments: result?.interactiveMoments ?? [],
+      elapsedMs,
+      resolvedAtOffsetByMomentId: resolvedOffsets,
+    }),
+    [elapsedMs, resolvedOffsets, result?.interactiveMoments],
+  );
+  const minute = phase === 'finished' || phase === 'summary' ? 90 : playback.minute;
+  const decidedMomentIds = useMemo(
+    () => new Set(interactiveDecisions.map((decision) => decision.momentId)),
+    [interactiveDecisions],
+  );
+  const visibleEvents = result?.events.filter(
+    (event) => event.minute <= Math.floor(minute)
+      && (!event.momentId || decidedMomentIds.has(event.momentId) || phase === 'finished' || phase === 'summary'),
+  ) ?? [];
   const liveScore = visibleEvents.length
     ? visibleEvents[visibleEvents.length - 1].score
     : { bianchi: 0, neri: 0 };
 
   useEffect(() => {
-    if (!playing || phase !== 'live' || ratingGate) return;
+    if (!playing || phase !== 'live' || ratingGate || !result) return;
     const timer = window.setInterval(() => {
-      setMinute((current) => {
-        const next = current + (90 / 40) * 0.1 * speed;
-        if (next >= 90) {
-          setPlaying(false);
-          setPhase('finished');
-          return 90;
-        }
-        return next;
+      const nextElapsed = elapsedMs + 100 * speed;
+      setElapsedMs(nextElapsed);
+      if (nextElapsed >= playback.totalDurationMs) {
+        setInteractiveDecisions(result.interactiveDecisions);
+        setPlaying(false);
+        setPhase('finished');
+        return;
+      }
+      const moment = playback.activeMoment;
+      if (!moment || decidedMomentIds.has(moment.id)) return;
+      const windowState = playback.windows.find((item) => item.momentId === moment.id);
+      if (!windowState) return;
+      const opponentAutoAt = windowState.startsAtOffsetMs + 900;
+      const shouldAuto = moment.side === 'neri'
+        ? nextElapsed >= opponentAutoAt
+        : nextElapsed >= windowState.deadlineOffsetMs;
+      if (!shouldAuto) return;
+      const protagonist = simulationPool.find((player) => player.id === moment.playerId);
+      const opponent = simulationPool.find((player) => player.id === moment.opponentPlayerId);
+      const teammate = moment.teammatePlayerId
+        ? simulationPool.find((player) => player.id === moment.teammatePlayerId)
+        : undefined;
+      if (!protagonist || !opponent || simulationSeed === null) return;
+      const choiceId = autoInteractiveChoice({
+        moment,
+        protagonist,
+        opponent,
+        teammate,
+        seed: simulationSeed,
       });
+      const resolvedAt = moment.side === 'neri' ? opponentAutoAt : windowState.deadlineOffsetMs;
+      setResolvedOffsets((current) => ({ ...current, [moment.id]: resolvedAt }));
+      setInteractiveDecisions((current) => current.some((decision) => decision.momentId === moment.id)
+        ? current
+        : [...current, {
+            momentId: moment.id,
+            choiceId,
+            auto: true,
+            playerId: moment.kind === 'penalty' ? moment.playerId : undefined,
+          }]);
     }, 100);
     return () => window.clearInterval(timer);
-  }, [phase, playing, ratingGate, speed]);
+  }, [decidedMomentIds, elapsedMs, phase, playback, playing, ratingGate, result, simulationPool, simulationSeed, speed]);
 
   useEffect(() => {
     feedRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
@@ -181,7 +246,11 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
     if (ratingGate) return;
     setPicks([]);
     setManualIds([]);
-    setResult(null);
+    setSimulationSeed(null);
+    setSimulationPool([]);
+    setInteractiveDecisions([]);
+    setResolvedOffsets({});
+    setElapsedMs(0);
     setRunId(null);
     setSaveStatus('idle');
     setSaveError(null);
@@ -194,7 +263,11 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
     if (ratingGate) return;
     setPicks([]);
     setManualIds([]);
-    setResult(null);
+    setSimulationSeed(null);
+    setSimulationPool([]);
+    setInteractiveDecisions([]);
+    setResolvedOffsets({});
+    setElapsedMs(0);
     setRunId(null);
     setSaveStatus('idle');
     setSaveError(null);
@@ -226,13 +299,10 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
 
   const startSimulation = () => {
     if (ratingGate) return;
-    const simulation = simulateMatch({
-      bianchi: picks,
-      neri: opponents,
-      players: pool,
-      seed: Date.now(),
-    });
-    setResult(simulation);
+    setSimulationSeed(Date.now());
+    setSimulationPool(pool);
+    setInteractiveDecisions([]);
+    setResolvedOffsets({});
     setRunId(
       typeof crypto !== 'undefined' && 'randomUUID' in crypto
         ? crypto.randomUUID()
@@ -241,16 +311,29 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
     setSaveStatus('idle');
     setSaveError(null);
     saveAttemptedRunId.current = null;
-    setMinute(0);
+    setElapsedMs(0);
     setSpeed(1);
     setPlaying(true);
     setPhase('live');
   };
 
   const skipToEnd = () => {
-    setMinute(90);
+    if (result) setInteractiveDecisions(result.interactiveDecisions);
+    setElapsedMs(playback.totalDurationMs);
     setPlaying(false);
     setPhase('finished');
+  };
+
+  const chooseInteractive = (choiceId: InteractiveChoiceId, playerId?: string) => {
+    const moment = playback.activeMoment;
+    if (!moment || moment.side !== 'bianchi' || decidedMomentIds.has(moment.id)) return;
+    setResolvedOffsets((current) => ({ ...current, [moment.id]: elapsedMs }));
+    setInteractiveDecisions((current) => [...current, {
+      momentId: moment.id,
+      choiceId,
+      auto: false,
+      playerId: moment.kind === 'penalty' ? playerId ?? moment.playerId : undefined,
+    }]);
   };
 
   const shellHeader = (
@@ -672,6 +755,24 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
               >
                 <FastForward className="h-4 w-4" /> Risultato
               </button>
+            </div>
+          )}
+
+          {phase === 'live' && result && playback.activeMoment && (
+            <div className="mt-2 min-h-0 overflow-y-auto overscroll-contain no-scrollbar">
+              <InteractiveMomentCard
+                moment={playback.activeMoment}
+                seed={simulationSeed ?? 0}
+                sourceById={sourceById}
+                ownTeamPlayers={picks
+                  .map((pick) => simulationPool.find((player) => player.id === pick.playerId))
+                  .filter((player): player is SimulatorPlayer => Boolean(player))}
+                decision={interactiveDecisions.find((decision) => decision.momentId === playback.activeMoment?.id)}
+                canDecide={playback.activeMoment.side === 'bianchi'}
+                decidingLabel={playback.activeMoment.side === 'bianchi' ? 'Decidi tu per i Bianchi' : 'I Neri stanno decidendo…'}
+                remainingMs={playback.remainingMs}
+                onChoose={chooseInteractive}
+              />
             </div>
           )}
 

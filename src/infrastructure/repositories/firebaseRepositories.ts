@@ -115,27 +115,35 @@ import {
   type StoredSimulationResult,
 } from '../../domain/simulationStats';
 import {
+  PENALTY_ZONES,
   SIMULATION_SLOTS,
+  autoInteractiveChoice,
+  interactiveChoicesForKind,
+  planInteractiveMoments,
   simulateMatch,
+  type InteractiveChoiceId,
+  type InteractiveDecision,
   type SimulationSlot,
   type SimulatorPlayer,
 } from '../../domain/matchSimulator';
 import {
   SIMULATION_DISCONNECT_CLAIM_MS,
-  SIMULATION_ONLINE_DURATION_MS,
   SIMULATION_ONLINE_START_DELAY_MS,
+  SIMULATION_PENALTY_SHOOTOUT_CHOICE_MS,
   SIMULATION_PICK_MS,
   SIMULATION_ROOM_TTL_MS,
   bestAutoPick,
   expectedTurnUid,
   isActiveSimulationRoom,
   nextSlotForSide,
+  onlineInteractivePlayback,
   picksForSide,
   simulationRoomResultId,
   simulationRoomRunId,
   simulationRoomSeed,
   simulationRoomSide,
   validateSimulationRoomPicks,
+  type PenaltyShootoutDecision,
   type SimulationRoom,
   type SimulationRoomPick,
   type SimulationRoomStatus,
@@ -148,6 +156,7 @@ import {
   isActiveSimulationTournament,
   isSimulationTournamentExpired,
   isTournamentMatchPlayable,
+  resolveInteractivePenaltyShootout,
   simulationTournamentRoomId,
   simulationTournamentSeed,
   syncSimulationTournamentRoom,
@@ -487,6 +496,7 @@ function mapSimulationResult(
     votesByPlayer: numberRecord(data.votesByPlayer),
     fantavotiByPlayer: numberRecord(data.fantavotiByPlayer),
     injuredPlayerIds: stringArray(data.injuredPlayerIds),
+    interactiveDecisions: stringArray(data.interactiveDecisions),
     mvpPlayerId: stringValue(data.mvpPlayerId),
     draftBianchiOverall: numberValue(data.draftBianchiOverall),
     draftBianchiChemistry: numberValue(data.draftBianchiChemistry),
@@ -532,6 +542,51 @@ function mapSimulationRoomPick(value: unknown): SimulationRoomPick | null {
   return { uid, side, slot, playerId, auto: data.auto === true };
 }
 
+
+const INTERACTIVE_CHOICE_IDS: InteractiveChoiceId[] = [
+  'shoot', 'pass', 'dribble', 'press', 'delay', 'slide', 'rush', 'stay', 'guess',
+  ...PENALTY_ZONES,
+];
+
+function mapInteractiveDecision(value: unknown): InteractiveDecision | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const data = value as Record<string, unknown>;
+  const momentId = stringValue(data.momentId);
+  const choiceId = INTERACTIVE_CHOICE_IDS.includes(data.choiceId as InteractiveChoiceId)
+    ? (data.choiceId as InteractiveChoiceId)
+    : null;
+  if (!momentId || !choiceId) return null;
+  return {
+    momentId,
+    choiceId,
+    auto: data.auto === true,
+    playerId: stringValue(data.playerId) || undefined,
+    uid: stringValue(data.uid) || undefined,
+    decidedAtMs: timestampMs(data.decidedAt) ?? (numberValue(data.decidedAtMs) || undefined),
+  };
+}
+
+function mapPenaltyShootoutDecision(value: unknown): PenaltyShootoutDecision | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const data = value as Record<string, unknown>;
+  const uid = stringValue(data.uid);
+  const side = data.side === 'bianchi' || data.side === 'neri' ? data.side : null;
+  const choiceId = PENALTY_ZONES.includes(data.choiceId as InteractiveChoiceId)
+    ? (data.choiceId as InteractiveChoiceId)
+    : null;
+  const playerId = stringValue(data.playerId);
+  if (!uid || !side || !choiceId || !playerId) return null;
+  return {
+    index: Math.max(0, Math.round(numberValue(data.index))),
+    uid,
+    side,
+    choiceId,
+    playerId,
+    auto: data.auto === true,
+    decidedAtMs: timestampMs(data.decidedAt) ?? (numberValue(data.decidedAtMs) || undefined),
+  };
+}
+
 function mapSimulationRoom(
   snapshot: QueryDocumentSnapshot<DocumentData> | { id: string; data: () => DocumentData },
 ): SimulationRoom | null {
@@ -567,6 +622,21 @@ function mapSimulationRoom(
     guestReady: data.guestReady === true,
     turnUid: stringValue(data.turnUid),
     picks,
+    interactiveDecisions: Array.isArray(data.interactiveDecisions)
+      ? data.interactiveDecisions.flatMap((item) => {
+          const decision = mapInteractiveDecision(item);
+          return decision ? [decision] : [];
+        })
+      : [],
+    penaltyShootoutDecisions: Array.isArray(data.penaltyShootoutDecisions)
+      ? data.penaltyShootoutDecisions.flatMap((item) => {
+          const decision = mapPenaltyShootoutDecision(item);
+          return decision ? [decision] : [];
+        })
+      : [],
+    penaltyShootoutWinnerUid: stringValue(data.penaltyShootoutWinnerUid),
+    penaltyScoreBianchi: numberValue(data.penaltyScoreBianchi),
+    penaltyScoreNeri: numberValue(data.penaltyScoreNeri),
     seed: numberValue(data.seed),
     runId: stringValue(data.runId),
     round: Math.max(1, Math.round(numberValue(data.round, 1))),
@@ -611,6 +681,26 @@ function simulationRoomData(room: SimulationRoom): Record<string, unknown> {
     guestReady: room.guestReady,
     turnUid: room.turnUid,
     picks: room.picks,
+    interactiveDecisions: (room.interactiveDecisions ?? []).map((decision) => ({
+      momentId: decision.momentId,
+      choiceId: decision.choiceId,
+      auto: decision.auto === true,
+      playerId: decision.playerId ?? '',
+      uid: decision.uid ?? '',
+      decidedAt: decision.decidedAtMs ? Timestamp.fromMillis(decision.decidedAtMs) : null,
+    })),
+    penaltyShootoutDecisions: (room.penaltyShootoutDecisions ?? []).map((decision) => ({
+      index: decision.index,
+      uid: decision.uid,
+      side: decision.side,
+      choiceId: decision.choiceId,
+      playerId: decision.playerId,
+      auto: decision.auto === true,
+      decidedAt: decision.decidedAtMs ? Timestamp.fromMillis(decision.decidedAtMs) : null,
+    })),
+    penaltyShootoutWinnerUid: room.penaltyShootoutWinnerUid ?? '',
+    penaltyScoreBianchi: room.penaltyScoreBianchi ?? 0,
+    penaltyScoreNeri: room.penaltyScoreNeri ?? 0,
     seed: room.seed,
     runId: room.runId,
     round: room.round,
@@ -4193,6 +4283,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             votesByPlayer: input.votesByPlayer,
             fantavotiByPlayer: input.fantavotiByPlayer,
             injuredPlayerIds: input.injuredPlayerIds,
+            interactiveDecisions: input.interactiveDecisions ?? [],
             mvpPlayerId: input.mvpPlayerId,
             draftBianchiOverall: input.draftBianchiOverall,
             draftBianchiChemistry: input.draftBianchiChemistry,
@@ -4639,6 +4730,198 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         });
       },
 
+      async submitSimulationRoomDecision(roomId, uid, input) {
+        const actor = await currentActor();
+        if (actor.uid !== uid) return false;
+        const db = getFirebaseDb();
+        const roomRef = doc(db, 'simulationRooms', roomId);
+        const nowMs = Date.now();
+        return runTransaction(db, async (transaction) => {
+          const snap = await transaction.get(roomRef);
+          if (!snap.exists()) return false;
+          const room = mapSimulationRoom({ id: snap.id, data: () => snap.data() });
+          if (
+            !room ||
+            room.status !== 'live' ||
+            room.picks.length !== 10 ||
+            !room.startAtMs ||
+            !simulationRoomSide(room, uid)
+          ) return false;
+          const decisions = room.interactiveDecisions ?? [];
+          if (decisions.some((decision) => decision.momentId === input.momentId)) return false;
+          const moments = planInteractiveMoments({
+            bianchi: picksForSide(room.picks, 'bianchi'),
+            neri: picksForSide(room.picks, 'neri'),
+            players: room.poolPlayers,
+            seed: room.seed,
+          });
+          const moment = moments.find((item) => item.id === input.momentId);
+          if (!moment || !moment.choices.some((choice) => choice.id === input.choiceId)) return false;
+          const decidingUid = moment.side === 'bianchi' ? room.hostUid : room.guestUid;
+          const playback = onlineInteractivePlayback(room, moments, nowMs);
+          const window = playback.windows.find((item) => item.momentId === moment.id);
+          if (!window) return false;
+          const startsAtMs = room.startAtMs + window.startsAtOffsetMs;
+          const deadlineMs = room.startAtMs + window.deadlineOffsetMs;
+          let choiceId = input.choiceId;
+          let playerId = input.playerId;
+          if (input.auto) {
+            // Timeout: qualsiasi partecipante presente fa proseguire la
+            // partita anche se chi doveva decidere è disconnesso.
+            if (nowMs < deadlineMs) return false;
+            const protagonist = room.poolPlayers.find((player) => player.id === moment.playerId);
+            const opponent = room.poolPlayers.find((player) => player.id === moment.opponentPlayerId);
+            const teammate = moment.teammatePlayerId
+              ? room.poolPlayers.find((player) => player.id === moment.teammatePlayerId)
+              : undefined;
+            if (!protagonist || !opponent) return false;
+            choiceId = autoInteractiveChoice({
+              moment,
+              protagonist,
+              opponent,
+              teammate,
+              seed: room.seed,
+            });
+            playerId = moment.kind === 'penalty' ? moment.playerId : undefined;
+          } else {
+            if (uid !== decidingUid) return false;
+            // Piccola grazia di rete oltre la scadenza visibile.
+            if (nowMs < startsAtMs - 1500 || nowMs > deadlineMs + 1500) return false;
+            if (moment.kind === 'penalty') {
+              const ownPlayerIds = picksForSide(room.picks, moment.side).map((pick) => pick.playerId);
+              if (!playerId || !ownPlayerIds.includes(playerId)) playerId = moment.playerId;
+            } else {
+              playerId = undefined;
+            }
+          }
+          const next: SimulationRoom = {
+            ...room,
+            interactiveDecisions: [
+              ...decisions,
+              {
+                momentId: moment.id,
+                choiceId,
+                auto: input.auto === true,
+                playerId,
+                uid: decidingUid,
+                decidedAtMs: input.auto ? deadlineMs : nowMs,
+              },
+            ],
+            hostLastSeenAtMs: uid === room.hostUid ? nowMs : room.hostLastSeenAtMs,
+            guestLastSeenAtMs: uid === room.guestUid ? nowMs : room.guestLastSeenAtMs,
+          };
+          transaction.update(roomRef, simulationRoomData(next));
+          return true;
+        });
+      },
+
+      async submitPenaltyShootoutDecision(roomId, uid, input) {
+        const actor = await currentActor();
+        if (actor.uid !== uid) return false;
+        const db = getFirebaseDb();
+        const roomRef = doc(db, 'simulationRooms', roomId);
+        const nowMs = Date.now();
+        return runTransaction(db, async (transaction) => {
+          const snap = await transaction.get(roomRef);
+          if (!snap.exists()) return false;
+          const room = mapSimulationRoom({ id: snap.id, data: () => snap.data() });
+          if (
+            !room ||
+            !room.tournamentId ||
+            room.status !== 'finished' ||
+            room.scoreBianchi !== room.scoreNeri ||
+            room.penaltyShootoutWinnerUid ||
+            !simulationRoomSide(room, uid)
+          ) return false;
+          const decisions = room.penaltyShootoutDecisions ?? [];
+          const state = resolveInteractivePenaltyShootout({
+            seed: room.seed,
+            hostUid: room.hostUid,
+            guestUid: room.guestUid,
+            picks: room.picks,
+            poolPlayers: room.poolPlayers,
+            decisions,
+          });
+          if (state.decided || !state.nextUid || !state.nextSide) return false;
+          const lastDecisionAtMs = decisions.length
+            ? decisions[decisions.length - 1].decidedAtMs ?? room.updatedAtMs ?? nowMs
+            : room.updatedAtMs ?? nowMs;
+          const deadlineMs = lastDecisionAtMs + SIMULATION_PENALTY_SHOOTOUT_CHOICE_MS;
+          let choiceId = input.choiceId;
+          let playerId = input.playerId;
+          if (input.auto) {
+            if (nowMs < deadlineMs) return false;
+            const shooter = room.poolPlayers.find(
+              (player) => player.id === state.defaultShooterPlayerId,
+            );
+            const keeper = room.poolPlayers.find((player) => player.id === state.keeperPlayerId);
+            if (!shooter || !keeper) return false;
+            const moment = {
+              id: `shootout-${state.nextIndex}`,
+              index: state.nextIndex,
+              minute: 90,
+              side: state.nextSide,
+              kind: 'penalty' as const,
+              playerId: shooter.id,
+              playerName: shooter.name,
+              slot: 'ATT' as const,
+              opponentPlayerId: keeper.id,
+              opponentPlayerName: keeper.name,
+              title: 'Rigore spareggio',
+              description: '',
+              choices: interactiveChoicesForKind('penalty'),
+            };
+            choiceId = autoInteractiveChoice({
+              moment,
+              protagonist: shooter,
+              opponent: keeper,
+              seed: room.seed,
+            });
+            playerId = shooter.id;
+          } else {
+            if (uid !== state.nextUid) return false;
+            if (!PENALTY_ZONES.includes(choiceId)) return false;
+            const ownPlayerIds = picksForSide(room.picks, state.nextSide).map((pick) => pick.playerId);
+            if (!playerId || !ownPlayerIds.includes(playerId)) {
+              playerId = state.defaultShooterPlayerId;
+            }
+          }
+          const nextDecisions: PenaltyShootoutDecision[] = [
+            ...decisions,
+            {
+              index: state.nextIndex,
+              uid: state.nextUid,
+              side: state.nextSide,
+              choiceId,
+              playerId: playerId ?? state.defaultShooterPlayerId,
+              auto: input.auto === true,
+              decidedAtMs: input.auto ? deadlineMs : nowMs,
+            },
+          ];
+          const nextState = resolveInteractivePenaltyShootout({
+            seed: room.seed,
+            hostUid: room.hostUid,
+            guestUid: room.guestUid,
+            picks: room.picks,
+            poolPlayers: room.poolPlayers,
+            decisions: nextDecisions,
+          });
+          const next: SimulationRoom = {
+            ...room,
+            penaltyShootoutDecisions: nextDecisions,
+            penaltyShootoutWinnerUid: nextState.winnerUid,
+            penaltyScoreBianchi: nextState.penaltyA,
+            penaltyScoreNeri: nextState.penaltyB,
+            expiresAtMs: nowMs + 30 * 60 * 1000,
+            hostLastSeenAtMs: uid === room.hostUid ? nowMs : room.hostLastSeenAtMs,
+            guestLastSeenAtMs: uid === room.guestUid ? nowMs : room.guestLastSeenAtMs,
+          };
+          await syncTournamentFromRoomInTransaction(transaction, next);
+          transaction.update(roomRef, simulationRoomData(next));
+          return true;
+        });
+      },
+
       async finalizeSimulationRoom(roomId, uid, rawInput) {
         const actor = await currentActor();
         if (actor.uid !== uid) throw new Error('Puoi registrare solo la tua sfida.');
@@ -4652,31 +4935,62 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         if (room.status !== 'live' || room.picks.length !== 10 || !validateSimulationRoomPicks(room)) {
           throw new Error('Sfida non ancora conclusa.');
         }
-        if (!room.startAtMs || Date.now() < room.startAtMs + SIMULATION_ONLINE_DURATION_MS - 1000) {
-          throw new Error('La partita online non è ancora finita.');
-        }
-        // Ricalcolo deterministico da snapshot/seed/pick: il payload UI
-        // non può alterare risultato, voti o fantavoti registrati.
-        const simulation = simulateMatch({
+        const moments = planInteractiveMoments({
           bianchi: picksForSide(room.picks, 'bianchi'),
           neri: picksForSide(room.picks, 'neri'),
           players: room.poolPlayers,
           seed: room.seed,
         });
-        const recomputed = buildStoredSimulationResult({
-          groupId: room.groupId,
-          creatorUid: room.hostUid,
-          runId: room.runId,
-          result: simulation,
-          mode: 'online',
-          roomId: room.id,
-          hostUid: room.hostUid,
-          guestUid: room.guestUid,
-          round: room.round,
-        });
-        const validated = validateStoredSimulationResultPayload(recomputed);
-        if (!validated.ok) throw new Error(validated.error);
-        const input = validated.value;
+        const playback = onlineInteractivePlayback(room, moments, Date.now());
+        if (!room.startAtMs || Date.now() < room.startAtMs + playback.totalDurationMs - 1000) {
+          throw new Error('La partita online non è ancora finita.');
+        }
+        // Ricalcolo deterministico da snapshot/seed/pick/scelte: il
+        // payload UI non può alterare risultato, voti o fantavoti.
+        // Scelte mancanti a fine partita diventano automatiche.
+        const buildFinal = (roomForFinal: SimulationRoom) => {
+          const simulation = simulateMatch({
+            bianchi: picksForSide(roomForFinal.picks, 'bianchi'),
+            neri: picksForSide(roomForFinal.picks, 'neri'),
+            players: roomForFinal.poolPlayers,
+            seed: roomForFinal.seed,
+            interactiveDecisions: roomForFinal.interactiveDecisions ?? [],
+          });
+          const recomputed = buildStoredSimulationResult({
+            groupId: roomForFinal.groupId,
+            creatorUid: roomForFinal.hostUid,
+            runId: roomForFinal.runId,
+            result: simulation,
+            mode: 'online',
+            roomId: roomForFinal.id,
+            hostUid: roomForFinal.hostUid,
+            guestUid: roomForFinal.guestUid,
+            round: roomForFinal.round,
+          });
+          const validated = validateStoredSimulationResultPayload(recomputed);
+          if (!validated.ok) throw new Error(validated.error);
+          const existing = new Map(
+            (roomForFinal.interactiveDecisions ?? []).map((decision) => [decision.momentId, decision]),
+          );
+          const finalPlayback = onlineInteractivePlayback(roomForFinal, moments, Date.now());
+          const decisions = simulation.interactiveDecisions.map((decision) => {
+            const stored = existing.get(decision.momentId);
+            if (stored) return stored;
+            const moment = moments.find((item) => item.id === decision.momentId);
+            const window = finalPlayback.windows.find((item) => item.momentId === decision.momentId);
+            return {
+              ...decision,
+              auto: true,
+              playerId: moment?.kind === 'penalty' ? moment.playerId : decision.playerId,
+              uid: moment?.side === 'bianchi' ? roomForFinal.hostUid : roomForFinal.guestUid,
+              decidedAtMs: roomForFinal.startAtMs && window
+                ? roomForFinal.startAtMs + window.deadlineOffsetMs
+                : Date.now(),
+            };
+          });
+          return { simulation, input: validated.value, decisions };
+        };
+        let { input, decisions: finalDecisions } = buildFinal(room);
         if (
           rawInput.mode !== 'online' ||
           rawInput.roomId !== room.id ||
@@ -4711,8 +5025,17 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           ) {
             throw new Error('La stanza è cambiata: ricarica la sfida.');
           }
+          if (
+            JSON.stringify(currentRoom.interactiveDecisions ?? []) !==
+            JSON.stringify(room.interactiveDecisions ?? [])
+          ) {
+            const rebuilt = buildFinal(currentRoom);
+            input = rebuilt.input;
+            finalDecisions = rebuilt.decisions;
+          }
           const finished: SimulationRoom = {
             ...currentRoom,
+            interactiveDecisions: finalDecisions,
             status: 'finished',
             turnUid: '',
             turnDeadlineAtMs: undefined,
@@ -4750,6 +5073,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
               votesByPlayer: input.votesByPlayer,
               fantavotiByPlayer: input.fantavotiByPlayer,
               injuredPlayerIds: input.injuredPlayerIds,
+              interactiveDecisions: input.interactiveDecisions ?? [],
               mvpPlayerId: input.mvpPlayerId,
               draftBianchiOverall: input.draftBianchiOverall,
               draftBianchiChemistry: input.draftBianchiChemistry,
@@ -4830,6 +5154,11 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             hostReady: true,
             guestReady: true,
             picks: [],
+            interactiveDecisions: [],
+            penaltyShootoutDecisions: [],
+            penaltyShootoutWinnerUid: '',
+            penaltyScoreBianchi: 0,
+            penaltyScoreNeri: 0,
             seed: simulationRoomSeed(room.id, round),
             runId: simulationRoomRunId(room.id, round),
             round,
@@ -5258,6 +5587,11 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
               guestReady: false,
               turnUid: '',
               picks: [],
+              interactiveDecisions: [],
+              penaltyShootoutDecisions: [],
+              penaltyShootoutWinnerUid: '',
+              penaltyScoreBianchi: 0,
+              penaltyScoreNeri: 0,
               turnDeadlineAtMs: undefined,
               startAtMs: undefined,
             }));

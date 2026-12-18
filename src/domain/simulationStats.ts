@@ -44,6 +44,8 @@ export interface StoredSimulationResult {
   votesByPlayer: Record<string, number>;
   fantavotiByPlayer: Record<string, number>;
   injuredPlayerIds: string[];
+  /** Scelte interattive codificate momento:scelta:tiratore:auto. */
+  interactiveDecisions?: string[];
   mvpPlayerId: string;
   draftBianchiOverall: number;
   draftBianchiChemistry: number;
@@ -126,6 +128,7 @@ export function normalizeStoredSimulationResult(
     votesByPlayer: decimalMap(input.votesByPlayer),
     fantavotiByPlayer: decimalMap(input.fantavotiByPlayer),
     injuredPlayerIds: [...new Set(input.injuredPlayerIds)].slice(0, 1),
+    interactiveDecisions: [...(input.interactiveDecisions ?? [])].slice(0, 4),
     draftBianchiOverall: clampInt(input.draftBianchiOverall, 40, 99),
     draftBianchiChemistry: clampInt(input.draftBianchiChemistry, 0, 15),
     draftNeriOverall: clampInt(input.draftNeriOverall, 40, 99),
@@ -139,7 +142,7 @@ export const SIMULATION_RESULT_FIELDS = [
   'bianchiPlayerIds', 'neriPlayerIds', 'playerIds', 'slotsByPlayer',
   'goalsByPlayer', 'ownGoalsByPlayer', 'savesByPlayer',
   'spectacularSavesByPlayer', 'votesByPlayer', 'fantavotiByPlayer',
-  'injuredPlayerIds', 'mvpPlayerId', 'draftBianchiOverall',
+  'injuredPlayerIds', 'interactiveDecisions', 'mvpPlayerId', 'draftBianchiOverall',
   'draftBianchiChemistry', 'draftNeriOverall', 'draftNeriChemistry',
 ] as const;
 
@@ -183,6 +186,8 @@ export function validateStoredSimulationResultPayload(
     !value.playerIds.includes(value.mvpPlayerId) ||
     maps.some((map) => Object.keys(map).length !== 10 || !Object.keys(map).every((id) => value.playerIds.includes(id))) ||
     value.injuredPlayerIds.some((id) => !value.playerIds.includes(id)) ||
+    (value.interactiveDecisions?.length ?? 0) > 4 ||
+    (value.interactiveDecisions ?? []).some((item) => typeof item !== 'string' || item.length > 120) ||
     value.scoreBianchi !== sumFor(value.bianchiPlayerIds, value.goalsByPlayer) + sumFor(value.neriPlayerIds, value.ownGoalsByPlayer) ||
     value.scoreNeri !== sumFor(value.neriPlayerIds, value.goalsByPlayer) + sumFor(value.bianchiPlayerIds, value.ownGoalsByPlayer) ||
     value.playerIds.some((id) => value.votesByPlayer[id] < 4 || value.votesByPlayer[id] > 10 || value.fantavotiByPlayer[id] < 0 || value.fantavotiByPlayer[id] > 20)
@@ -237,6 +242,10 @@ export function buildStoredSimulationResult(input: {
     votesByPlayer: numberMap(lines, (line) => line.vote),
     fantavotiByPlayer: numberMap(lines, (line) => line.fantavoto),
     injuredPlayerIds: lines.filter((line) => line.injured).map((line) => line.playerId),
+    interactiveDecisions: result.interactiveDecisions.map(
+      (decision) =>
+        `${decision.momentId}:${decision.choiceId}:${decision.playerId ?? ''}:${decision.auto ? 'auto' : 'manual'}`,
+    ),
     mvpPlayerId: result.mvp?.playerId ?? '',
     draftBianchiOverall: result.assessments.bianchi.rating,
     draftBianchiChemistry: result.assessments.bianchi.chemistry,

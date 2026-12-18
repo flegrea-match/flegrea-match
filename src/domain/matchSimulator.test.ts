@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  PENALTY_ZONES,
   SIMULATION_SLOTS,
   assessTeam,
+  autoInteractiveChoice,
+  interactivePlaybackState,
+  planInteractiveMoments,
   assignBestSlots,
   draftOptions,
   genericInjuryTexts,
@@ -319,5 +323,112 @@ describe('simulateMatch', () => {
       neriGoals += result.score.neri;
     }
     expect(bianchiGoals).toBeGreaterThan(neriGoals * 1.7);
+  });
+});
+
+
+describe('momenti interattivi', () => {
+  const bianchi = picks(['p1', 'p2', 'p3', 'p4', 'p5']);
+  const neri = picks(['p6', 'p7', 'p8', 'p9', 'p10']);
+
+  it('pianifica 4 momenti, due per squadra, con descrizione concreta e scelte coerenti senza percentuali', () => {
+    const moments = planInteractiveMoments({ bianchi, neri, players: pool, seed: 42 });
+    expect(moments).toHaveLength(4);
+    expect(moments.filter((moment) => moment.side === 'bianchi')).toHaveLength(2);
+    expect(moments.filter((moment) => moment.side === 'neri')).toHaveLength(2);
+    moments.forEach((moment) => {
+      expect(moment.title).toContain(`${moment.minute}'`);
+      expect(moment.description).toContain(moment.playerName);
+      expect(moment.description.length).toBeGreaterThan(35);
+      expect(moment.choices).toHaveLength(moment.kind === 'penalty' ? 6 : 3);
+      expect(moment.choices.map((choice) => `${choice.label} ${choice.hint}`).join(' ')).not.toMatch(/%|corretta|giusta/i);
+    });
+    const kinds = new Set(moments.map((moment) => moment.kind));
+    expect(kinds.has('attack') || kinds.has('penalty')).toBe(true);
+  });
+
+  it('rigore raro e non garantito, con esattamente sei zone', () => {
+    let penalties = 0;
+    for (let seed = 1; seed <= 1000; seed += 1) {
+      const moments = planInteractiveMoments({ bianchi, neri, players: pool, seed, preferredPenaltySide: 'bianchi' });
+      penalties += moments.filter((moment) => moment.kind === 'penalty').length;
+      moments.filter((moment) => moment.kind === 'penalty').forEach((moment) => {
+        expect(moment.side).toBe('bianchi');
+        expect(moment.choices.map((choice) => choice.id)).toEqual([...PENALTY_ZONES]);
+      });
+    }
+    expect(penalties).toBeGreaterThan(120);
+    expect(penalties).toBeLessThan(330);
+  });
+
+  it('determinismo seed+scelte e nessuna scelta garantisce sempre gol', () => {
+    const outcomes = new Map<string, Set<string>>();
+    for (let seed = 1; seed <= 240; seed += 1) {
+      const moments = planInteractiveMoments({ bianchi, neri, players: pool, seed });
+      const attack = moments.find((moment) => moment.kind === 'attack');
+      if (!attack) continue;
+      for (const choice of attack.choices) {
+        const decisions = [{ momentId: attack.id, choiceId: choice.id }];
+        const first = simulateMatch({ bianchi, neri, players: pool, seed, interactiveDecisions: decisions });
+        const second = simulateMatch({ bianchi, neri, players: pool, seed, interactiveDecisions: decisions });
+        expect(second).toEqual(first);
+        const event = first.events.find((item) => item.momentId === attack.id);
+        const set = outcomes.get(choice.id) ?? new Set<string>();
+        set.add(event?.type ?? 'missing');
+        outcomes.set(choice.id, set);
+      }
+    }
+    expect([...outcomes.values()].every((set) => set.size > 1)).toBe(true);
+  });
+
+  it('timeout rigore sceglie zona ponderata deterministica e cambia tiratore usa il selezionato', () => {
+    let checked = false;
+    for (let seed = 1; seed <= 500 && !checked; seed += 1) {
+      const moments = planInteractiveMoments({ bianchi, neri, players: pool, seed, preferredPenaltySide: 'bianchi' });
+      const penalty = moments.find((moment) => moment.kind === 'penalty');
+      if (!penalty) continue;
+      const protagonist = pool.find((player) => player.id === penalty.playerId)!;
+      const opponent = pool.find((player) => player.id === penalty.opponentPlayerId)!;
+      const auto1 = autoInteractiveChoice({ moment: penalty, protagonist, opponent, seed });
+      const auto2 = autoInteractiveChoice({ moment: penalty, protagonist, opponent, seed });
+      expect(auto2).toBe(auto1);
+      expect(PENALTY_ZONES).toContain(auto1);
+      const alternateShooter = pool[4].id === penalty.playerId ? pool[3] : pool[4];
+      const result = simulateMatch({
+        bianchi,
+        neri,
+        players: pool,
+        seed,
+        preferredPenaltySide: 'bianchi',
+        interactiveDecisions: [{ momentId: penalty.id, choiceId: 'penalty-bottom-left', playerId: alternateShooter.id }],
+      });
+      const event = result.events.find((item) => item.momentId === penalty.id);
+      expect(event?.text).toContain(alternateShooter.name);
+      expect(result.interactiveDecisions.find((decision) => decision.momentId === penalty.id)?.playerId).toBe(alternateShooter.id);
+      checked = true;
+    }
+    expect(checked).toBe(true);
+  });
+
+  it('playback si ferma ai momenti: 4s normali, 30s rigore, scelta anticipata riprende', () => {
+    const moments = planInteractiveMoments({ bianchi, neri, players: pool, seed: 42 });
+    const first = moments[0];
+    const atStart = interactivePlaybackState({ moments, elapsedMs: 0, resolvedAtOffsetByMomentId: {} });
+    const window = atStart.windows[0];
+    const during = interactivePlaybackState({
+      moments,
+      elapsedMs: window.startsAtOffsetMs + 1000,
+      resolvedAtOffsetByMomentId: {},
+    });
+    expect(during.activeMoment?.id).toBe(first.id);
+    expect(during.minute).toBe(first.minute);
+    expect(window.deadlineOffsetMs - window.startsAtOffsetMs).toBeCloseTo(first.kind === 'penalty' ? 30000 : 4000, 6);
+    const resolved = interactivePlaybackState({
+      moments,
+      elapsedMs: window.startsAtOffsetMs + 2500,
+      resolvedAtOffsetByMomentId: { [first.id]: window.startsAtOffsetMs + 1000 },
+    });
+    expect(resolved.activeMoment?.id).not.toBe(first.id);
+    expect(atStart.totalDurationMs).toBeLessThanOrEqual(first.kind === 'penalty' ? 70000 : 42000);
   });
 });

@@ -1,12 +1,12 @@
 import firestoreRules from '../../firestore.rules?raw';
 import { describe, expect, it } from 'vitest';
-import type { SimulatorPlayer } from './matchSimulator.js';
-import type { SimulationRoom } from './simulationRooms.js';
+import { PENALTY_ZONES, SIMULATION_SLOTS, type SimulatorPlayer } from './matchSimulator.js';
+import type { PenaltyShootoutDecision, SimulationRoom } from './simulationRooms.js';
 import { buildTournamentVictoryShareModel } from './shareTournament.js';
 import {
   advanceSimulationTournament,
   createSimulationTournamentBracket,
-  deterministicPenaltyShootout,
+  resolveInteractivePenaltyShootout,
   drawSimulationTournamentParticipants,
   isSimulationTournamentExpired,
   selectMySimulationTournament,
@@ -136,39 +136,69 @@ describe('torneo online da 8', () => {
     expect(tournamentChampionPath(current)).toHaveLength(3);
   });
 
-  it('pareggio stanza deciso ai rigori deterministici e registrato nel tabellone', () => {
+  it('pareggio torneo aspetta rigori interattivi, poi avanza con punteggio rigori', () => {
     const current = tournament();
     const match = current.matches[0];
-    const penalties = deterministicPenaltyShootout({
-      seed: 777,
-      tournamentId: current.id,
-      matchId: match.id,
-      playerAUid: match.playerAUid,
-      playerBUid: match.playerBUid,
-    });
-    expect(penalties.penaltyA).not.toBe(penalties.penaltyB);
-    expect(penalties).toEqual(
-      deterministicPenaltyShootout({
-        seed: 777,
-        tournamentId: current.id,
-        matchId: match.id,
-        playerAUid: match.playerAUid,
-        playerBUid: match.playerBUid,
-      }),
+    const pending = syncSimulationTournamentRoom(
+      current,
+      roomFor(current, 'qf1', { scoreBianchi: 1, scoreNeri: 1, winnerUid: '' }),
+      6_000,
     );
+    expect(pending.matches[0].winnerUid).toBe('');
+    expect(pending.matches[0].status).toBe('live');
     const synced = syncSimulationTournamentRoom(
       current,
       roomFor(current, 'qf1', {
         scoreBianchi: 1,
         scoreNeri: 1,
         winnerUid: '',
+        penaltyShootoutWinnerUid: match.playerAUid,
+        penaltyScoreBianchi: 4,
+        penaltyScoreNeri: 3,
       }),
       6_000,
     );
-    expect(synced.matches[0].winnerUid).toBe(penalties.winnerUid);
-    expect(synced.matches[0].penaltyA).toBe(penalties.penaltyA);
-    expect(synced.matches[0].penaltyB).toBe(penalties.penaltyB);
-    expect(synced.matches[0].resultId).toContain('room_');
+    expect(synced.matches[0].winnerUid).toBe(match.playerAUid);
+    expect(synced.matches[0].penaltyA).toBe(4);
+    expect(synced.matches[0].penaltyB).toBe(3);
+  });
+
+  it('rigori spareggio interattivi alternati, cambia tiratore e determinismo seed+zone', () => {
+    const picks = [
+      ...SIMULATION_SLOTS.map((slot, index) => ({ uid: 'u1', side: 'bianchi' as const, slot, playerId: `p${index + 1}`, auto: false })),
+      ...SIMULATION_SLOTS.map((slot, index) => ({ uid: 'u2', side: 'neri' as const, slot, playerId: `p${index + 6}`, auto: false })),
+    ];
+    const decisions: PenaltyShootoutDecision[] = [];
+    let state = resolveInteractivePenaltyShootout({
+      seed: 777, hostUid: 'u1', guestUid: 'u2', picks, poolPlayers: pool, decisions,
+    });
+    expect(state.nextUid).toBe('u1');
+    expect(state.keeperPlayerId).toBe('p6');
+    for (let index = 0; index < 40 && !state.decided; index += 1) {
+      if (!state.nextSide) break;
+      decisions.push({
+        index: state.nextIndex,
+        uid: state.nextUid,
+        side: state.nextSide,
+        choiceId: PENALTY_ZONES[index % PENALTY_ZONES.length],
+        playerId: index === 0 ? 'p4' : state.defaultShooterPlayerId,
+        auto: index > 8,
+        decidedAtMs: 1000 + index,
+      });
+      state = resolveInteractivePenaltyShootout({
+        seed: 777, hostUid: 'u1', guestUid: 'u2', picks, poolPlayers: pool, decisions,
+      });
+    }
+    expect(state.decided).toBe(true);
+    expect(state.kicks[0].shooterPlayerId).toBe('p4');
+    expect(state.kicks.map((kick) => kick.side)).toEqual(
+      state.kicks.map((_, index) => index % 2 === 0 ? 'bianchi' : 'neri'),
+    );
+    expect(resolveInteractivePenaltyShootout({
+      seed: 777, hostUid: 'u1', guestUid: 'u2', picks, poolPlayers: pool, decisions,
+    })).toEqual(state);
+    expect(firestoreRules).toContain('interactiveDecisions');
+    expect(firestoreRules).toContain('penaltyShootoutDecisions');
   });
 
   it('abbandono stanza e ritiro fanno passare avversario senza bloccare', () => {

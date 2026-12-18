@@ -44,7 +44,7 @@ import type { StoredSimulationResult } from '../domain/simulationStats';
 import type { SimulationRoom } from '../domain/simulationRooms';
 import type { SimulationTournament } from '../domain/simulationTournaments';
 import { isActiveSimulationRoom } from '../domain/simulationRooms';
-import type { SimulatorPlayer } from '../domain/matchSimulator';
+import type { InteractiveChoiceId, SimulatorPlayer } from '../domain/matchSimulator';
 import type {
   AppTab,
   AuthUser,
@@ -2112,6 +2112,26 @@ export function useBrotherhoodState() {
     },
     [authUid],
   );
+  const handleSubmitSimulationRoomDecision = useCallback(
+    async (
+      roomId: string,
+      input: { momentId: string; choiceId: InteractiveChoiceId; playerId?: string; auto?: boolean },
+    ) => {
+      if (!authUid) return false;
+      return repositories.simulations.submitSimulationRoomDecision(roomId, authUid, input);
+    },
+    [authUid],
+  );
+  const handleSubmitPenaltyShootoutDecision = useCallback(
+    async (
+      roomId: string,
+      input: { choiceId: InteractiveChoiceId; playerId?: string; auto?: boolean },
+    ) => {
+      if (!authUid) return false;
+      return repositories.simulations.submitPenaltyShootoutDecision(roomId, authUid, input);
+    },
+    [authUid],
+  );
   const handleFinalizeSimulationRoom = useCallback(
     async (roomId: string, result: Omit<StoredSimulationResult, 'id' | 'createdAtMs'>) => {
       if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
@@ -2286,6 +2306,8 @@ export function useBrotherhoodState() {
     handleLeaveSimulationRoom,
     handleExpireSimulationRoom,
     handleClaimDisconnectedSimulationRoom,
+    handleSubmitSimulationRoomDecision,
+    handleSubmitPenaltyShootoutDecision,
     handleFinalizeSimulationRoom,
     handleRequestSimulationRoomRematch,
     handleCreateSimulationTournament,
