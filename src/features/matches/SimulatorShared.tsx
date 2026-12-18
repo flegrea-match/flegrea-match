@@ -5,6 +5,7 @@ import {
   chemistryLabel,
   roleChemistry,
   simulationEventIcon,
+  simulatorStatValue,
   type DraftPick,
   type SimulationEvent,
   type SimulationSide,
@@ -445,6 +446,8 @@ export function InteractiveMomentCard({
   sourceById,
   ownTeamPlayers,
   allPlayers,
+  ownKeeperPlayer,
+  rivalKeeperPlayer,
   opponentPlayer,
   decision,
   canDecide,
@@ -459,6 +462,9 @@ export function InteractiveMomentCard({
   sourceById: Map<string, Player>;
   ownTeamPlayers: SimulatorPlayer[];
   allPlayers?: SimulatorPlayer[];
+  /** Chi occupa davvero lo slot POR nelle due formazioni. */
+  ownKeeperPlayer?: SimulatorPlayer;
+  rivalKeeperPlayer?: SimulatorPlayer;
   opponentPlayer?: SimulatorPlayer;
   decision?: InteractiveDecision;
   canDecide: boolean;
@@ -488,25 +494,29 @@ export function InteractiveMomentCard({
   const teammatePlayer = moment.teammatePlayerId
     ? ownTeamPlayers.find((player) => player.id === moment.teammatePlayerId)
     : undefined;
-  const rivalKeeper = (allPlayers ?? []).find(
-    (player) => player.role === 'POR' && !ownTeamPlayers.some((own) => own.id === player.id),
-  );
-  const ownKeeper = ownTeamPlayers.find((player) => player.role === 'POR');
+  const rivalKeeper = rivalKeeperPlayer
+    ?? (moment.kind === 'penalty' ? opponentPlayer : undefined)
+    ?? (allPlayers ?? []).find(
+      (player) => player.role === 'POR' && !ownTeamPlayers.some((own) => own.id === player.id),
+    );
+  const ownKeeper = ownKeeperPlayer
+    ?? (moment.kind === 'goalkeeper' ? protagonistPlayer : undefined)
+    ?? ownTeamPlayers.find((player) => player.role === 'POR');
   const statValue = (player: SimulatorPlayer | undefined, key: string) =>
-    player?.stats[key] ?? player?.overall ?? '—';
+    player ? simulatorStatValue(player, key) : '—';
   const relevantStats: Array<{ label: string; value: string; tone: string }> =
     moment.kind === 'attack'
       ? [
           { label: `TU ${moment.playerName}`, value: `TIR ${statValue(protagonistPlayer, 'TIR')} • PAS ${statValue(protagonistPlayer, 'PAS')} • DRI ${statValue(protagonistPlayer, 'DRI')}`, tone: 'border-emerald-300/40 bg-emerald-400/10 text-emerald-100' },
           ...(teammatePlayer ? [{ label: `Passa a ${teammatePlayer.name}`, value: `TIR ${statValue(teammatePlayer, 'TIR')}`, tone: 'border-cyan-300/40 bg-cyan-400/10 text-cyan-100' }] : []),
           { label: `AVV ${moment.opponentPlayerName}`, value: `DIF ${statValue(opponentPlayer, 'DIF')} • VEL ${statValue(opponentPlayer, 'VEL')}`, tone: 'border-rose-300/40 bg-rose-500/10 text-rose-100' },
-          ...(rivalKeeper ? [{ label: `Portiere ${rivalKeeper.name}`, value: `RIF ${statValue(rivalKeeper, 'RIF')} • POS ${statValue(rivalKeeper, 'POS')}`, tone: 'border-amber-300/40 bg-amber-400/10 text-amber-100' }] : []),
+          ...(rivalKeeper ? [{ label: `Portiere ${rivalKeeper.name}`, value: `RIF ${statValue(rivalKeeper, 'RIF')} • POS ${statValue(rivalKeeper, 'POS')} • PRE ${statValue(rivalKeeper, 'PRE')}`, tone: 'border-amber-300/40 bg-amber-400/10 text-amber-100' }] : []),
         ]
       : moment.kind === 'defence'
         ? [
             { label: `TU ${moment.playerName}`, value: `DIF ${statValue(protagonistPlayer, 'DIF')} • VEL ${statValue(protagonistPlayer, 'VEL')} • FIS ${statValue(protagonistPlayer, 'FIS')}`, tone: 'border-emerald-300/40 bg-emerald-400/10 text-emerald-100' },
             { label: `AVV ${moment.opponentPlayerName}`, value: `DRI ${statValue(opponentPlayer, 'DRI')} • VEL ${statValue(opponentPlayer, 'VEL')} • TIR ${statValue(opponentPlayer, 'TIR')}`, tone: 'border-rose-300/40 bg-rose-500/10 text-rose-100' },
-            ...(ownKeeper ? [{ label: `Portiere ${ownKeeper.name}`, value: `RIF ${statValue(ownKeeper, 'RIF')} • POS ${statValue(ownKeeper, 'POS')}`, tone: 'border-amber-300/40 bg-amber-400/10 text-amber-100' }] : []),
+            ...(ownKeeper ? [{ label: `Portiere ${ownKeeper.name}`, value: `RIF ${statValue(ownKeeper, 'RIF')} • POS ${statValue(ownKeeper, 'POS')} • PRE ${statValue(ownKeeper, 'PRE')}`, tone: 'border-amber-300/40 bg-amber-400/10 text-amber-100' }] : []),
           ]
         : moment.kind === 'goalkeeper'
           ? [
@@ -638,7 +648,7 @@ export function InteractiveMomentCard({
               onClick={() => setShowShooterPicker((current) => !current)}
               className="mt-2 w-full rounded-2xl border border-white/15 bg-white/[0.07] py-2 text-[12px] font-black text-white"
             >
-              Cambia tiratore • {shooter?.name ?? moment.playerName} • TIR {shooter?.stats.TIR ?? shooter?.overall ?? '—'}
+              Cambia tiratore • {shooter?.name ?? moment.playerName} • TIR {statValue(shooter, 'TIR')}
             </button>
           )}
           {showShooterPicker && canDecide && !decision && (
@@ -659,7 +669,7 @@ export function InteractiveMomentCard({
                   >
                     {source && <PlayerAvatar name={source.name} color={source.color} avatarUrl={source.avatarUrl} className="mx-auto h-8 w-8 text-[10px]" />}
                     <span className="mt-0.5 block truncate text-[9px] font-black text-white">{player.name}</span>
-                    <span className="block text-[9px] font-bold text-amber-200">TIR {player.stats.TIR ?? player.overall}</span>
+                    <span className="block text-[9px] font-bold text-amber-200">TIR {statValue(player, 'TIR')}</span>
                   </button>
                 );
               })}

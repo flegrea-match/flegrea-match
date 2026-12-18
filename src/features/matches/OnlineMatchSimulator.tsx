@@ -23,6 +23,8 @@ import {
   planInteractiveMoments,
   roleChemistry,
   simulateMatch,
+  simulatorKeeperForPicks,
+  simulatorStatValue,
   type InteractiveChoiceId,
   type SimulatorPlayer,
 } from '../../domain/matchSimulator';
@@ -278,9 +280,19 @@ export function OnlineMatchSimulator({
   }, [visibleEvents.length]);
 
   useEffect(() => {
-    if (!myRoom || myRoom.status !== 'live' || !playback?.activeMoment) return;
-    const moment = playback.activeMoment;
-    if (decidedMomentIds.has(moment.id) || playback.remainingMs > 0) return;
+    if (!myRoom || myRoom.status !== 'live' || !playback || !myRoom.startAtMs) return;
+    // A scadenza il momento può non essere più activeMoment: cerca la
+    // prima finestra davvero scaduta e non decisa. Mai auto prima dei 30s.
+    const elapsedMs = Math.max(0, nowMs - myRoom.startAtMs);
+    const expiredWindow = playback.windows.find(
+      (window) =>
+        !decidedMomentIds.has(window.momentId) &&
+        elapsedMs >= window.deadlineOffsetMs,
+    );
+    const moment = expiredWindow
+      ? interactiveMoments.find((item) => item.id === expiredWindow.momentId)
+      : undefined;
+    if (!moment) return;
     const key = `${myRoom.id}:${myRoom.round}:${moment.id}`;
     if (autoDecisionAttempted.current.has(key)) return;
     autoDecisionAttempted.current.add(key);
@@ -289,10 +301,14 @@ export function OnlineMatchSimulator({
       choiceId: moment.choices[0].id,
       auto: true,
     }).catch(() => autoDecisionAttempted.current.delete(key));
-  }, [decidedMomentIds, handleSubmitSimulationRoomDecision, myRoom, playback]);
+  }, [decidedMomentIds, handleSubmitSimulationRoomDecision, interactiveMoments, myRoom, nowMs, playback]);
 
   useEffect(() => {
     if (!myRoom || myRoom.status !== 'live' || !liveResult || !playback?.finished) return;
+    // Prima registra in sequenza eventuali timeout scaduti: la loro
+    // registrazione sposta in avanti le finestre successive, che devono
+    // nascere con timer intero e non essere saltate dalla finalizzazione.
+    if (interactiveMoments.some((moment) => !decidedMomentIds.has(moment.id))) return;
     const key = `${myRoom.id}:${myRoom.round}`;
     if (finalizeAttempted.current.has(key)) return;
     finalizeAttempted.current.add(key);
@@ -311,7 +327,7 @@ export function OnlineMatchSimulator({
       finalizeAttempted.current.delete(key);
       setError(caught instanceof Error ? caught.message : 'Registrazione sfida non riuscita.');
     });
-  }, [handleFinalizeSimulationRoom, liveResult, myRoom, playback?.finished]);
+  }, [decidedMomentIds, handleFinalizeSimulationRoom, interactiveMoments, liveResult, myRoom, playback?.finished]);
 
   useEffect(() => {
     if (!myRoom?.tournamentId || myRoom.status !== 'finished' || myRoom.scoreBianchi !== myRoom.scoreNeri || myRoom.penaltyShootoutWinnerUid) return;
@@ -775,16 +791,32 @@ export function OnlineMatchSimulator({
                   .map((pick) => roomPlayersById.get(pick.playerId))
                   .filter((player): player is SimulatorPlayer => Boolean(player))}
                 allPlayers={[...roomPlayersById.values()]}
+                ownKeeperPlayer={simulatorKeeperForPicks(
+                  picksForSide(room.picks, playback.activeMoment.side),
+                  roomPlayersById,
+                )}
+                rivalKeeperPlayer={simulatorKeeperForPicks(
+                  picksForSide(
+                    room.picks,
+                    playback.activeMoment.side === 'bianchi' ? 'neri' : 'bianchi',
+                  ),
+                  roomPlayersById,
+                )}
                 opponentPlayer={roomPlayersById.get(playback.activeMoment.opponentPlayerId)}
                 viewerSide={mySide ?? 'bianchi'}
                 decision={(room.interactiveDecisions ?? []).find((decision) => decision.momentId === playback.activeMoment?.id)}
                 canDecide={(playback.activeMoment.side === 'bianchi' ? room.hostUid : room.guestUid) === uid}
                 decidingLabel={
                   (playback.activeMoment.side === 'bianchi' ? room.hostUid : room.guestUid) === uid
-                    ? 'Partita in pausa • Decidi tu per la tua squadra'
-                    : `Partita in pausa • ${opponent?.name ?? 'Avversario'} sta decidendo…`
+                    ? 'Partita in pausa • Decidi tu per la tua squadra • 30 secondi'
+                    : `Partita in pausa • Turno avversario: ${opponent?.name ?? 'Avversario'} sta decidendo, aspetta`
                 }
                 remainingMs={playback.remainingMs}
+                timerDurationMs={
+                  playback.windows.find(
+                    (window) => window.momentId === playback.activeMoment?.id,
+                  )?.decisionWindowMs
+                }
                 onChoose={(choiceId: InteractiveChoiceId, playerId?: string) => {
                   if (!playback.activeMoment) return;
                   void handleSubmitSimulationRoomDecision(room.id, {
@@ -914,7 +946,7 @@ export function OnlineMatchSimulator({
                   onClick={() => setShowShootoutPicker((current) => !current)}
                   className="mt-2 w-full rounded-2xl border border-white/15 bg-white/[0.07] py-2 text-[12px] font-black text-white"
                 >
-                  Cambia tiratore • {shootoutShooter?.name} • TIR {shootoutShooter?.stats.TIR ?? shootoutShooter?.overall}
+                  Cambia tiratore • {shootoutShooter?.name} • TIR {shootoutShooter ? simulatorStatValue(shootoutShooter, 'TIR') : '—'}
                 </button>
               )}
               {showShootoutPicker && interactiveShootout.nextSide && interactiveShootout.nextUid === uid && (
@@ -936,7 +968,7 @@ export function OnlineMatchSimulator({
                       >
                         {source && <PlayerAvatar name={source.name} color={source.color} avatarUrl={source.avatarUrl} className="mx-auto h-8 w-8 text-[10px]" />}
                         <span className="mt-0.5 block truncate text-[9px] font-black text-white">{player.name}</span>
-                        <span className="block text-[9px] font-bold text-amber-200">{alreadyKicked ? 'Già tirato' : `TIR ${player.stats.TIR ?? player.overall}`}</span>
+                        <span className="block text-[9px] font-bold text-amber-200">{alreadyKicked ? 'Già tirato' : `TIR ${simulatorStatValue(player, 'TIR')}`}</span>
                       </button>
                     );
                   })}

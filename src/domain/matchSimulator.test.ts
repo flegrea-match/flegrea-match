@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  INTERACTIVE_CHOICE_MS,
+  INTERACTIVE_OPPONENT_THINKING_MS,
+  INTERACTIVE_RESOLUTION_ANIMATION_MS,
   PENALTY_ZONES,
   SIMULATION_SLOTS,
   assessTeam,
@@ -13,9 +16,13 @@ import {
   draftOptions,
   genericInjuryTexts,
   killerTackleTexts,
+  normalizeSimulatorStats,
   roleChemistry,
   simulateMatch,
   simulationEventIcon,
+  simulatorKeeperForPicks,
+  simulatorPlayerFromCard,
+  simulatorStatValue,
   type DraftPick,
   type SimulatorPlayer,
 } from './matchSimulator.js';
@@ -81,6 +88,68 @@ describe('matchSimulator draft', () => {
   it('assegna i restanti cinque agli slot più sensati', () => {
     const assigned = assignBestSlots(pool.slice(5));
     expect(assigned.map((pick) => pick.playerId)).toEqual(['p6', 'p7', 'p8', 'p9', 'p10']);
+  });
+
+  it('mappa RIF/POS/PRE anche per un giocatore di movimento schierato in porta', () => {
+    const outfieldKeeper = simulatorPlayerFromCard(
+      {
+        id: 'leone',
+        name: 'Leone',
+        role: 'ATT',
+        favoriteRoles: ['ATT'],
+      },
+      {
+        kind: 'outfield',
+        overall: 80,
+        provisional: false,
+        tier: 'oro',
+        tierLabel: 'Carta Oro',
+        voterCount: 3,
+        stats: [
+          { key: 'VEL', label: 'Velocità', value: 90 },
+          { key: 'TIR', label: 'Tiro', value: 92 },
+          { key: 'PAS', label: 'Passaggio', value: 70 },
+          { key: 'DRI', label: 'Dribbling', value: 88 },
+          { key: 'DIF', label: 'Difesa', value: 50 },
+          { key: 'FIS', label: 'Fisico', value: 60 },
+        ],
+      },
+    );
+
+    // I sei parametri originali restano in testa per la carta draft.
+    expect(Object.keys(outfieldKeeper.stats).slice(0, 6)).toEqual([
+      'VEL', 'TIR', 'PAS', 'DRI', 'DIF', 'FIS',
+    ]);
+    expect(outfieldKeeper.stats.RIF).toBe(72);
+    expect(outfieldKeeper.stats.POS).toBe(57);
+    expect(outfieldKeeper.stats.PRE).toBe(56);
+    expect(simulatorStatValue(outfieldKeeper, 'RIF')).toBe(72);
+
+    // Snapshot legacy online/torneo senza parametri da portiere.
+    const legacy = normalizeSimulatorStats(
+      { VEL: 90, TIR: 92, PAS: 70, DRI: 88, DIF: 50, FIS: 60 },
+      80,
+    );
+    expect(legacy).toMatchObject({ RIF: 72, POS: 57, PRE: 56 });
+  });
+
+  it('riconosce il portiere dallo slot POR, non dal ruolo principale', () => {
+    const placedOutfieldKeeper = { ...player('p5', 'ATT', 80), name: 'Leone' };
+    const mainRoleKeeperOnBench = player('p6', 'POR', 68);
+    const players = [placedOutfieldKeeper, mainRoleKeeperOnBench, ...pool.slice(1, 5)];
+
+    expect(
+      simulatorKeeperForPicks(
+        picks(['p5', 'p2', 'p3', 'p4', 'p10']),
+        players,
+      )?.id,
+    ).toBe('p5');
+    expect(
+      simulatorKeeperForPicks(
+        picks(['p6', 'p7', 'p8', 'p9', 'p10']),
+        new Map(pool.map((entry) => [entry.id, entry])),
+      )?.id,
+    ).toBe('p6');
   });
 });
 
@@ -471,7 +540,105 @@ describe('momenti interattivi', () => {
       resolvedAtOffsetByMomentId: { [first.id]: window.startsAtOffsetMs + 1000 },
     });
     expect(resolved.activeMoment?.id).not.toBe(first.id);
-    expect(atStart.totalDurationMs).toBeLessThanOrEqual(144000);
+    expect(atStart.totalDurationMs).toBeLessThanOrEqual(147600);
+  });
+
+  it('sequenza 4 momenti: propri 30s interi, avversario Solo attesa 3s, nessun timer ereditato', () => {
+    const moments = planInteractiveMoments({ bianchi, neri, players: pool, seed: 42 });
+    expect(moments).toHaveLength(4);
+    expect(moments.filter((moment) => moment.side === 'bianchi')).toHaveLength(2);
+    expect(moments.filter((moment) => moment.side === 'neri')).toHaveLength(2);
+    const decisionWindowMsByMomentId = Object.fromEntries(
+      moments.map((moment) => [
+        moment.id,
+        moment.side === 'bianchi'
+          ? INTERACTIVE_CHOICE_MS
+          : INTERACTIVE_OPPONENT_THINKING_MS,
+      ]),
+    );
+    const resolvedAtOffsetByMomentId: Record<string, number> = {};
+
+    moments.forEach((moment, index) => {
+      const atOpen = interactivePlaybackState({
+        moments,
+        elapsedMs: 0,
+        resolvedAtOffsetByMomentId,
+        decisionWindowMsByMomentId,
+      });
+      const window = atOpen.windows[index];
+      const expectedWindowMs = moment.side === 'bianchi'
+        ? INTERACTIVE_CHOICE_MS
+        : INTERACTIVE_OPPONENT_THINKING_MS;
+      expect(window.decisionWindowMs).toBe(expectedWindowMs);
+      expect(window.deadlineOffsetMs - window.startsAtOffsetMs).toBeCloseTo(expectedWindowMs, 6);
+
+      const opened = interactivePlaybackState({
+        moments,
+        elapsedMs: window.startsAtOffsetMs,
+        resolvedAtOffsetByMomentId,
+        decisionWindowMsByMomentId,
+      });
+      expect(opened.activeMoment?.id).toBe(moment.id);
+      expect(opened.remainingMs).toBeCloseTo(expectedWindowMs, 6);
+
+      // Un istante prima della scadenza il momento è ancora aperto:
+      // nessuna scelta automatica può partire in anticipo.
+      const justBeforeDeadline = interactivePlaybackState({
+        moments,
+        elapsedMs: window.deadlineOffsetMs - 1,
+        resolvedAtOffsetByMomentId,
+        decisionWindowMsByMomentId,
+      });
+      expect(justBeforeDeadline.activeMoment?.id).toBe(moment.id);
+      expect(justBeforeDeadline.remainingMs).toBeCloseTo(1, 6);
+
+      // Prima e terza decisione proprie rapide/lente alternate; seconda
+      // e quarta avversario risolte solo dopo l’attesa esplicita.
+      const resolvedAt = moment.side === 'bianchi'
+        ? window.startsAtOffsetMs + (index === 0 ? 2000 : 27000)
+        : window.deadlineOffsetMs;
+      resolvedAtOffsetByMomentId[moment.id] = resolvedAt;
+      const animating = interactivePlaybackState({
+        moments,
+        elapsedMs: resolvedAt + INTERACTIVE_RESOLUTION_ANIMATION_MS - 1,
+        resolvedAtOffsetByMomentId,
+        decisionWindowMsByMomentId,
+      });
+      expect(animating.activeMoment?.id).toBe(moment.id);
+      expect(animating.windows[index].endsAtOffsetMs).toBeCloseTo(
+        resolvedAt + INTERACTIVE_RESOLUTION_ANIMATION_MS,
+        6,
+      );
+    });
+  });
+
+  it('online: registrazione tardiva di un timeout ancora la finestra successiva a timer intero', () => {
+    const moments = planInteractiveMoments({ bianchi, neri, players: pool, seed: 42 });
+    const initial = interactivePlaybackState({ moments, elapsedMs: 0 });
+    const firstWindow = initial.windows[0];
+    // Il client registra l’auto 20s dopo la scadenza: la seconda
+    // finestra non deve nascere già quasi scaduta.
+    const lateResolvedAt = firstWindow.deadlineOffsetMs + 20000;
+    const afterLateAuto = interactivePlaybackState({
+      moments,
+      elapsedMs: lateResolvedAt,
+      resolvedAtOffsetByMomentId: { [moments[0].id]: lateResolvedAt },
+    });
+    const secondWindow = afterLateAuto.windows[1];
+    expect(secondWindow.startsAtOffsetMs).toBeGreaterThan(
+      lateResolvedAt + INTERACTIVE_RESOLUTION_ANIMATION_MS,
+    );
+    expect(secondWindow.deadlineOffsetMs - secondWindow.startsAtOffsetMs).toBeCloseTo(
+      INTERACTIVE_CHOICE_MS,
+      6,
+    );
+    const secondOpened = interactivePlaybackState({
+      moments,
+      elapsedMs: secondWindow.startsAtOffsetMs,
+      resolvedAtOffsetByMomentId: { [moments[0].id]: lateResolvedAt },
+    });
+    expect(secondOpened.activeMoment?.id).toBe(moments[1].id);
+    expect(secondOpened.remainingMs).toBeCloseTo(INTERACTIVE_CHOICE_MS, 6);
   });
 });
 

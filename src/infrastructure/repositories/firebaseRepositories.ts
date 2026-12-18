@@ -120,6 +120,7 @@ import {
   SIMULATION_SLOTS,
   autoInteractiveChoice,
   interactiveChoicesForKind,
+  normalizeSimulatorStats,
   planInteractiveMoments,
   simulateMatch,
   type InteractiveChoiceId,
@@ -518,15 +519,18 @@ function mapSimulatorPlayer(value: unknown): SimulatorPlayer | null {
   const name = stringValue(data.name);
   const role = isRole(data.role) ? data.role : null;
   if (!id || !name || !role) return null;
+  const overall = Math.min(99, Math.max(40, Math.round(numberValue(data.overall, 65))));
   return {
     id,
     name,
     role,
     favoriteRoles: stringArray(data.favoriteRoles).filter(isRole),
     isFixedGoalkeeper: data.isFixedGoalkeeper === true,
-    overall: Math.min(99, Math.max(40, Math.round(numberValue(data.overall, 65)))),
+    overall,
     provisional: data.provisional === true,
-    stats: numberRecord(data.stats),
+    // Snapshot legacy online/torneo: completa RIF/POS/PRE (e gli altri
+    // parametri affini) anche se la carta salvata era da movimento.
+    stats: normalizeSimulatorStats(numberRecord(data.stats), overall),
   };
 }
 
@@ -684,7 +688,7 @@ function simulationRoomData(room: SimulationRoom): Record<string, unknown> {
       isFixedGoalkeeper: player.isFixedGoalkeeper === true,
       overall: player.overall,
       provisional: player.provisional,
-      stats: player.stats,
+      stats: normalizeSimulatorStats(player.stats, player.overall),
     })),
     hostReady: room.hostReady,
     guestReady: room.guestReady,
@@ -840,7 +844,7 @@ function simulationTournamentData(
       isFixedGoalkeeper: player.isFixedGoalkeeper === true,
       overall: player.overall,
       provisional: player.provisional,
-      stats: player.stats,
+      stats: normalizeSimulatorStats(player.stats, player.overall),
     })),
     matches: tournament.matches,
     championUid: tournament.championUid,
@@ -4842,7 +4846,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
                 source: input.auto ? 'timeout' : 'manual',
                 playerId,
                 uid: decidingUid,
-                decidedAtMs: input.auto ? deadlineMs : nowMs,
+                decidedAtMs: nowMs,
               },
             ],
             hostLastSeenAtMs: uid === room.hostUid ? nowMs : room.hostLastSeenAtMs,
@@ -4939,7 +4943,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
               choiceId,
               playerId: playerId ?? state.defaultShooterPlayerId,
               auto: input.auto === true,
-              decidedAtMs: input.auto ? deadlineMs : nowMs,
+              decidedAtMs: nowMs,
             },
           ];
           const nextState = resolveInteractivePenaltyShootout({

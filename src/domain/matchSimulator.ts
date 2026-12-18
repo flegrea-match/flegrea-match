@@ -231,13 +231,19 @@ export interface InteractiveDecision {
 }
 
 export const INTERACTIVE_MOMENT_COUNT = 4;
-/** Ogni decisione interattiva, rigore incluso: popup con 30 secondi. */
+/** Ogni decisione propria, rigore incluso: popup con 30 secondi reali. */
 export const INTERACTIVE_CHOICE_MS = 30000;
 export const INTERACTIVE_PENALTY_CHOICE_MS = INTERACTIVE_CHOICE_MS;
+/** In Solo l’avversario “pensa” in attesa esplicita, senza rubare il turno. */
+export const INTERACTIVE_OPPONENT_THINKING_MS = 3000;
+/** Animazione/esito dopo la scelta: non consuma il timer del momento dopo. */
+export const INTERACTIVE_RESOLUTION_ANIMATION_MS = 900;
 /** Gioco effettivo + finestre scelta nel popup in sovraimpressione. */
 export const INTERACTIVE_PLAY_MS = 24000;
 export const INTERACTIVE_TOTAL_MS =
-  INTERACTIVE_PLAY_MS + INTERACTIVE_MOMENT_COUNT * INTERACTIVE_CHOICE_MS;
+  INTERACTIVE_PLAY_MS +
+  INTERACTIVE_MOMENT_COUNT *
+    (INTERACTIVE_CHOICE_MS + INTERACTIVE_RESOLUTION_ANIMATION_MS);
 
 const INTERACTIVE_CHOICES: Record<InteractiveMomentKind, InteractiveChoice[]> = {
   attack: [
@@ -269,6 +275,88 @@ export function interactiveChoicesForKind(kind: InteractiveMomentKind): Interact
   return INTERACTIVE_CHOICES[kind].map((choice) => ({ ...choice }));
 }
 
+const SIMULATOR_STAT_KEYS = [
+  'VEL', 'TIR', 'PAS', 'DRI', 'DIF', 'FIS',
+  'TUF', 'PRE', 'RIN', 'RIF', 'POS',
+] as const;
+
+/**
+ * Una carta ha solo i sei parametri del suo tipo, ma nel draft chiunque
+ * può finire nello slot POR (o un portiere può dover tirare). Per i
+ * parametri assenti deriviamo un valore coerente da quelli affini già
+ * votati, così motore e popup leggono sempre lo stesso numero e non
+ * compare mai un trattino al posto di RIF/POS/PRE.
+ */
+const DERIVED_STAT_SOURCES: Record<string, Array<[string, number]>> = {
+  VEL: [['RIF', 0.55], ['TUF', 0.45]],
+  TIR: [['RIN', 0.45], ['PRE', 0.3], ['TUF', 0.25]],
+  PAS: [['RIN', 0.75], ['POS', 0.25]],
+  DRI: [['VEL', 0.65], ['RIF', 0.35]],
+  DIF: [['POS', 0.55], ['PRE', 0.45]],
+  FIS: [['PRE', 0.55], ['TUF', 0.45]],
+  TUF: [['VEL', 0.55], ['FIS', 0.45]],
+  PRE: [['FIS', 0.55], ['DIF', 0.45]],
+  RIN: [['PAS', 0.7], ['VEL', 0.3]],
+  RIF: [['VEL', 0.55], ['DIF', 0.45]],
+  POS: [['DIF', 0.65], ['PAS', 0.35]],
+};
+
+export function simulatorStatValue(
+  player: Pick<SimulatorPlayer, 'overall' | 'stats'>,
+  key: string,
+  fallback = player.overall,
+): number {
+  const direct = player.stats[key];
+  if (typeof direct === 'number' && Number.isFinite(direct)) return direct;
+  const sources = (DERIVED_STAT_SOURCES[key] ?? []).flatMap(([sourceKey, weight]) => {
+    const value = player.stats[sourceKey];
+    return typeof value === 'number' && Number.isFinite(value)
+      ? [{ value, weight }]
+      : [];
+  });
+  if (!sources.length) return fallback;
+  const totalWeight = sources.reduce((sum, source) => sum + source.weight, 0);
+  const derived = sources.reduce(
+    (sum, source) => sum + source.value * source.weight,
+    0,
+  ) / totalWeight;
+  return Math.min(99, Math.max(40, Math.round(derived)));
+}
+
+/**
+ * Completa i parametri mancanti di uno snapshot simulatore, anche
+ * legacy online/torneo, preservando in testa i sei parametri originali
+ * della carta mostrati nel draft.
+ */
+export function normalizeSimulatorStats(
+  stats: Record<string, number>,
+  overall: number,
+): Record<string, number> {
+  const normalized = { ...stats };
+  const player = { overall, stats: normalized };
+  SIMULATOR_STAT_KEYS.forEach((key) => {
+    if (typeof normalized[key] !== 'number' || !Number.isFinite(normalized[key])) {
+      normalized[key] = simulatorStatValue(player, key);
+    }
+  });
+  return normalized;
+}
+
+/** Portiere effettivo: chi occupa lo slot POR, non chi ha ruolo principale POR. */
+export function simulatorKeeperForPicks(
+  picks: readonly DraftPick[],
+  players: ReadonlyMap<string, SimulatorPlayer> | readonly SimulatorPlayer[],
+): SimulatorPlayer | undefined {
+  const keeperPick = picks.find((pick) => pick.slot === 'POR');
+  if (!keeperPick) return undefined;
+  if (Array.isArray(players)) {
+    return (players as readonly SimulatorPlayer[]).find(
+      (player) => player.id === keeperPick.playerId,
+    );
+  }
+  return (players as ReadonlyMap<string, SimulatorPlayer>).get(keeperPick.playerId);
+}
+
 export function simulatorPlayerFromCard(
   player: {
     id: string;
@@ -287,7 +375,10 @@ export function simulatorPlayerFromCard(
     isFixedGoalkeeper: player.isFixedGoalkeeper,
     overall: card.overall,
     provisional: card.provisional,
-    stats: Object.fromEntries(card.stats.map((stat) => [stat.key, stat.value])),
+    stats: normalizeSimulatorStats(
+      Object.fromEntries(card.stats.map((stat) => [stat.key, stat.value])),
+      card.overall,
+    ),
   };
 }
 
@@ -326,7 +417,7 @@ export function roleChemistry(player: SimulatorPlayer, slot: SimulationSlot): nu
 }
 
 function stat(player: SimulatorPlayer, key: string, fallback = player.overall): number {
-  return player.stats[key] ?? fallback;
+  return simulatorStatValue(player, key, fallback);
 }
 
 function average(values: number[]): number {
@@ -1079,6 +1170,15 @@ export function autoInteractiveChoice(input: {
   return [...scores.entries()].sort((a, b) => b[1] - a[1])[0][0];
 }
 
+export interface InteractivePlaybackWindow {
+  momentId: string;
+  startsAtOffsetMs: number;
+  deadlineOffsetMs: number;
+  endsAtOffsetMs: number;
+  /** Durata decisionale di questo momento: 30s propri, 3s attesa avversario Solo. */
+  decisionWindowMs: number;
+}
+
 export interface InteractivePlaybackState {
   minute: number;
   activeMoment: InteractiveMoment | null;
@@ -1086,34 +1186,55 @@ export interface InteractivePlaybackState {
   remainingMs: number;
   finished: boolean;
   totalDurationMs: number;
-  /** Offset reale di inizio/fine finestra per ciascun momento. */
-  windows: Array<{ momentId: string; startsAtOffsetMs: number; deadlineOffsetMs: number; endsAtOffsetMs: number }>;
+  /** Offset reale di inizio/scadenza/fine animazione per ciascun momento. */
+  windows: InteractivePlaybackWindow[];
 }
 
 /**
- * Orologio condiviso solo/online: il minuto si ferma nei momenti
- * chiave. Se la scelta arriva presto, resta solo il tempo per
- * vedere conseguenza/animazione; a timeout si riparte comunque.
+ * Orologio condiviso solo/online: il minuto si ferma nei momenti chiave.
+ * Ogni finestra nasce dopo animazione precedente + segmento di gioco e
+ * ha sempre la sua durata intera: il timer non eredita tempo, velocità
+ * o ritardi del momento precedente. Se una risoluzione viene registrata
+ * tardi, la finestra successiva si ancora a quella registrazione.
  */
 export function interactivePlaybackState(input: {
   moments: readonly InteractiveMoment[];
   elapsedMs: number;
   resolvedAtOffsetByMomentId?: Readonly<Record<string, number | undefined>>;
+  decisionWindowMsByMomentId?: Readonly<Record<string, number | undefined>>;
 }): InteractivePlaybackState {
   const moments = [...input.moments].sort((a, b) => a.minute - b.minute);
-  const windows: InteractivePlaybackState['windows'] = [];
+  const windows: InteractivePlaybackWindow[] = [];
   let cursorMs = 0;
   let previousMinute = 0;
   for (const moment of moments) {
     const startsAtOffsetMs =
       cursorMs + ((moment.minute - previousMinute) / 90) * INTERACTIVE_PLAY_MS;
-    const deadlineOffsetMs = startsAtOffsetMs + INTERACTIVE_CHOICE_MS;
-    const resolvedAt = input.resolvedAtOffsetByMomentId?.[moment.id];
+    const requestedWindowMs = input.decisionWindowMsByMomentId?.[moment.id];
+    const decisionWindowMs =
+      typeof requestedWindowMs === 'number' && requestedWindowMs > 0
+        ? requestedWindowMs
+        : INTERACTIVE_CHOICE_MS;
+    const deadlineOffsetMs = startsAtOffsetMs + decisionWindowMs;
+    const suppliedResolvedAt = input.resolvedAtOffsetByMomentId?.[moment.id];
+    const resolvedAt =
+      suppliedResolvedAt === undefined
+        ? undefined
+        : Math.max(startsAtOffsetMs, suppliedResolvedAt);
     const endsAtOffsetMs =
       resolvedAt === undefined
         ? deadlineOffsetMs
-        : Math.min(deadlineOffsetMs, Math.max(startsAtOffsetMs + 700, resolvedAt + 900));
-    windows.push({ momentId: moment.id, startsAtOffsetMs, deadlineOffsetMs, endsAtOffsetMs });
+        : Math.max(
+            startsAtOffsetMs + 700,
+            resolvedAt + INTERACTIVE_RESOLUTION_ANIMATION_MS,
+          );
+    windows.push({
+      momentId: moment.id,
+      startsAtOffsetMs,
+      deadlineOffsetMs,
+      endsAtOffsetMs,
+      decisionWindowMs,
+    });
     cursorMs = endsAtOffsetMs;
     previousMinute = moment.minute;
   }

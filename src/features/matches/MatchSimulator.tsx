@@ -18,6 +18,8 @@ import {
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
 import {
+  INTERACTIVE_CHOICE_MS,
+  INTERACTIVE_OPPONENT_THINKING_MS,
   SIMULATION_SLOTS,
   SLOT_LABEL,
   assessTeam,
@@ -26,6 +28,7 @@ import {
   draftOptions,
   interactivePlaybackState,
   simulateMatch,
+  simulatorKeeperForPicks,
   simulatorPlayerFromCard,
   type DraftPick,
   type InteractiveChoiceId,
@@ -154,6 +157,14 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
       moments: result?.interactiveMoments ?? [],
       elapsedMs,
       resolvedAtOffsetByMomentId: resolvedOffsets,
+      decisionWindowMsByMomentId: Object.fromEntries(
+        (result?.interactiveMoments ?? []).map((moment) => [
+          moment.id,
+          moment.side === 'bianchi'
+            ? INTERACTIVE_CHOICE_MS
+            : INTERACTIVE_OPPONENT_THINKING_MS,
+        ]),
+      ),
     }),
     [elapsedMs, resolvedOffsets, result?.interactiveMoments],
   );
@@ -173,8 +184,14 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     if (!playing || phase !== 'live' || ratingGate || !result) return;
     const timer = window.setInterval(() => {
-      // Nel popup il timer è sempre di 30 secondi reali, anche a velocità 2x.
-      const nextElapsed = elapsedMs + (playback.activeMoment ? 100 : 100 * speed);
+      // Nel popup il timer è sempre reale, anche a velocità 2x. Quando il
+      // segmento di gioco raggiunge un momento, ci fermiamo esattamente
+      // alla sua apertura: la velocità non consuma mai il timer.
+      const proposedElapsed = elapsedMs + (playback.activeMoment ? 100 : 100 * speed);
+      const nextWindow = playback.windows.find(
+        (item) => item.startsAtOffsetMs > elapsedMs && item.startsAtOffsetMs <= proposedElapsed,
+      );
+      const nextElapsed = nextWindow ? nextWindow.startsAtOffsetMs : proposedElapsed;
       setElapsedMs(nextElapsed);
       if (nextElapsed >= playback.totalDurationMs) {
         setInteractiveDecisions(result.interactiveDecisions);
@@ -186,11 +203,9 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
       if (!moment || decidedMomentIds.has(moment.id)) return;
       const windowState = playback.windows.find((item) => item.momentId === moment.id);
       if (!windowState) return;
-      const opponentAutoAt = windowState.startsAtOffsetMs + 900;
-      const shouldAuto = moment.side === 'neri'
-        ? nextElapsed >= opponentAutoAt
-        : nextElapsed >= windowState.deadlineOffsetMs;
-      if (!shouldAuto) return;
+      // Proprio turno: auto solo a 30s scaduti. Turno avversario: attesa
+      // esplicita di 3s in popup, poi scelta avversaria con animazione.
+      if (nextElapsed < windowState.deadlineOffsetMs) return;
       const protagonist = simulationPool.find((player) => player.id === moment.playerId);
       const opponent = simulationPool.find((player) => player.id === moment.opponentPlayerId);
       const teammate = moment.teammatePlayerId
@@ -204,7 +219,7 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
         teammate,
         seed: simulationSeed,
       });
-      const resolvedAt = moment.side === 'neri' ? opponentAutoAt : windowState.deadlineOffsetMs;
+      const resolvedAt = windowState.deadlineOffsetMs;
       setResolvedOffsets((current) => ({ ...current, [moment.id]: resolvedAt }));
       setInteractiveDecisions((current) => current.some((decision) => decision.momentId === moment.id)
         ? current
@@ -785,6 +800,14 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
                   .map((pick) => simulationPool.find((player) => player.id === pick.playerId))
                   .filter((player): player is SimulatorPlayer => Boolean(player))}
                 allPlayers={simulationPool}
+                ownKeeperPlayer={simulatorKeeperForPicks(
+                  playback.activeMoment.side === 'bianchi' ? picks : opponents,
+                  simulationPool,
+                )}
+                rivalKeeperPlayer={simulatorKeeperForPicks(
+                  playback.activeMoment.side === 'bianchi' ? opponents : picks,
+                  simulationPool,
+                )}
                 opponentPlayer={simulationPool.find(
                   (player) => player.id === playback.activeMoment?.opponentPlayerId,
                 )}
@@ -792,20 +815,15 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
                 canDecide={playback.activeMoment.side === 'bianchi'}
                 decidingLabel={
                   playback.activeMoment.side === 'bianchi'
-                    ? 'Partita in pausa • Decidi tu per i Bianchi'
-                    : 'Partita in pausa • L’avversario sta decidendo per i Neri'
+                    ? 'Partita in pausa • Decidi tu per i Bianchi • 30 secondi'
+                    : 'Partita in pausa • Turno avversario: sta decidendo per i Neri, aspetta'
                 }
-                remainingMs={
-                  playback.activeMoment.side === 'bianchi'
-                    ? playback.remainingMs
-                    : Math.max(
-                        0,
-                        (playback.windows.find(
-                          (window) => window.momentId === playback.activeMoment?.id,
-                        )?.startsAtOffsetMs ?? elapsedMs) + 900 - elapsedMs,
-                      )
+                remainingMs={playback.remainingMs}
+                timerDurationMs={
+                  playback.windows.find(
+                    (window) => window.momentId === playback.activeMoment?.id,
+                  )?.decisionWindowMs ?? INTERACTIVE_CHOICE_MS
                 }
-                timerDurationMs={playback.activeMoment.side === 'bianchi' ? 30000 : 900}
                 viewerSide="bianchi"
                 onChoose={chooseInteractive}
               />
