@@ -14,6 +14,7 @@ import {
   onSnapshot,
   query,
   getDoc,
+  limit,
   runTransaction,
   serverTimestamp,
   setDoc,
@@ -556,10 +557,18 @@ function mapInteractiveDecision(value: unknown): InteractiveDecision | null {
     ? (data.choiceId as InteractiveChoiceId)
     : null;
   if (!momentId || !choiceId) return null;
+  const source = ['manual', 'timeout', 'opponent', 'skipped', 'automatic'].includes(
+    data.source as string,
+  )
+    ? (data.source as InteractiveDecision['source'])
+    : data.auto === true
+      ? 'automatic'
+      : 'manual';
   return {
     momentId,
     choiceId,
     auto: data.auto === true,
+    source,
     playerId: stringValue(data.playerId) || undefined,
     uid: stringValue(data.uid) || undefined,
     decidedAtMs: timestampMs(data.decidedAt) ?? (numberValue(data.decidedAtMs) || undefined),
@@ -685,6 +694,7 @@ function simulationRoomData(room: SimulationRoom): Record<string, unknown> {
       momentId: decision.momentId,
       choiceId: decision.choiceId,
       auto: decision.auto === true,
+      source: decision.source ?? (decision.auto ? 'automatic' : 'manual'),
       playerId: decision.playerId ?? '',
       uid: decision.uid ?? '',
       decidedAt: decision.decidedAtMs ? Timestamp.fromMillis(decision.decidedAtMs) : null,
@@ -4295,6 +4305,33 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         });
       },
 
+      async resetSimulationStats(groupId) {
+        const actor = await currentActor();
+        if (!isAdminEmail(actor.email)) {
+          throw new Error('Solo Domenico admin può resettare le statistiche simulatore.');
+        }
+        const db = getFirebaseDb();
+        let deleted = 0;
+        // Batch da 450: cancella solo simulationResults del gruppo.
+        // Partite reali, pagelle, carte, stanze e tornei non vengono toccati.
+        for (;;) {
+          const snapshot = await getDocs(
+            query(
+              collection(db, 'simulationResults'),
+              where('groupId', '==', groupId),
+              limit(450),
+            ),
+          );
+          if (snapshot.empty) break;
+          const batch = writeBatch(db);
+          snapshot.docs.forEach((item) => batch.delete(item.ref));
+          await batch.commit();
+          deleted += snapshot.size;
+          if (snapshot.size < 450) break;
+        }
+        return deleted;
+      },
+
       observeGroupSimulationRooms(groupId, onChange, onError) {
         const roomsQuery = query(
           collection(getFirebaseDb(), 'simulationRooms'),
@@ -4802,6 +4839,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
                 momentId: moment.id,
                 choiceId,
                 auto: input.auto === true,
+                source: input.auto ? 'timeout' : 'manual',
                 playerId,
                 uid: decidingUid,
                 decidedAtMs: input.auto ? deadlineMs : nowMs,
@@ -4881,8 +4919,14 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           } else {
             if (uid !== state.nextUid) return false;
             if (!PENALTY_ZONES.includes(choiceId)) return false;
+            // Piccola grazia di rete, come per i momenti interattivi.
+            if (nowMs > deadlineMs + 1500) return false;
             const ownPlayerIds = picksForSide(room.picks, state.nextSide).map((pick) => pick.playerId);
-            if (!playerId || !ownPlayerIds.includes(playerId)) {
+            if (
+              !playerId ||
+              !ownPlayerIds.includes(playerId) ||
+              state.usedShooterPlayerIds.includes(playerId)
+            ) {
               playerId = state.defaultShooterPlayerId;
             }
           }

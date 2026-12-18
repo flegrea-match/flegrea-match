@@ -131,3 +131,19 @@ describe('Classifica Simulatore separata', () => {
     expect(simulationBlock).not.toContain('.toSet()');
   });
 });
+
+
+describe('reset statistiche simulatore', () => {
+  it('classifica torna a zero senza risultati e regole consentono delete solo admin', () => {
+    const players = Array.from({ length: 10 }, (_, index) => player(`p${index + 1}`));
+    const ranked = rankSimulationPlayers(players, [], 'mediaFantavoto');
+    expect(ranked.every((entry) => entry.stats.presenze === 0)).toBe(true);
+    expect(ranked.every((entry) => entry.stats.mediaFantavoto === 0)).toBe(true);
+    const simulationResultsRules = firestoreRules.slice(
+      firestoreRules.indexOf('match /simulationResults/{resultId}'),
+      firestoreRules.indexOf('// Stanze online Simulatore'),
+    );
+    expect(simulationResultsRules).toContain('allow update, delete: if isAdmin();');
+    expect(simulationResultsRules).not.toContain('allow delete: if isActive()');
+  });
+});

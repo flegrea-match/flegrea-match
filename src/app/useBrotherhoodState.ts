@@ -2048,6 +2048,12 @@ export function useBrotherhoodState() {
       repositories.simulations.saveSimulationResult(result),
     [],
   );
+  const handleResetSimulationStats = useCallback(async () => {
+    if (!isAdminUser) {
+      throw new Error('Solo Domenico admin può resettare le statistiche simulatore.');
+    }
+    return repositories.simulations.resetSimulationStats(ACTIVE_GROUP_ID);
+  }, [isAdminUser]);
   const openSimulator = useCallback((mode: 'solo' | 'online' | 'tournament' = 'solo') => {
     setSimulatorLaunchMode(mode);
     setScreenMode('simulator');
@@ -2293,6 +2299,7 @@ export function useBrotherhoodState() {
     cardRatings,
     cardRatingSaving,
     simulationResults,
+    handleResetSimulationStats,
     simulationRooms,
     simulationTournaments,
     simulatorLaunchMode,

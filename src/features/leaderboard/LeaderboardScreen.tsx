@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Scale, Shield, Trophy, X } from 'lucide-react';
+import { Check, RotateCcw, Scale, Shield, Trophy, X } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
 import { PlayerInsightsCard } from '../../components/ui/PlayerInsightsCard';
@@ -438,11 +438,17 @@ export function LeaderboardScreen() {
     playerInsightsById,
     friends,
     simulationResults,
+    isAdmin,
+    handleResetSimulationStats,
   } = useBrotherhood();
   const [leaderboardMode, setLeaderboardMode] = useState<'reali' | 'simulatore'>('reali');
   const [simulationSortBy, setSimulationSortBy] = useState<SimulationSortKey>('mediaFantavoto');
   const [selectedSimulationPlayerId, setSelectedSimulationPlayerId] = useState<string | null>(null);
   const [compareMode, setCompareMode] = useState(false);
+  const [showResetSimulation, setShowResetSimulation] = useState(false);
+  const [resetSimulationText, setResetSimulationText] = useState('');
+  const [resetSimulationBusy, setResetSimulationBusy] = useState(false);
+  const [resetSimulationMessage, setResetSimulationMessage] = useState<string | null>(null);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const comparePlayers = compareIds
     .map((id) => rankedFriends.find((player) => player.id === id))
@@ -564,6 +570,22 @@ export function LeaderboardScreen() {
                         ? `Scegli 2 giocatori da confrontare (${compareIds.length}/2).`
                         : 'Tocca un giocatore per la scheda, oppure confrontane due.'}
                   </p>
+                  {leaderboardMode === 'simulatore' && isAdmin && (
+                    <button
+                      type="button"
+                      disabled={resetSimulationBusy || simulationResults.length === 0}
+                      onClick={() => {
+                        setShowResetSimulation((current) => !current);
+                        setResetSimulationText('');
+                        setResetSimulationMessage(null);
+                      }}
+                      aria-label="Resetta statistiche simulatore"
+                      title="Resetta statistiche simulatore"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-rose-300/50 bg-rose-500/20 px-2.5 py-1.5 text-[11px] font-black text-rose-100 transition active:scale-95 disabled:opacity-40"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" /> Reset
+                    </button>
+                  )}
                   {leaderboardMode === 'reali' && (
                   <button
                     type="button"
@@ -582,6 +604,57 @@ export function LeaderboardScreen() {
                   </button>
                   )}
                 </div>
+
+                {leaderboardMode === 'simulatore' && isAdmin && showResetSimulation && (
+                  <div className="mb-3 rounded-2xl border border-rose-300/35 bg-rose-500/10 p-3">
+                    <p className="text-[12px] font-bold leading-snug text-white">
+                      Conferma forte: verranno cancellate tutte le {simulationResults.length} partite
+                      simulate e la Classifica Simulatore tornerà a zero.
+                    </p>
+                    <p className="mt-1 text-[11px] font-semibold leading-snug text-rose-100/90">
+                      Prima scarica un backup da Pannello admin. Non vengono toccate partite reali,
+                      pagelle, carte, stanze o tornei.
+                    </p>
+                    <label className="mt-2 block text-[11px] font-black uppercase tracking-wide text-rose-100">
+                      Scrivi RESET per confermare
+                      <input
+                        value={resetSimulationText}
+                        onChange={(event) => setResetSimulationText(event.target.value)}
+                        autoComplete="off"
+                        className="mt-1 w-full rounded-xl border border-rose-300/40 bg-slate-950/70 px-3 py-2 text-sm font-black text-white outline-none focus:border-rose-200"
+                        placeholder="RESET"
+                      />
+                    </label>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      <button type="button" disabled={resetSimulationBusy} onClick={() => { setShowResetSimulation(false); setResetSimulationText(''); }} className="rounded-xl border border-white/15 bg-white/[0.06] py-2 text-[12px] font-black text-white disabled:opacity-40">Annulla</button>
+                      <button
+                        type="button"
+                        disabled={resetSimulationBusy || resetSimulationText.trim() !== 'RESET'}
+                        onClick={async () => {
+                          setResetSimulationBusy(true);
+                          setResetSimulationMessage(null);
+                          try {
+                            const deleted = await handleResetSimulationStats();
+                            setShowResetSimulation(false);
+                            setResetSimulationText('');
+                            setSelectedSimulationPlayerId(null);
+                            setResetSimulationMessage(`Statistiche simulatore resettate: ${deleted} partite simulate cancellate.`);
+                          } catch (error) {
+                            setResetSimulationMessage(error instanceof Error ? error.message : 'Reset non riuscito.');
+                          } finally {
+                            setResetSimulationBusy(false);
+                          }
+                        }}
+                        className="rounded-xl bg-rose-500 py-2 text-[12px] font-black text-white disabled:opacity-40"
+                      >
+                        {resetSimulationBusy ? 'Reset in corso…' : 'Cancella tutto'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {leaderboardMode === 'simulatore' && isAdmin && resetSimulationMessage && (
+                  <p className="mb-3 text-[11px] font-bold text-rose-100" role="status">{resetSimulationMessage}</p>
+                )}
 
                 {/* Lista Giocatori: tap apre la scheda popup o seleziona per confronto */}
                 <div className="space-y-2.5">

@@ -321,6 +321,8 @@ export interface SimulationRepository {
   saveSimulationResult(
     result: Omit<StoredSimulationResult, 'id' | 'createdAtMs'>,
   ): Promise<boolean>;
+  /** Solo admin: cancella tutti i risultati simulatore del gruppo. */
+  resetSimulationStats(groupId: string): Promise<number>;
   /** Stanze online aperte/in corso/finite del gruppo, realtime. */
   observeGroupSimulationRooms(
     groupId: string,
