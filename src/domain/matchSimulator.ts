@@ -112,6 +112,8 @@ export interface SimulationEvent {
   secondarySide?: SimulationSide;
   secondaryPlayerId?: string;
   secondaryPlayerName?: string;
+  /** Ruolo del secondo giocatore nella scheda, es. tiratore o portiere battuto. */
+  secondaryLabel?: string;
   /** Gol segnato per gli avversari: protagonista e squadra restano suoi. */
   ownGoal?: boolean;
   /** Squadra a cui va il gol (diversa da side solo negli autogol). */
@@ -1316,6 +1318,12 @@ export function simulateMatch(input: {
       addPerformance(scorer.id, 0.62);
       if (scorer.id !== protagonist.id) addPerformance(protagonist.id, 0.28);
       runningScore[side] += 1;
+      const secondaryLabel =
+        scorer.id !== protagonist.id && scorer.id !== opponent.id
+          ? 'Assist di'
+          : moment.kind === 'penalty' || moment.kind === 'goalkeeper'
+            ? 'Portiere battuto:'
+            : 'Difensore superato:';
       rawEvents.push({
         minute: moment.minute,
         momentId: moment.id,
@@ -1327,6 +1335,7 @@ export function simulateMatch(input: {
         secondarySide: scorer.id === protagonist.id ? otherSide : moment.side,
         secondaryPlayerId: scorer.id === protagonist.id ? opponent.id : protagonist.id,
         secondaryPlayerName: scorer.id === protagonist.id ? opponent.name : protagonist.name,
+        secondaryLabel,
         text: `${choicePrefix} ${text}`,
       });
     };
@@ -1354,6 +1363,7 @@ export function simulateMatch(input: {
         secondarySide: shooterSide,
         secondaryPlayerId: shooter.id,
         secondaryPlayerName: shooter.name,
+        secondaryLabel: 'Tiro di',
         text: `${choicePrefix} ${text}`,
       });
     };
@@ -1375,6 +1385,7 @@ export function simulateMatch(input: {
         secondarySide: side === moment.side ? otherSide : moment.side,
         secondaryPlayerId: player.id === protagonist.id ? opponent.id : protagonist.id,
         secondaryPlayerName: player.id === protagonist.id ? opponent.name : protagonist.name,
+        secondaryLabel: 'Confronto con',
         text: `${choicePrefix} ${text}`,
       });
     };
@@ -1951,6 +1962,7 @@ export function simulateMatch(input: {
         secondarySide: side,
         secondaryPlayerId: shooter.id,
         secondaryPlayerName: shooter.name,
+        secondaryLabel: 'Tiro di',
         text: saveText(shooter, keeper, random),
       });
     } else if (roll < 0.62) {

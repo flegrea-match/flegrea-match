@@ -410,6 +410,44 @@ describe('momenti interattivi', () => {
     expect(checked).toBe(true);
   });
 
+  it('gol su rigore attribuito a tiratore e sua squadra, non al portiere rivale', () => {
+    let checked = false;
+    for (let seed = 1; seed <= 1000 && !checked; seed += 1) {
+      const moments = planInteractiveMoments({ bianchi, neri, players: pool, seed, preferredPenaltySide: 'bianchi' });
+      const penalty = moments.find((moment) => moment.kind === 'penalty');
+      if (!penalty) continue;
+      const shooter = pool[4].id === penalty.playerId ? pool[3] : pool[4];
+      const keeper = pool.find((player) => player.id === penalty.opponentPlayerId)!;
+      for (const choiceId of PENALTY_ZONES) {
+        const result = simulateMatch({
+          bianchi,
+          neri,
+          players: pool,
+          seed,
+          preferredPenaltySide: 'bianchi',
+          interactiveDecisions: [{ momentId: penalty.id, choiceId, playerId: shooter.id }],
+        });
+        const event = result.events.find((item) => item.momentId === penalty.id);
+        if (event?.type !== 'goal') continue;
+        expect(event.playerId).toBe(shooter.id);
+        expect(event.playerName).toBe(shooter.name);
+        expect(event.side).toBe('bianchi');
+        expect(event.scoringSide).toBe('bianchi');
+        expect(event.secondaryPlayerId).toBe(keeper.id);
+        expect(event.secondarySide).toBe('neri');
+        expect(event.secondaryLabel).toBe('Portiere battuto:');
+        expect(event.text).toContain(`GOL Bianchi! ${shooter.name} trasforma il rigore`);
+        expect(result.scorers).toContainEqual(
+          expect.objectContaining({ playerId: shooter.id, playerName: shooter.name, side: 'bianchi', minute: penalty.minute }),
+        );
+        expect(result.scorers.some((scorer) => scorer.playerId === keeper.id && scorer.minute === penalty.minute)).toBe(false);
+        checked = true;
+        break;
+      }
+    }
+    expect(checked).toBe(true);
+  });
+
   it('playback si ferma ai momenti: popup 30s per ogni decisione, scelta anticipata riprende', () => {
     const moments = planInteractiveMoments({ bianchi, neri, players: pool, seed: 42 });
     const first = moments[0];

@@ -222,7 +222,7 @@ export function SimulationEventCard({
           </div>
           {secondaryName && (
             <div className="mt-0.5 truncate text-[10px] font-bold text-slate-400">
-              Tiro di {secondaryName} • {sideLabel(event.secondarySide)}
+              {event.secondaryLabel ?? 'Confronto con'} {secondaryName} • {sideLabel(event.secondarySide)}
             </div>
           )}
           <p className="mt-0.5 text-[12px] font-semibold leading-snug text-slate-100">{event.text}</p>
