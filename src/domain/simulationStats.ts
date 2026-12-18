@@ -244,7 +244,7 @@ export function buildStoredSimulationResult(input: {
     injuredPlayerIds: lines.filter((line) => line.injured).map((line) => line.playerId),
     interactiveDecisions: result.interactiveDecisions.map(
       (decision) =>
-        `${decision.momentId}:${decision.choiceId}:${decision.playerId ?? ''}:${decision.auto ? 'auto' : 'manual'}`,
+        `${decision.momentId}:${decision.choiceId}:${decision.playerId ?? ''}:${decision.source ?? (decision.auto ? 'automatic' : 'manual')}`,
     ),
     mvpPlayerId: result.mvp?.playerId ?? '',
     draftBianchiOverall: result.assessments.bianchi.rating,

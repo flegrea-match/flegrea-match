@@ -1,7 +1,7 @@
 import {
   PENALTY_ZONES,
-  interactiveOutcomeRoll,
-  penaltyKeeperDiveZone,
+  resolvePenaltyDiveZone,
+  resolvePenaltyOutcome,
   type InteractiveChoiceId,
   type SimulatorPlayer,
 } from './matchSimulator.js';
@@ -279,6 +279,7 @@ export interface InteractivePenaltyShootoutState {
   nextUid: string;
   nextSide: 'bianchi' | 'neri' | '';
   defaultShooterPlayerId: string;
+  usedShooterPlayerIds: string[];
   keeperPlayerId: string;
   decided: boolean;
 }
@@ -337,39 +338,20 @@ export function resolveInteractivePenaltyShootout(input: {
       teams[otherSide][0]?.player;
     if (!shooter || !keeper) break;
     const momentId = `shootout-${decision.index}`;
-    const diveZone = penaltyKeeperDiveZone(input.seed, momentId);
-    const roll = interactiveOutcomeRoll(input.seed, momentId, decision.choiceId);
-    const zone = decision.choiceId;
-    const top = zone.includes('top');
-    const corner = zone.includes('left') || zone.includes('right');
-    const sameZone = diveZone === zone;
-    const adjacent =
-      (top === diveZone.includes('top') && !sameZone) ||
-      (corner && diveZone.includes('center')) ||
-      (zone.includes('center') && (diveZone.includes('left') || diveZone.includes('right')));
-    const tir = shooter.stats.TIR ?? shooter.overall;
-    const rif = keeper.stats.RIF ?? keeper.overall;
-    const pre = keeper.stats.PRE ?? keeper.overall;
-    const missProbability = Math.min(
-      0.3,
-      Math.max(
-        0.025,
-        (top && corner ? 0.2 : top ? 0.13 : corner ? 0.09 : 0.045) -
-          (tir - 70) * 0.0022,
-      ),
-    );
-    const saveProbability = Math.min(
-      0.78,
-      Math.max(
-        0.04,
-        (sameZone ? 0.58 : adjacent ? 0.24 : 0.07) +
-          (rif - 70) * 0.003 +
-          (pre - 70) * 0.0018 -
-          (tir - 70) * 0.002,
-      ),
-    );
-    const outcome: PenaltyShootoutKick['outcome'] =
-      roll < missProbability ? 'missed' : roll < missProbability + saveProbability ? 'saved' : 'goal';
+    const diveZone = resolvePenaltyDiveZone({
+      seed: input.seed,
+      momentId,
+      shooterZone: decision.choiceId,
+      shooter,
+      keeper,
+    });
+    const outcome = resolvePenaltyOutcome({
+      seed: input.seed,
+      momentId,
+      zone: decision.choiceId,
+      shooter,
+      keeper,
+    });
     if (outcome === 'goal') {
       if (expectedSide === 'bianchi') penaltyA += 1;
       else penaltyB += 1;
@@ -394,9 +376,19 @@ export function resolveInteractivePenaltyShootout(input: {
   const nextSide = isDecided ? '' : nextIndex % 2 === 0 ? 'bianchi' : 'neri';
   const nextUid = nextSide === 'bianchi' ? input.hostUid : nextSide === 'neri' ? input.guestUid : '';
   const ownKicks = nextSide ? kicks.filter((kick) => kick.side === nextSide).length : 0;
+  const usedInCycle = nextSide
+    ? kicks
+        .filter((kick) => kick.side === nextSide)
+        .slice(Math.floor(ownKicks / 5) * 5)
+        .map((kick) => kick.shooterPlayerId)
+    : [];
   const defaultSlot = SHOOTOUT_SLOT_ORDER[ownKicks % SHOOTOUT_SLOT_ORDER.length];
   const defaultShooter = nextSide
-    ? teams[nextSide].find((entry) => entry.slot === defaultSlot)?.player ?? teams[nextSide][0]?.player
+    ? teams[nextSide].find(
+        (entry) => entry.slot === defaultSlot && !usedInCycle.includes(entry.player.id),
+      )?.player ??
+      teams[nextSide].find((entry) => !usedInCycle.includes(entry.player.id))?.player ??
+      teams[nextSide][0]?.player
     : undefined;
   const keeper = nextSide
     ? teams[nextSide === 'bianchi' ? 'neri' : 'bianchi'].find((entry) => entry.slot === 'POR')?.player
@@ -410,6 +402,7 @@ export function resolveInteractivePenaltyShootout(input: {
     nextUid,
     nextSide,
     defaultShooterPlayerId: defaultShooter?.id ?? '',
+    usedShooterPlayerIds: usedInCycle,
     keeperPlayerId: keeper?.id ?? '',
     decided: isDecided,
   };

@@ -236,19 +236,20 @@ export function SimulationEventCard({
 import { useState } from 'react';
 import {
   PENALTY_ZONES,
-  penaltyKeeperDiveZone,
+  resolvePenaltyDiveZone,
   type InteractiveChoiceId,
   type InteractiveDecision,
   type InteractiveMoment,
 } from '../../domain/matchSimulator';
 
-const PENALTY_ZONE_POSITIONS: Record<string, { x: number; y: number; label: string }> = {
-  'penalty-top-left': { x: 18, y: 24, label: 'Alto sinistra' },
-  'penalty-top-center': { x: 50, y: 24, label: 'Alto centro' },
-  'penalty-top-right': { x: 82, y: 24, label: 'Alto destra' },
-  'penalty-bottom-left': { x: 18, y: 72, label: 'Basso sinistra' },
-  'penalty-bottom-center': { x: 50, y: 72, label: 'Basso centro' },
-  'penalty-bottom-right': { x: 82, y: 72, label: 'Basso destra' },
+const PENALTY_ZONE_POSITIONS: Record<string, { x: string; y: string; label: string }> = {
+  // Centri esatti delle 6 celle: porta inset-x-5 (20px), top-4 (16px), h-36 (144px).
+  'penalty-top-left': { x: 'calc(20px + (100% - 40px) / 6)', y: '52px', label: 'Alto sinistra' },
+  'penalty-top-center': { x: '50%', y: '52px', label: 'Alto centro' },
+  'penalty-top-right': { x: 'calc(100% - 20px - (100% - 40px) / 6)', y: '52px', label: 'Alto destra' },
+  'penalty-bottom-left': { x: 'calc(20px + (100% - 40px) / 6)', y: '124px', label: 'Basso sinistra' },
+  'penalty-bottom-center': { x: '50%', y: '124px', label: 'Basso centro' },
+  'penalty-bottom-right': { x: 'calc(100% - 20px - (100% - 40px) / 6)', y: '124px', label: 'Basso destra' },
 };
 
 export function PenaltyGoal({
@@ -260,6 +261,8 @@ export function PenaltyGoal({
   diveZone,
   disabled,
   onZone,
+  shooterBadge = 'TU • TIRATORE',
+  keeperBadge = 'AVVERSARIO • PORTIERE',
 }: {
   keeperName: string;
   keeperSource?: Player;
@@ -268,14 +271,16 @@ export function PenaltyGoal({
   selectedZone?: InteractiveChoiceId;
   diveZone?: InteractiveChoiceId;
   disabled?: boolean;
+  shooterBadge?: string;
+  keeperBadge?: string;
   onZone?: (zone: InteractiveChoiceId) => void;
 }) {
   const ballPosition = selectedZone
     ? PENALTY_ZONE_POSITIONS[selectedZone]
-    : { x: 50, y: 94 };
+    : { x: '50%', y: 'calc(100% - 14px)' };
   const keeperPosition = diveZone
     ? PENALTY_ZONE_POSITIONS[diveZone]
-    : { x: 50, y: 58 };
+    : { x: '50%', y: '88px' };
   return (
     <div
       className="relative mx-auto h-52 w-full max-w-[420px] overflow-hidden rounded-[22px] border border-emerald-200/25 bg-gradient-to-b from-slate-950 via-emerald-950 to-emerald-800"
@@ -312,20 +317,25 @@ export function PenaltyGoal({
         })}
       </div>
       <div
-        className="absolute z-10 -translate-x-1/2 -translate-y-1/2 text-center transition-all duration-700 ease-out"
+        data-penalty-keeper={diveZone ?? 'center'}
+        className="absolute z-10 w-24 text-center transition-all duration-700 ease-out"
         style={{
-          left: `${keeperPosition.x}%`,
-          top: `${keeperPosition.y * 0.72 + 8}%`,
+          left: keeperPosition.x,
+          top: keeperPosition.y,
           transform: `translate(-50%,-50%) rotate(${diveZone?.includes('left') ? -58 : diveZone?.includes('right') ? 58 : 0}deg)`,
+          transformOrigin: '50% 24px',
         }}
       >
         <PlayerAvatar
           name={keeperName}
           color={keeperSource?.color ?? 'from-slate-400 to-slate-600'}
           avatarUrl={keeperSource?.avatarUrl}
-          className="mx-auto h-12 w-12 border-2 border-white/80 text-sm shadow-xl"
+          className={`mx-auto h-12 w-12 text-sm shadow-xl ${keeperBadge.startsWith('TU') ? 'border-4 border-emerald-300 ring-4 ring-emerald-300/35' : 'border-4 border-rose-400 ring-4 ring-rose-400/30'}`}
         />
-        <span className="mt-0.5 block max-w-[92px] truncate rounded-full bg-black/65 px-1.5 py-0.5 text-[9px] font-black text-white">
+        <span className={`mx-auto mt-0.5 block w-fit max-w-full truncate rounded-full px-1.5 py-0.5 text-[8px] font-black ${keeperBadge.startsWith('TU') ? 'bg-emerald-300 text-slate-950' : 'bg-rose-500 text-white'}`}>
+          {keeperBadge}
+        </span>
+        <span className="mx-auto mt-0.5 block w-fit max-w-full truncate rounded-full bg-black/70 px-1.5 py-0.5 text-[9px] font-black text-white">
           {keeperName}
         </span>
       </div>
@@ -341,16 +351,19 @@ export function PenaltyGoal({
           name={shooterName}
           color={shooterSource?.color ?? 'from-emerald-400 to-cyan-500'}
           avatarUrl={shooterSource?.avatarUrl}
-          className="mx-auto h-11 w-11 border-2 border-amber-200 text-sm shadow-xl"
+          className={`mx-auto h-11 w-11 text-sm shadow-xl ${shooterBadge.startsWith('TU') ? 'border-4 border-emerald-300 ring-4 ring-emerald-300/35' : 'border-4 border-rose-400 ring-4 ring-rose-400/30'}`}
         />
-        <span className="mt-0.5 block max-w-[110px] truncate rounded-full bg-amber-300 px-1.5 py-0.5 text-[9px] font-black text-slate-950">
+        <span className={`mx-auto mt-0.5 block w-fit max-w-[130px] truncate rounded-full px-1.5 py-0.5 text-[8px] font-black ${shooterBadge.startsWith('TU') ? 'bg-emerald-300 text-slate-950' : 'bg-rose-500 text-white'}`}>
+          {shooterBadge}
+        </span>
+        <span className="mx-auto mt-0.5 block w-fit max-w-[130px] truncate rounded-full bg-black/70 px-1.5 py-0.5 text-[9px] font-black text-white">
           {shooterName}
         </span>
       </div>
       <span
         aria-hidden="true"
         className="absolute z-30 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white text-[15px] shadow-lg transition-all duration-700 ease-out"
-        style={{ left: `${ballPosition.x}%`, top: `${ballPosition.y}%` }}
+        style={{ left: ballPosition.x, top: ballPosition.y }}
       >
         ⚽
       </span>
@@ -362,24 +375,43 @@ function SceneAvatar({
   name,
   source,
   label,
+  badge,
   className,
   style,
 }: {
   name: string;
   source?: Player;
   label: string;
+  badge?: 'TU' | 'AVVERSARIO' | 'COMPAGNO';
   className: string;
   style?: React.CSSProperties;
 }) {
+  const badgeClasses =
+    badge === 'TU'
+      ? 'bg-emerald-300 text-slate-950'
+      : badge === 'AVVERSARIO'
+        ? 'bg-rose-500 text-white'
+        : 'bg-cyan-300 text-slate-950';
+  const avatarClasses =
+    badge === 'TU'
+      ? 'border-4 border-emerald-300 ring-4 ring-emerald-300/35'
+      : badge === 'AVVERSARIO'
+        ? 'border-4 border-rose-400 ring-4 ring-rose-400/30'
+        : 'border-2 border-cyan-200';
   return (
-    <div className={`absolute z-10 -translate-x-1/2 -translate-y-1/2 text-center transition-all duration-700 ${className}`} style={style}>
+    <div className={`absolute z-10 w-24 -translate-x-1/2 -translate-y-1/2 text-center transition-all duration-700 ${className}`} style={style}>
       <PlayerAvatar
         name={name}
         color={source?.color ?? 'from-emerald-400 to-cyan-500'}
         avatarUrl={source?.avatarUrl}
-        className="mx-auto h-11 w-11 border-2 border-white/80 text-sm shadow-xl"
+        className={`mx-auto h-11 w-11 text-sm shadow-xl ${avatarClasses}`}
       />
-      <span className="mt-0.5 block max-w-[92px] truncate rounded-full bg-black/65 px-1.5 py-0.5 text-[9px] font-black text-white">
+      {badge && (
+        <span className={`mx-auto mt-0.5 block w-fit rounded-full px-1.5 py-0.5 text-[8px] font-black ${badgeClasses}`}>
+          {badge}
+        </span>
+      )}
+      <span className="mx-auto mt-0.5 block w-fit max-w-full truncate rounded-full bg-black/70 px-1.5 py-0.5 text-[9px] font-black text-white">
         {label}
       </span>
     </div>
@@ -412,20 +444,28 @@ export function InteractiveMomentCard({
   seed,
   sourceById,
   ownTeamPlayers,
+  allPlayers,
+  opponentPlayer,
   decision,
   canDecide,
   decidingLabel,
   remainingMs,
+  timerDurationMs = 30000,
+  viewerSide,
   onChoose,
 }: {
   moment: InteractiveMoment;
   seed: number;
   sourceById: Map<string, Player>;
   ownTeamPlayers: SimulatorPlayer[];
+  allPlayers?: SimulatorPlayer[];
+  opponentPlayer?: SimulatorPlayer;
   decision?: InteractiveDecision;
   canDecide: boolean;
   decidingLabel: string;
   remainingMs: number;
+  timerDurationMs?: number;
+  viewerSide: SimulationSide;
   onChoose: (choiceId: InteractiveChoiceId, playerId?: string) => void;
 }) {
   const [shooterSelection, setShooterSelection] = useState<{ momentId: string; playerId: string } | null>(null);
@@ -444,8 +484,70 @@ export function InteractiveMomentCard({
   const teammate = moment.teammatePlayerId ? sourceById.get(moment.teammatePlayerId) : undefined;
   const shooter = ownTeamPlayers.find((player) => player.id === selectedShooterId);
   const shooterSource = sourceById.get(selectedShooterId);
+  const protagonistPlayer = ownTeamPlayers.find((player) => player.id === moment.playerId);
+  const teammatePlayer = moment.teammatePlayerId
+    ? ownTeamPlayers.find((player) => player.id === moment.teammatePlayerId)
+    : undefined;
+  const rivalKeeper = (allPlayers ?? []).find(
+    (player) => player.role === 'POR' && !ownTeamPlayers.some((own) => own.id === player.id),
+  );
+  const ownKeeper = ownTeamPlayers.find((player) => player.role === 'POR');
+  const statValue = (player: SimulatorPlayer | undefined, key: string) =>
+    player?.stats[key] ?? player?.overall ?? '—';
+  const relevantStats: Array<{ label: string; value: string; tone: string }> =
+    moment.kind === 'attack'
+      ? [
+          { label: `TU ${moment.playerName}`, value: `TIR ${statValue(protagonistPlayer, 'TIR')} • PAS ${statValue(protagonistPlayer, 'PAS')} • DRI ${statValue(protagonistPlayer, 'DRI')}`, tone: 'border-emerald-300/40 bg-emerald-400/10 text-emerald-100' },
+          ...(teammatePlayer ? [{ label: `Passa a ${teammatePlayer.name}`, value: `TIR ${statValue(teammatePlayer, 'TIR')}`, tone: 'border-cyan-300/40 bg-cyan-400/10 text-cyan-100' }] : []),
+          { label: `AVV ${moment.opponentPlayerName}`, value: `DIF ${statValue(opponentPlayer, 'DIF')} • VEL ${statValue(opponentPlayer, 'VEL')}`, tone: 'border-rose-300/40 bg-rose-500/10 text-rose-100' },
+          ...(rivalKeeper ? [{ label: `Portiere ${rivalKeeper.name}`, value: `RIF ${statValue(rivalKeeper, 'RIF')} • POS ${statValue(rivalKeeper, 'POS')}`, tone: 'border-amber-300/40 bg-amber-400/10 text-amber-100' }] : []),
+        ]
+      : moment.kind === 'defence'
+        ? [
+            { label: `TU ${moment.playerName}`, value: `DIF ${statValue(protagonistPlayer, 'DIF')} • VEL ${statValue(protagonistPlayer, 'VEL')} • FIS ${statValue(protagonistPlayer, 'FIS')}`, tone: 'border-emerald-300/40 bg-emerald-400/10 text-emerald-100' },
+            { label: `AVV ${moment.opponentPlayerName}`, value: `DRI ${statValue(opponentPlayer, 'DRI')} • VEL ${statValue(opponentPlayer, 'VEL')} • TIR ${statValue(opponentPlayer, 'TIR')}`, tone: 'border-rose-300/40 bg-rose-500/10 text-rose-100' },
+            ...(ownKeeper ? [{ label: `Portiere ${ownKeeper.name}`, value: `RIF ${statValue(ownKeeper, 'RIF')} • POS ${statValue(ownKeeper, 'POS')}`, tone: 'border-amber-300/40 bg-amber-400/10 text-amber-100' }] : []),
+          ]
+        : moment.kind === 'goalkeeper'
+          ? [
+              { label: `TU ${moment.playerName}`, value: `RIF ${statValue(protagonistPlayer, 'RIF')} • POS ${statValue(protagonistPlayer, 'POS')} • PRE ${statValue(protagonistPlayer, 'PRE')}`, tone: 'border-emerald-300/40 bg-emerald-400/10 text-emerald-100' },
+              { label: `AVV ${moment.opponentPlayerName}`, value: `TIR ${statValue(opponentPlayer, 'TIR')} • DRI ${statValue(opponentPlayer, 'DRI')}`, tone: 'border-rose-300/40 bg-rose-500/10 text-rose-100' },
+            ]
+          : [
+              { label: `Tiratore ${shooter?.name ?? moment.playerName}`, value: `TIR ${statValue(shooter, 'TIR')}`, tone: 'border-emerald-300/40 bg-emerald-400/10 text-emerald-100' },
+              { label: `Portiere ${moment.opponentPlayerName}`, value: `RIF ${statValue(opponentPlayer, 'RIF')} • POS ${statValue(opponentPlayer, 'POS')} • PRE ${statValue(opponentPlayer, 'PRE')}`, tone: 'border-rose-300/40 bg-rose-500/10 text-rose-100' },
+            ];
   const seconds = Math.max(0, Math.ceil(remainingMs / 1000));
   const choiceId = decision?.choiceId;
+  const viewerControlsMoment = moment.side === viewerSide;
+  const controlledName = viewerControlsMoment
+    ? moment.kind === 'penalty'
+      ? shooter?.name ?? moment.playerName
+      : moment.playerName
+    : moment.opponentPlayerName;
+  const controlledSource = viewerControlsMoment
+    ? moment.kind === 'penalty'
+      ? shooterSource ?? protagonist
+      : protagonist
+    : opponent;
+  const adversaryName = viewerControlsMoment
+    ? moment.opponentPlayerName
+    : moment.kind === 'penalty'
+      ? shooter?.name ?? moment.playerName
+      : moment.playerName;
+  const adversarySource = viewerControlsMoment
+    ? opponent
+    : moment.kind === 'penalty'
+      ? shooterSource ?? protagonist
+      : protagonist;
+  const otherSide: SimulationSide = viewerSide === 'bianchi' ? 'neri' : 'bianchi';
+  const perspectiveDescription = viewerControlsMoment
+    ? moment.kind === 'penalty'
+      ? `Sei tu a calciare: controlli ${controlledName}. Davanti a te, in porta, c’è l’avversario ${adversaryName}. ${moment.description}`
+      : `Controlli tu ${controlledName} (${sideLabel(viewerSide)}). L’avversario da superare è ${adversaryName} (${sideLabel(otherSide)}). ${moment.description}`
+    : moment.kind === 'penalty'
+      ? `Rigore avversario: ${adversaryName} calcia contro il tuo portiere ${controlledName}. Tu controlli ${controlledName} (${sideLabel(viewerSide)}); sta decidendo l’avversario.`
+      : `Sta decidendo l’avversario con ${adversaryName} (${sideLabel(otherSide)}). Il tuo giocatore coinvolto è ${controlledName} (${sideLabel(viewerSide)}). ${moment.description}`;
 
   const ballStyle: React.CSSProperties =
     moment.kind === 'attack'
@@ -469,18 +571,43 @@ export function InteractiveMomentCard({
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h4 className="text-[13px] font-black text-white">{moment.title} • Momento chiave</h4>
-          <p className="mt-0.5 text-[11px] font-semibold leading-snug text-slate-100">{moment.description}</p>
+          <p className="mt-0.5 text-[11px] font-semibold leading-snug text-slate-100">{perspectiveDescription}</p>
           <p className="mt-1 text-[10px] font-black uppercase tracking-wide text-amber-200">{decidingLabel}</p>
+          <div className="mt-2 grid grid-cols-2 gap-1.5" aria-label="Chi controlli e chi è l’avversario">
+            <div className="flex min-w-0 items-center gap-1.5 rounded-2xl border border-emerald-300/50 bg-emerald-400/15 px-2 py-1.5">
+              <PlayerAvatar name={controlledName} color={controlledSource?.color ?? 'from-emerald-400 to-cyan-500'} avatarUrl={controlledSource?.avatarUrl} className="h-8 w-8 shrink-0 border-2 border-emerald-300 text-[10px]" />
+              <span className="min-w-0">
+                <span className="block text-[8px] font-black uppercase tracking-wide text-emerald-200">Tu controlli</span>
+                <span className="block truncate text-[11px] font-black text-white">{controlledName}</span>
+                <span className="block text-[9px] font-bold text-emerald-100">{sideLabel(viewerSide)}</span>
+              </span>
+            </div>
+            <div className="flex min-w-0 items-center gap-1.5 rounded-2xl border border-rose-300/50 bg-rose-500/15 px-2 py-1.5">
+              <PlayerAvatar name={adversaryName} color={adversarySource?.color ?? 'from-rose-400 to-slate-600'} avatarUrl={adversarySource?.avatarUrl} className="h-8 w-8 shrink-0 border-2 border-rose-400 text-[10px]" />
+              <span className="min-w-0">
+                <span className="block text-[8px] font-black uppercase tracking-wide text-rose-200">Avversario</span>
+                <span className="block truncate text-[11px] font-black text-white">{adversaryName}</span>
+                <span className="block text-[9px] font-bold text-rose-100">{sideLabel(otherSide)}</span>
+              </span>
+            </div>
+          </div>
         </div>
         <span className={`shrink-0 rounded-full px-2.5 py-1 text-[12px] font-black tabular-nums ${seconds <= 5 ? 'bg-rose-500 text-white' : 'bg-amber-300 text-slate-950'}`}>
           {decision ? '✓' : `${seconds}s`}
         </span>
       </div>
+      <div className="mt-2 flex flex-wrap gap-1" aria-label="Parametri rilevanti per la scelta">
+        {relevantStats.map((item) => (
+          <span key={item.label} className={`rounded-full border px-2 py-1 text-[9px] font-black ${item.tone}`}>
+            {item.label}: {item.value}
+          </span>
+        ))}
+      </div>
       <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-black/40">
         <div
           className="h-full rounded-full bg-amber-300 transition-[width] duration-200"
           style={{
-            width: `${Math.min(100, (remainingMs / 30000) * 100)}%`,
+            width: `${Math.min(100, (remainingMs / Math.max(1, timerDurationMs)) * 100)}%`,
           }}
         />
       </div>
@@ -493,7 +620,15 @@ export function InteractiveMomentCard({
             shooterName={shooter?.name ?? moment.playerName}
             shooterSource={shooterSource ?? protagonist}
             selectedZone={choiceId}
-            diveZone={decision ? penaltyKeeperDiveZone(seed, moment.id) : undefined}
+            diveZone={decision && choiceId && shooter ? resolvePenaltyDiveZone({
+              seed,
+              momentId: moment.id,
+              shooterZone: choiceId,
+              shooter,
+              keeper: opponentPlayer ?? shooter,
+            }) : undefined}
+            shooterBadge={viewerControlsMoment ? 'TU • TIRATORE' : 'AVVERSARIO • TIRATORE'}
+            keeperBadge={viewerControlsMoment ? 'AVVERSARIO • PORTIERE' : 'TU • PORTIERE'}
             disabled={!canDecide || Boolean(decision)}
             onZone={(zone) => onChoose(zone, selectedShooterId)}
           />
@@ -546,11 +681,11 @@ export function InteractiveMomentCard({
 
             {moment.kind === 'attack' && (
               <>
-                <SceneAvatar name={moment.playerName} source={protagonist} label={moment.playerName} className="" style={{ left: choiceId === 'dribble' ? '64%' : '30%', top: '56%' }} />
+                <SceneAvatar name={moment.playerName} source={protagonist} label={moment.playerName} badge={viewerControlsMoment ? 'TU' : 'AVVERSARIO'} className="" style={{ left: choiceId === 'dribble' ? '64%' : '30%', top: '56%' }} />
                 {moment.teammatePlayerName && (
-                  <SceneAvatar name={moment.teammatePlayerName} source={teammate} label={moment.teammatePlayerName} className="" style={{ left: '78%', top: '22%' }} />
+                  <SceneAvatar name={moment.teammatePlayerName} source={teammate} label={moment.teammatePlayerName} badge={viewerControlsMoment ? 'COMPAGNO' : 'AVVERSARIO'} className="" style={{ left: '78%', top: '22%' }} />
                 )}
-                <SceneAvatar name={moment.opponentPlayerName} source={opponent} label={moment.opponentPlayerName} className="" style={{ left: '58%', top: '58%' }} />
+                <SceneAvatar name={moment.opponentPlayerName} source={opponent} label={moment.opponentPlayerName} badge={viewerControlsMoment ? 'AVVERSARIO' : 'TU'} className="" style={{ left: '58%', top: '58%' }} />
                 <span className="absolute right-1 top-1/2 z-0 -translate-y-1/2 text-[34px]" aria-hidden="true">🥅</span>
                 {canDecide && !decision && (
                   <>
@@ -563,11 +698,12 @@ export function InteractiveMomentCard({
             )}
             {moment.kind === 'defence' && (
               <>
-                <SceneAvatar name={moment.opponentPlayerName} source={opponent} label={moment.opponentPlayerName} className="" style={{ left: '24%', top: '54%' }} />
+                <SceneAvatar name={moment.opponentPlayerName} source={opponent} label={moment.opponentPlayerName} badge={viewerControlsMoment ? 'AVVERSARIO' : 'TU'} className="" style={{ left: '24%', top: '54%' }} />
                 <SceneAvatar
                   name={moment.playerName}
                   source={protagonist}
                   label={moment.playerName}
+                  badge={viewerControlsMoment ? 'TU' : 'AVVERSARIO'}
                   className=""
                   style={{
                     left: choiceId === 'press' || choiceId === 'slide' ? '38%' : '56%',
@@ -587,11 +723,12 @@ export function InteractiveMomentCard({
             )}
             {moment.kind === 'goalkeeper' && (
               <>
-                <SceneAvatar name={moment.opponentPlayerName} source={opponent} label={moment.opponentPlayerName} className="" style={{ left: '26%', top: '56%' }} />
+                <SceneAvatar name={moment.opponentPlayerName} source={opponent} label={moment.opponentPlayerName} badge={viewerControlsMoment ? 'AVVERSARIO' : 'TU'} className="" style={{ left: '26%', top: '56%' }} />
                 <SceneAvatar
                   name={moment.playerName}
                   source={protagonist}
                   label={moment.playerName}
+                  badge={viewerControlsMoment ? 'TU' : 'AVVERSARIO'}
                   className=""
                   style={{
                     left: choiceId === 'rush' ? '56%' : '82%',
@@ -632,9 +769,17 @@ export function InteractiveMomentCard({
                     : 'border-white/15 bg-black/30 text-white'
                 }`}
               >
-                <span className="block text-[12px] font-black">{choice.label}</span>
+                <span className="block text-[12px] font-black">
+                  {choice.id === 'pass' && teammatePlayer ? `Passa a ${teammatePlayer.name}` : choice.label}
+                </span>
                 <span className={`mt-0.5 block text-[9px] font-semibold leading-tight ${choiceId === choice.id ? 'text-slate-800' : 'text-slate-300'}`}>
-                  {choice.hint}
+                  {choice.id === 'shoot'
+                    ? `TIR ${statValue(protagonistPlayer, 'TIR')} vs portiere RIF ${statValue(rivalKeeper, 'RIF')}`
+                    : choice.id === 'pass' && teammatePlayer
+                      ? `PAS ${statValue(protagonistPlayer, 'PAS')} → ${teammatePlayer.name} TIR ${statValue(teammatePlayer, 'TIR')}`
+                      : choice.id === 'dribble'
+                        ? `DRI ${statValue(protagonistPlayer, 'DRI')} vs DIF ${statValue(opponentPlayer, 'DIF')}`
+                        : choice.hint}
                 </span>
               </button>
             ))}

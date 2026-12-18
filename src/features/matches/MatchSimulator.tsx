@@ -212,6 +212,7 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
             momentId: moment.id,
             choiceId,
             auto: true,
+            source: moment.side === 'neri' ? 'opponent' : 'timeout',
             playerId: moment.kind === 'penalty' ? moment.playerId : undefined,
           }]);
     }, 100);
@@ -319,7 +320,15 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
   };
 
   const skipToEnd = () => {
-    if (result) setInteractiveDecisions(result.interactiveDecisions);
+    if (result) {
+      setInteractiveDecisions(
+        result.interactiveDecisions.map((decision) =>
+          decidedMomentIds.has(decision.momentId)
+            ? decision
+            : { ...decision, auto: true, source: 'skipped' as const },
+        ),
+      );
+    }
     setElapsedMs(playback.totalDurationMs);
     setPlaying(false);
     setPhase('finished');
@@ -333,6 +342,7 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
       momentId: moment.id,
       choiceId,
       auto: false,
+      source: 'manual',
       playerId: moment.kind === 'penalty' ? playerId ?? moment.playerId : undefined,
     }]);
   };
@@ -759,19 +769,44 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
             </div>
           )}
 
-          {phase === 'live' && result && playback.activeMoment?.side === 'bianchi' && (
-            <SimulationDecisionModal label={`${playback.activeMoment.title}: hai 30 secondi per decidere`}>
+          {phase === 'live' && result && playback.activeMoment && (
+            <SimulationDecisionModal
+              label={
+                playback.activeMoment.side === 'bianchi'
+                  ? `${playback.activeMoment.title}: hai 30 secondi per decidere`
+                  : `${playback.activeMoment.title}: sta decidendo l’avversario`
+              }
+            >
               <InteractiveMomentCard
                 moment={playback.activeMoment}
                 seed={simulationSeed ?? 0}
                 sourceById={sourceById}
-                ownTeamPlayers={picks
+                ownTeamPlayers={(playback.activeMoment.side === 'bianchi' ? picks : opponents)
                   .map((pick) => simulationPool.find((player) => player.id === pick.playerId))
                   .filter((player): player is SimulatorPlayer => Boolean(player))}
+                allPlayers={simulationPool}
+                opponentPlayer={simulationPool.find(
+                  (player) => player.id === playback.activeMoment?.opponentPlayerId,
+                )}
                 decision={interactiveDecisions.find((decision) => decision.momentId === playback.activeMoment?.id)}
-                canDecide
-                decidingLabel="Partita in pausa • Decidi tu per i Bianchi"
-                remainingMs={playback.remainingMs}
+                canDecide={playback.activeMoment.side === 'bianchi'}
+                decidingLabel={
+                  playback.activeMoment.side === 'bianchi'
+                    ? 'Partita in pausa • Decidi tu per i Bianchi'
+                    : 'Partita in pausa • L’avversario sta decidendo per i Neri'
+                }
+                remainingMs={
+                  playback.activeMoment.side === 'bianchi'
+                    ? playback.remainingMs
+                    : Math.max(
+                        0,
+                        (playback.windows.find(
+                          (window) => window.momentId === playback.activeMoment?.id,
+                        )?.startsAtOffsetMs ?? elapsedMs) + 900 - elapsedMs,
+                      )
+                }
+                timerDurationMs={playback.activeMoment.side === 'bianchi' ? 30000 : 900}
+                viewerSide="bianchi"
                 onChoose={chooseInteractive}
               />
             </SimulationDecisionModal>

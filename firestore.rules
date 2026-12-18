@@ -626,6 +626,7 @@ service cloud.firestore {
 
       allow read: if isActive();
       allow create: if isActive() && validSimulationResult();
+      // Reset statistiche simulatore: delete solo Domenico admin.
       allow update, delete: if isAdmin();
     }
 
