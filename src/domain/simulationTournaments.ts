@@ -259,6 +259,7 @@ export function deterministicPenaltyShootout(input: {
 export interface PenaltyShootoutKick {
   index: number;
   uid: string;
+  keeperUid?: string;
   side: 'bianchi' | 'neri';
   shooterPlayerId: string;
   shooterPlayerName: string;
@@ -276,8 +277,15 @@ export interface InteractivePenaltyShootoutState {
   penaltyB: number;
   winnerUid: string;
   nextIndex: number;
+  /** Compatibilità: uid del tiratore del prossimo rigore. */
   nextUid: string;
+  nextShooterUid: string;
+  nextKeeperUid: string;
   nextSide: 'bianchi' | 'neri' | '';
+  pendingShooterDecision?: PenaltyShootoutDecision;
+  pendingKeeperDecision?: PenaltyShootoutDecision;
+  /** Inizio finestra 30s del rigore corrente (fine del precedente). */
+  currentKickStartedAtMs?: number;
   defaultShooterPlayerId: string;
   usedShooterPlayerIds: string[];
   keeperPlayerId: string;
@@ -287,8 +295,9 @@ export interface InteractivePenaltyShootoutState {
 const SHOOTOUT_SLOT_ORDER = ['ATT', 'EST', 'CEN', 'DIF', 'POR'] as const;
 
 /**
- * Rigori spareggio torneo interattivi: ogni sfidante sceglie zona e
- * tiratore tra i 5 della propria squadra. Esito probabilistico da
+ * Rigori spareggio torneo interattivi: tiratore e portiere avversario
+ * scelgono in contemporanea zona e tuffo; il tiratore si sceglie tra
+ * i 5 della propria squadra. Esito probabilistico da
  * TIR del tiratore, RIF/PRE del portiere rivale, zona e casualità
  * deterministica seed+indice+scelta. Nessuna percentuale esposta.
  */
@@ -322,59 +331,95 @@ export function resolveInteractivePenaltyShootout(input: {
     return kicksA === kicksB && penaltyA !== penaltyB;
   };
 
-  for (const decision of decisions) {
+  let pendingShooterDecision: PenaltyShootoutDecision | undefined;
+  let pendingKeeperDecision: PenaltyShootoutDecision | undefined;
+  let currentKickStartedAtMs: number | undefined;
+
+  // Ogni rigore spareggio ha due decisioni contemporanee e nascoste:
+  // il tiratore sceglie la zona, il portiere avversario la casella del
+  // tuffo. Le decisioni legacy senza role restano rigori già risolti
+  // con tuffo automatico, per non rompere stanze già in corso.
+  for (let index = 0; ; index += 1) {
     if (decided()) break;
-    const expectedSide = kicks.length % 2 === 0 ? 'bianchi' : 'neri';
-    if (decision.index !== kicks.length || decision.side !== expectedSide) break;
-    const expectedUid = expectedSide === 'bianchi' ? input.hostUid : input.guestUid;
-    if (decision.uid !== expectedUid || !PENALTY_ZONES.includes(decision.choiceId)) break;
+    const expectedSide = index % 2 === 0 ? 'bianchi' : 'neri';
+    const shooterUid = expectedSide === 'bianchi' ? input.hostUid : input.guestUid;
+    const keeperUid = expectedSide === 'bianchi' ? input.guestUid : input.hostUid;
+    const kickDecisions = decisions.filter(
+      (decision) => decision.index === index && decision.side === expectedSide,
+    );
+    const shooterDecision = kickDecisions.find(
+      (decision) =>
+        decision.uid === shooterUid &&
+        (decision.role === 'shooter' || decision.role === undefined) &&
+        PENALTY_ZONES.includes(decision.choiceId),
+    );
+    const keeperDecision = kickDecisions.find(
+      (decision) =>
+        decision.uid === keeperUid &&
+        decision.role === 'keeper' &&
+        PENALTY_ZONES.includes(decision.choiceId),
+    );
+    const legacyShooterDecision = shooterDecision?.role === undefined ? shooterDecision : undefined;
+    if (!shooterDecision || (!keeperDecision && !legacyShooterDecision)) {
+      pendingShooterDecision = shooterDecision?.role === 'shooter' ? shooterDecision : undefined;
+      pendingKeeperDecision = keeperDecision;
+      break;
+    }
     const ownTeam = teams[expectedSide];
     const otherSide = expectedSide === 'bianchi' ? 'neri' : 'bianchi';
     const shooter =
-      ownTeam.find((entry) => entry.player.id === decision.playerId)?.player ??
+      ownTeam.find((entry) => entry.player.id === shooterDecision.playerId)?.player ??
       ownTeam[0]?.player;
     const keeper =
       teams[otherSide].find((entry) => entry.slot === 'POR')?.player ??
       teams[otherSide][0]?.player;
     if (!shooter || !keeper) break;
-    const momentId = `shootout-${decision.index}`;
-    const diveZone = resolvePenaltyDiveZone({
+    const momentId = `shootout-${index}`;
+    const diveZone = keeperDecision?.choiceId ?? resolvePenaltyDiveZone({
       seed: input.seed,
       momentId,
-      shooterZone: decision.choiceId,
+      shooterZone: shooterDecision.choiceId,
       shooter,
       keeper,
     });
     const outcome = resolvePenaltyOutcome({
       seed: input.seed,
       momentId,
-      zone: decision.choiceId,
+      zone: shooterDecision.choiceId,
       shooter,
       keeper,
+      diveZone,
     });
     if (outcome === 'goal') {
       if (expectedSide === 'bianchi') penaltyA += 1;
       else penaltyB += 1;
     }
     kicks.push({
-      index: decision.index,
-      uid: decision.uid,
+      index,
+      uid: shooterUid,
+      keeperUid,
       side: expectedSide,
       shooterPlayerId: shooter.id,
       shooterPlayerName: shooter.name,
       keeperPlayerId: keeper.id,
       keeperPlayerName: keeper.name,
-      choiceId: decision.choiceId,
+      choiceId: shooterDecision.choiceId,
       diveZone,
       outcome,
-      auto: decision.auto === true,
+      auto: shooterDecision.auto === true || keeperDecision?.auto === true,
     });
+    const resolvedAtMs = Math.max(
+      shooterDecision.decidedAtMs ?? 0,
+      keeperDecision?.decidedAtMs ?? 0,
+    );
+    if (resolvedAtMs > 0) currentKickStartedAtMs = resolvedAtMs;
   }
 
   const isDecided = decided();
   const nextIndex = kicks.length;
   const nextSide = isDecided ? '' : nextIndex % 2 === 0 ? 'bianchi' : 'neri';
   const nextUid = nextSide === 'bianchi' ? input.hostUid : nextSide === 'neri' ? input.guestUid : '';
+  const nextKeeperUid = nextSide === 'bianchi' ? input.guestUid : nextSide === 'neri' ? input.hostUid : '';
   const ownKicks = nextSide ? kicks.filter((kick) => kick.side === nextSide).length : 0;
   const usedInCycle = nextSide
     ? kicks
@@ -383,13 +428,16 @@ export function resolveInteractivePenaltyShootout(input: {
         .map((kick) => kick.shooterPlayerId)
     : [];
   const defaultSlot = SHOOTOUT_SLOT_ORDER[ownKicks % SHOOTOUT_SLOT_ORDER.length];
-  const defaultShooter = nextSide
+  const pendingShooter = pendingShooterDecision && nextSide
+    ? teams[nextSide].find((entry) => entry.player.id === pendingShooterDecision.playerId)?.player
+    : undefined;
+  const defaultShooter = pendingShooter ?? (nextSide
     ? teams[nextSide].find(
         (entry) => entry.slot === defaultSlot && !usedInCycle.includes(entry.player.id),
       )?.player ??
       teams[nextSide].find((entry) => !usedInCycle.includes(entry.player.id))?.player ??
       teams[nextSide][0]?.player
-    : undefined;
+    : undefined);
   const keeper = nextSide
     ? teams[nextSide === 'bianchi' ? 'neri' : 'bianchi'].find((entry) => entry.slot === 'POR')?.player
     : undefined;
@@ -400,7 +448,12 @@ export function resolveInteractivePenaltyShootout(input: {
     winnerUid: isDecided ? (penaltyA > penaltyB ? input.hostUid : input.guestUid) : '',
     nextIndex,
     nextUid,
+    nextShooterUid: nextUid,
+    nextKeeperUid,
     nextSide,
+    pendingShooterDecision: isDecided ? undefined : pendingShooterDecision,
+    pendingKeeperDecision: isDecided ? undefined : pendingKeeperDecision,
+    currentKickStartedAtMs,
     defaultShooterPlayerId: defaultShooter?.id ?? '',
     usedShooterPlayerIds: usedInCycle,
     keeperPlayerId: keeper?.id ?? '',

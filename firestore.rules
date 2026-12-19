@@ -80,25 +80,44 @@ service cloud.firestore {
 
     // Profili: lettura membri; proprio profilo o admin in scrittura.
     // suspended e isFixedGoalkeeper li cambia solo l'admin.
+    // lastSeenAt (ultimo accesso, lista Pannello admin) lo aggiorna
+    // solo il proprietario e solo con timestamp server: nemmeno
+    // l'admin può falsificare l'ultimo accesso di un altro membro.
     match /users/{uid} {
+      function validLastSeenAtCreate() {
+        return !request.resource.data.keys().hasAny(['lastSeenAt'])
+          || request.resource.data.get('lastSeenAt', null) == request.time;
+      }
+
+      function validLastSeenAtUpdate() {
+        return !changed().hasAny(['lastSeenAt'])
+          || (isSelf(uid)
+            && request.resource.data.get('lastSeenAt', null) == request.time);
+      }
+
       allow read: if isSelf(uid) || isActive();
 
       allow create: if isSelf(uid)
         && isActive()
+        && validLastSeenAtCreate()
         && request.resource.data.get('email', '') == email()
         && request.resource.data.get('groupId', '') == 'brotherhood'
         && request.resource.data.get('suspended', false) == false
         && request.resource.data.get('isFixedGoalkeeper', false) == false;
 
-      allow update: if isAdmin()
-        || (isSelf(uid)
-          && isActive()
-          && sameField('email')
-          && sameField('groupId')
-          && request.resource.data.get('suspended', false)
-            == resource.data.get('suspended', false)
-          && request.resource.data.get('isFixedGoalkeeper', false)
-            == resource.data.get('isFixedGoalkeeper', false));
+      allow update: if validLastSeenAtUpdate()
+        && (isAdmin()
+          || (isSelf(uid)
+            && isActive()
+            && sameField('email')
+            && sameField('groupId')
+            && request.resource.data.get('suspended', false)
+              == resource.data.get('suspended', false)
+            && request.resource.data.get('isFixedGoalkeeper', false)
+              == resource.data.get('isFixedGoalkeeper', false))
+          // Anche un membro sospeso può registrare il tentativo di
+          // accesso, ma toccando esclusivamente lastSeenAt.
+          || (isSelf(uid) && onlyChanged(['lastSeenAt'])));
 
       // Eliminazione membro: solo admin, mai sé stesso/account admin.
       // Il repository pulisce prima riferimenti attivi/futuri e lascia
@@ -707,7 +726,7 @@ service cloud.firestore {
           && data.get('interactiveDecisions', []) is list
           && data.get('interactiveDecisions', []).size() <= 4
           && data.get('penaltyShootoutDecisions', []) is list
-          && data.get('penaltyShootoutDecisions', []).size() <= 40
+          && data.get('penaltyShootoutDecisions', []).size() <= 80
           && data.get('penaltyShootoutWinnerUid', '') is string
           && data.get('penaltyScoreBianchi', 0) is int
           && data.get('penaltyScoreBianchi', 0) >= 0
@@ -794,7 +813,7 @@ service cloud.firestore {
           || (old.get('status', '') == 'finished'
             && old.get('tournamentId', '') != ''
             && data.get('penaltyShootoutDecisions', []).size()
-              == old.get('penaltyShootoutDecisions', []).size() + 1)
+              <= old.get('penaltyShootoutDecisions', []).size() + 2)
           || ((old.get('status', '') == 'finished'
               || old.get('status', '') in ['expired', 'cancelled'])
             && data.get('penaltyShootoutDecisions', []).size() == 0);

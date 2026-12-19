@@ -81,6 +81,12 @@ export interface ProfileRepository {
    * se appartiene a un altro.
    */
   ensureAvatarClaim(profile: UserProfile): Promise<EnsureAvatarClaimResult>;
+  /**
+   * Proprietario: registra l'ultimo accesso nel proprio profilo.
+   * Il throttle è deciso dallo stato app; qui si scrive solo
+   * `lastSeenAt` con timestamp server.
+   */
+  recordLastSeen(uid: string): Promise<void>;
   /** Solo admin: tutti i profili, inclusi incompleti e sospesi. */
   observeAllProfiles(
     onChange: (profiles: UserProfile[]) => void,
@@ -355,11 +361,16 @@ export interface SimulationRepository {
     uid: string,
     input: { momentId: string; choiceId: InteractiveChoiceId; playerId?: string; auto?: boolean },
   ): Promise<boolean>;
-  /** Rigore spareggio torneo: zona + tiratore; auto dopo 30 secondi. */
+  /** Rigore spareggio torneo: tiratore e portiere scelgono insieme; auto dopo 30 secondi. */
   submitPenaltyShootoutDecision(
     roomId: string,
     uid: string,
-    input: { choiceId: InteractiveChoiceId; playerId?: string; auto?: boolean },
+    input: {
+      choiceId: InteractiveChoiceId;
+      playerId?: string;
+      auto?: boolean;
+      role?: 'shooter' | 'keeper';
+    },
   ): Promise<boolean>;
   /**
    * Fine live sincronizzata: registra il risultato online una sola
@@ -420,7 +431,7 @@ export interface BackupRepository {
 export interface CardRatingRepository {
   observeGroupCardRatings(groupId: string, onChange: (ratings: CardRating[]) => void, onError: (error: Error) => void): Unsubscribe;
   /** Crea/modifica solo la propria valutazione verso un altro membro. */
-  saveCardRating(input: { groupId: string; voterUid: string; targetUid: string; kind: CardRatingKind; values: CardRatingValues; stars: CardRatingStars }): Promise<void>;
+  saveCardRating(input: { groupId: string; voterUid: string; targetUid: string; kind: CardRatingKind; values: CardRatingValues; stars: CardRatingStars; isExisting?: boolean }): Promise<void>;
   deleteOwnCardRating(voterUid: string, targetUid: string): Promise<void>;
   /** Solo admin: azzera valutazioni ricevute o date. */
   adminResetCardRatings(filter: { targetUid?: string; voterUid?: string }): Promise<number>;

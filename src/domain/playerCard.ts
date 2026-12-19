@@ -118,25 +118,83 @@ export function canRateCard(voterUid: string | null | undefined, targetUid: stri
   return Boolean(voterUid && voterUid !== targetUid);
 }
 export function cardRatingId(voterUid: string, targetUid: string): string { return `${voterUid}_${targetUid}`; }
-function arithmeticMean(values: number[]): number {
-  return values.reduce((sum, value) => sum + value, 0) / values.length;
+export function sameCardRatingInput(
+  rating: CardRating | undefined,
+  kind: CardRatingKind,
+  values: CardRatingValues,
+  stars: CardRatingStars,
+): boolean {
+  if (!rating || rating.kind !== kind || rating.skillStars !== stars.skillStars || rating.weakFootStars !== stars.weakFootStars) return false;
+  const definitions = kind === 'goalkeeper' ? GOALKEEPER_CARD_STATS : OUTFIELD_CARD_STATS;
+  return definitions.every(({ key }) => rating.values[key] === values[key]);
 }
+
+/** Inserisce/sostituisce una valutazione mantenendo stabili le altre referenze. */
+export function upsertCardRating(ratings: readonly CardRating[], next: CardRating): CardRating[] {
+  const index = ratings.findIndex((rating) => rating.id === next.id);
+  if (index < 0) return [...ratings, next];
+  if (ratings[index] === next) return ratings as CardRating[];
+  const updated = [...ratings];
+  updated[index] = next;
+  return updated;
+}
+
+export function removeCardRating(ratings: readonly CardRating[], ratingId: string): CardRating[] {
+  return ratings.some((rating) => rating.id === ratingId)
+    ? ratings.filter((rating) => rating.id !== ratingId)
+    : ratings as CardRating[];
+}
+
+/** Raggruppa una volta sola: le classifiche non devono rescansionare
+ * tutte le valutazioni per ogni giocatore. */
+export function groupCardRatingsByTarget(ratings: readonly CardRating[]): Map<string, CardRating[]> {
+  const grouped = new Map<string, CardRating[]>();
+  for (const rating of ratings) {
+    const targetRatings = grouped.get(rating.targetUid);
+    if (targetRatings) targetRatings.push(rating);
+    else grouped.set(rating.targetUid, [rating]);
+  }
+  return grouped;
+}
+
 export function aggregateCardRatings(kind: CardRatingKind, ratings: readonly CardRating[], targetUid?: string): { values: CardRatingValues; voterCount: number; skillStars: number | null; weakFootStars: number | null; starVoterCount: number } {
   const definitions = kind === 'goalkeeper' ? GOALKEEPER_CARD_STATS : OUTFIELD_CARD_STATS;
-  const valid = ratings.filter((rating) => rating.kind === kind && rating.voterUid !== rating.targetUid && (!targetUid || rating.targetUid === targetUid) && validateCardRatingValues(kind, rating.values).ok);
-  const byVoter = new Map<string, CardRating>();
-  valid.forEach((rating) => { if (!byVoter.has(rating.voterUid)) byVoter.set(rating.voterUid, rating); });
-  const unique = [...byVoter.values()];
-  // Stelle: solo voti con entrambe valide; le legacy senza stelle
-  // contano per i parametri ma non abbassano la media stelle.
-  const starVotes = unique.filter(hasCardStars);
+  const seenVoters = new Set<string>();
+  const sums = new Map<PlayerCardStatKey, number>(definitions.map(({ key }) => [key, 0]));
+  let voterCount = 0;
+  let skillSum = 0;
+  let weakFootSum = 0;
+  let starVoterCount = 0;
+  for (const rating of ratings) {
+    if (
+      rating.kind !== kind
+      || rating.voterUid === rating.targetUid
+      || (targetUid && rating.targetUid !== targetUid)
+      || seenVoters.has(rating.voterUid)
+      || !validateCardRatingValues(kind, rating.values).ok
+    ) continue;
+    seenVoters.add(rating.voterUid);
+    voterCount += 1;
+    for (const { key } of definitions) sums.set(key, (sums.get(key) ?? 0) + (rating.values[key] as number));
+    // Stelle: solo voti con entrambe valide; le legacy senza stelle
+    // contano per i parametri ma non abbassano la media stelle.
+    if (hasCardStars(rating)) {
+      starVoterCount += 1;
+      skillSum += rating.skillStars as number;
+      weakFootSum += rating.weakFootStars as number;
+    }
+  }
   const stars = {
-    skillStars: starVotes.length ? roundToHalfStar(arithmeticMean(starVotes.map((rating) => rating.skillStars as number))) : null,
-    weakFootStars: starVotes.length ? roundToHalfStar(arithmeticMean(starVotes.map((rating) => rating.weakFootStars as number))) : null,
-    starVoterCount: starVotes.length,
+    skillStars: starVoterCount ? roundToHalfStar(skillSum / starVoterCount) : null,
+    weakFootStars: starVoterCount ? roundToHalfStar(weakFootSum / starVoterCount) : null,
+    starVoterCount,
   };
-  if (!unique.length) return { values: {}, voterCount: 0, ...stars };
-  return { voterCount: unique.length, ...stars, values: Object.fromEntries(definitions.map(({ key }) => [key, Math.round(arithmeticMean(unique.map((rating) => rating.values[key] as number)))])) };
+  if (!voterCount) return { values: {}, voterCount: 0, ...stars };
+  return {
+    voterCount,
+    ...stars,
+    values: Object.fromEntries(definitions.map(({ key }) => [key, Math.round((sums.get(key) ?? 0) / voterCount)])),
+  };
 }
 export function computePlayerCard(input: { favoriteRoles: Role[]; isFixedGoalkeeper?: boolean; ratings?: readonly CardRating[]; targetUid?: string }): PlayerCard {
   const kind = cardRatingKindForPlayer(input);

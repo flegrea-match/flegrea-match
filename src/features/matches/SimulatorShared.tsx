@@ -249,6 +249,7 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   PENALTY_ZONES,
+  penaltyShooterZone,
   resolvePenaltyDiveZone,
   type InteractiveChoiceId,
   type InteractiveDecision,
@@ -276,6 +277,7 @@ export function PenaltyGoal({
   onZone,
   shooterBadge = 'TU • TIRATORE',
   keeperBadge = 'AVVERSARIO • PORTIERE',
+  actionLabel = 'Tira',
 }: {
   keeperName: string;
   keeperSource?: Player;
@@ -286,6 +288,7 @@ export function PenaltyGoal({
   disabled?: boolean;
   shooterBadge?: string;
   keeperBadge?: string;
+  actionLabel?: string;
   onZone?: (zone: InteractiveChoiceId) => void;
 }) {
   const ballPosition = selectedZone
@@ -309,7 +312,7 @@ export function PenaltyGoal({
               type="button"
               disabled={disabled}
               onClick={() => onZone?.(zone)}
-              aria-label={`Tira ${PENALTY_ZONE_POSITIONS[zone].label}`}
+              aria-label={`${actionLabel} ${PENALTY_ZONE_POSITIONS[zone].label}`}
               aria-pressed={selected}
               className={`relative z-20 flex cursor-pointer touch-manipulation items-center justify-center border border-white/10 transition disabled:cursor-not-allowed disabled:opacity-35 ${
                 selected ? 'bg-amber-300/35' : 'bg-transparent enabled:hover:bg-white/10 enabled:active:bg-emerald-300/25'
@@ -518,11 +521,12 @@ export function InteractiveMomentCard({
     : undefined;
   const rivalKeeper = rivalKeeperPlayer
     ?? (moment.kind === 'penalty' ? opponentPlayer : undefined)
+    ?? (moment.kind === 'penaltyKeeper' ? protagonistPlayer : undefined)
     ?? (allPlayers ?? []).find(
       (player) => player.role === 'POR' && !ownTeamPlayers.some((own) => own.id === player.id),
     );
   const ownKeeper = ownKeeperPlayer
-    ?? (moment.kind === 'goalkeeper' ? protagonistPlayer : undefined)
+    ?? (moment.kind === 'goalkeeper' || moment.kind === 'penaltyKeeper' ? protagonistPlayer : undefined)
     ?? ownTeamPlayers.find((player) => player.role === 'POR');
   const statValue = (player: SimulatorPlayer | undefined, key: string) =>
     player ? simulatorStatValue(player, key) : '—';
@@ -563,7 +567,7 @@ export function InteractiveMomentCard({
       ? `TIR ${statValue(protagonistPlayer, 'TIR')} • PAS ${statValue(protagonistPlayer, 'PAS')} • DRI ${statValue(protagonistPlayer, 'DRI')}`
       : moment.kind === 'defence'
         ? `DIF ${statValue(protagonistPlayer, 'DIF')} • VEL ${statValue(protagonistPlayer, 'VEL')} • FIS ${statValue(protagonistPlayer, 'FIS')}`
-        : moment.kind === 'goalkeeper'
+        : moment.kind === 'goalkeeper' || moment.kind === 'penaltyKeeper'
           ? `RIF ${statValue(protagonistPlayer, 'RIF')} • POS ${statValue(protagonistPlayer, 'POS')} • PRE ${statValue(protagonistPlayer, 'PRE')}`
           : `TIR ${statValue(shooter, 'TIR')}`;
   const opponentStats =
@@ -573,7 +577,9 @@ export function InteractiveMomentCard({
         ? `DRI ${statValue(opponentPlayer, 'DRI')} • VEL ${statValue(opponentPlayer, 'VEL')} • TIR ${statValue(opponentPlayer, 'TIR')}`
         : moment.kind === 'goalkeeper'
           ? `TIR ${statValue(opponentPlayer, 'TIR')} • DRI ${statValue(opponentPlayer, 'DRI')}`
-          : `RIF ${statValue(opponentPlayer, 'RIF')} • POS ${statValue(opponentPlayer, 'POS')} • PRE ${statValue(opponentPlayer, 'PRE')}`;
+          : moment.kind === 'penaltyKeeper'
+            ? `TIR ${statValue(opponentPlayer, 'TIR')}`
+            : `RIF ${statValue(opponentPlayer, 'RIF')} • POS ${statValue(opponentPlayer, 'POS')} • PRE ${statValue(opponentPlayer, 'PRE')}`;
   const controlledStats = viewerControlsMoment ? protagonistStats : opponentStats;
   const adversaryStats = viewerControlsMoment ? opponentStats : protagonistStats;
   const keeperForViewer = viewerControlsMoment ? ownKeeper : rivalKeeper;
@@ -624,7 +630,9 @@ export function InteractiveMomentCard({
         ? `${moment.opponentPlayerName} carica il tiro, ${moment.playerName} è vicino`
         : moment.kind === 'goalkeeper'
           ? `${moment.opponentPlayerName} solo davanti a ${moment.playerName}`
-          : `${moment.playerName} sul dischetto contro ${moment.opponentPlayerName}`;
+          : moment.kind === 'penaltyKeeper'
+            ? `${moment.opponentPlayerName} sul dischetto, ${moment.playerName} in porta`
+            : `${moment.playerName} sul dischetto contro ${moment.opponentPlayerName}`;
 
   return (
     <section
@@ -682,27 +690,38 @@ export function InteractiveMomentCard({
       </header>
 
       <div className="mt-2.5 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]">
-        {moment.kind === 'penalty' ? (
+        {moment.kind === 'penalty' || moment.kind === 'penaltyKeeper' ? (
           <div className="flex min-h-0 flex-1 flex-col">
             <PenaltyGoal
-              keeperName={moment.opponentPlayerName}
-              keeperSource={opponent}
-              shooterName={shooter?.name ?? moment.playerName}
-              shooterSource={shooterSource ?? protagonist}
-              selectedZone={choiceId}
-              diveZone={decision && choiceId && shooter ? resolvePenaltyDiveZone({
-                seed,
-                momentId: moment.id,
-                shooterZone: choiceId,
-                shooter,
-                keeper: opponentPlayer ?? shooter,
-              }) : undefined}
-              shooterBadge={viewerControlsMoment ? 'TU • TIRATORE' : 'AVVERSARIO • TIRATORE'}
-              keeperBadge={viewerControlsMoment ? 'AVVERSARIO • PORTIERE' : 'TU • PORTIERE'}
+              keeperName={moment.kind === 'penaltyKeeper' ? moment.playerName : moment.opponentPlayerName}
+              keeperSource={moment.kind === 'penaltyKeeper' ? protagonist : opponent}
+              shooterName={moment.kind === 'penaltyKeeper' ? moment.opponentPlayerName : shooter?.name ?? moment.playerName}
+              shooterSource={moment.kind === 'penaltyKeeper' ? opponent : shooterSource ?? protagonist}
+              selectedZone={moment.kind === 'penaltyKeeper'
+                ? decision && opponentPlayer
+                  ? penaltyShooterZone(seed, moment.id, opponentPlayer)
+                  : undefined
+                : choiceId}
+              diveZone={moment.kind === 'penaltyKeeper'
+                ? choiceId
+                : decision && choiceId && shooter ? resolvePenaltyDiveZone({
+                    seed,
+                    momentId: moment.id,
+                    shooterZone: choiceId,
+                    shooter,
+                    keeper: opponentPlayer ?? shooter,
+                  }) : undefined}
+              shooterBadge={moment.kind === 'penaltyKeeper'
+                ? viewerControlsMoment ? 'AVVERSARIO • TIRATORE' : 'TU • TIRATORE'
+                : viewerControlsMoment ? 'TU • TIRATORE' : 'AVVERSARIO • TIRATORE'}
+              keeperBadge={moment.kind === 'penaltyKeeper'
+                ? viewerControlsMoment ? 'TU • PORTIERE' : 'AVVERSARIO • PORTIERE'
+                : viewerControlsMoment ? 'AVVERSARIO • PORTIERE' : 'TU • PORTIERE'}
+              actionLabel={moment.kind === 'penaltyKeeper' ? 'Buttati' : 'Tira'}
               disabled={!canDecide || Boolean(choiceId)}
-              onZone={(zone) => registerChoice(zone, selectedShooterId)}
+              onZone={(zone) => registerChoice(zone, moment.kind === 'penalty' ? selectedShooterId : undefined)}
             />
-            {canDecide && !choiceId && (
+            {moment.kind === 'penalty' && canDecide && !choiceId && (
               <button
                 type="button"
                 onClick={() => setShowShooterPicker((current) => !current)}
@@ -736,7 +755,9 @@ export function InteractiveMomentCard({
               </div>
             )}
             <p className="mt-2 shrink-0 text-center text-[11px] font-bold leading-tight text-slate-300">
-              Tocca uno dei 6 punti della porta.
+              {moment.kind === 'penaltyKeeper'
+                ? 'Tocca una delle 6 caselle: decidi tu dove buttarti.'
+                : 'Tocca uno dei 6 punti della porta.'}
             </p>
           </div>
         ) : (
@@ -802,7 +823,7 @@ export function InteractiveMomentCard({
         )}
       </div>
 
-      {moment.kind !== 'penalty' && (
+      {moment.kind !== 'penalty' && moment.kind !== 'penaltyKeeper' && (
         <footer className="sticky bottom-0 z-20 shrink-0 bg-[#0b1220]/95 pt-2.5">
           {!canDecide ? (
             <div

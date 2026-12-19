@@ -6,7 +6,11 @@ import {
   cardRatingKindForPlayer,
   computePlayerCard,
   formatCardStars,
+  groupCardRatingsByTarget,
   isCompleteCardRating,
+  removeCardRating,
+  sameCardRatingInput,
+  upsertCardRating,
   roundToHalfStar,
   validateCardRatingValues,
   validateCardStars,
@@ -152,5 +156,36 @@ describe('carta FIFA votata dai compagni', () => {
     expect(section).toContain('function validStars()');
     expect(section).toContain('value is int && value >= 0 && value <= 5');
     expect(section).toContain('&& validStars();');
+  });
+});
+
+describe('aggiornamento rapido valutazioni carta', () => {
+  it('riconosce salvataggio invariato ed evita scritture ridondanti', () => {
+    const existing = rating('a', outfield(70), 'outfield', 'target', { skillStars: 4, weakFootStars: 3 });
+    expect(sameCardRatingInput(existing, 'outfield', outfield(70), { skillStars: 4, weakFootStars: 3 })).toBe(true);
+    expect(sameCardRatingInput(existing, 'outfield', { ...outfield(70), VEL: 71 }, { skillStars: 4, weakFootStars: 3 })).toBe(false);
+    expect(sameCardRatingInput(existing, 'outfield', outfield(70), { skillStars: 5, weakFootStars: 3 })).toBe(false);
+    expect(sameCardRatingInput(undefined, 'outfield', outfield(70), { skillStars: 4, weakFootStars: 3 })).toBe(false);
+  });
+
+  it('upsert/remove ottimistici conservano identità delle altre valutazioni', () => {
+    const first = rating('a', outfield(70));
+    const second = rating('b', outfield(80));
+    const updatedFirst = rating('a', outfield(90));
+    const updated = upsertCardRating([first, second], updatedFirst);
+    expect(updated[0]).toBe(updatedFirst);
+    expect(updated[1]).toBe(second);
+    expect(removeCardRating(updated, second.id)).toEqual([updatedFirst]);
+    expect(removeCardRating(updated, 'missing')).toBe(updated);
+  });
+
+  it('raggruppa per target per aggregare ogni carta una sola volta', () => {
+    const grouped = groupCardRatingsByTarget([
+      rating('a', outfield(70), 'outfield', 'one'),
+      rating('b', outfield(80), 'outfield', 'two'),
+      rating('c', outfield(90), 'outfield', 'one'),
+    ]);
+    expect(grouped.get('one')?.map((item) => item.voterUid)).toEqual(['a', 'c']);
+    expect(grouped.get('two')?.map((item) => item.voterUid)).toEqual(['b']);
   });
 });

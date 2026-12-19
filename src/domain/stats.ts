@@ -11,7 +11,7 @@ import { computeGoalkeeperStats } from './goalkeeper';
 import { countPlayerMvps } from './playerInsights';
 import { getPlayedPlayerIds } from './selection';
 import { isEffectivelyCompleted } from './voting';
-import { computePlayerCard, type CardRating } from './playerCard';
+import { computePlayerCard, groupCardRatingsByTarget, type CardRating } from './playerCard';
 
 /**
  * Logica pura delle statistiche: nessuna dipendenza da React o Firebase.
@@ -85,6 +85,7 @@ export function rankPlayers(
   matches: readonly MatchRecord[] = [],
   cardRatings: readonly CardRating[] = [],
 ): RankedPlayer[] {
+  const ratingsByTarget = groupCardRatingsByTarget(cardRatings);
   return players
     .map((player) => ({
       ...player,
@@ -92,7 +93,7 @@ export function rankPlayers(
       card: computePlayerCard({
         favoriteRoles: player.favoriteRoles,
         isFixedGoalkeeper: player.isFixedGoalkeeper,
-        ratings: cardRatings,
+        ratings: ratingsByTarget.get(player.id) ?? [],
         targetUid: player.id,
       }),
     }))

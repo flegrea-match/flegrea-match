@@ -36,6 +36,12 @@ export interface UserProfile {
    * dichiarazione parate/rigori e badge Muro visibili a tutti.
    */
   isFixedGoalkeeper?: boolean;
+  /**
+   * Ultimo accesso all'app (Firestore `lastSeenAt`), aggiornato dal
+   * proprietario con throttle e mostrato nel Pannello admin.
+   * Assente nei profili legacy: "Mai registrato".
+   */
+  lastSeenAtMs?: number;
 }
 
 export interface PlayerMatchHistory {

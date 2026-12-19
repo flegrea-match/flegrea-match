@@ -743,8 +743,8 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
 
           {phase === 'ready' && (
             <>
-              <button type="button" onClick={startSimulation} className="liquid-btn-emerald mt-3 flex w-full items-center justify-center gap-2 rounded-2xl py-2.5.5 text-sm font-black text-white">
-                <Play className="h-4 w-4" /> Simula partita
+              <button type="button" onClick={startSimulation} className="liquid-btn-emerald mt-3 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl px-4 py-3.5 text-center text-sm font-black leading-none text-white">
+                <Play className="h-4 w-4 shrink-0" /> Simula partita
               </button>
               <div className="mt-2 grid grid-cols-2 gap-2">
                 <button type="button" onClick={startDraft} className="rounded-2xl border border-white/10 bg-white/[0.05] py-2.5 text-xs font-bold text-slate-200">

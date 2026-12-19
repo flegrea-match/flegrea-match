@@ -163,7 +163,7 @@ describe('torneo online da 8', () => {
     expect(synced.matches[0].penaltyB).toBe(3);
   });
 
-  it('rigori spareggio interattivi alternati, cambia tiratore e determinismo seed+zone', () => {
+  it('rigori spareggio: tiratore e portiere scelgono insieme, cambia tiratore e determinismo', () => {
     const picks = [
       ...SIMULATION_SLOTS.map((slot, index) => ({ uid: 'u1', side: 'bianchi' as const, slot, playerId: `p${index + 1}`, auto: false })),
       ...SIMULATION_SLOTS.map((slot, index) => ({ uid: 'u2', side: 'neri' as const, slot, playerId: `p${index + 6}`, auto: false })),
@@ -173,24 +173,56 @@ describe('torneo online da 8', () => {
       seed: 777, hostUid: 'u1', guestUid: 'u2', picks, poolPlayers: pool, decisions,
     });
     expect(state.nextUid).toBe('u1');
+    expect(state.nextShooterUid).toBe('u1');
+    expect(state.nextKeeperUid).toBe('u2');
     expect(state.keeperPlayerId).toBe('p6');
+    // Una sola delle due scelte non risolve il rigore.
+    const pendingOnly = resolveInteractivePenaltyShootout({
+      seed: 777,
+      hostUid: 'u1',
+      guestUid: 'u2',
+      picks,
+      poolPlayers: pool,
+      decisions: [{
+        index: 0, uid: 'u1', side: 'bianchi', choiceId: 'penalty-bottom-left',
+        role: 'shooter', playerId: 'p4', decidedAtMs: 1000,
+      }],
+    });
+    expect(pendingOnly.kicks).toHaveLength(0);
+    expect(pendingOnly.pendingShooterDecision?.choiceId).toBe('penalty-bottom-left');
+    expect(pendingOnly.nextKeeperUid).toBe('u2');
     for (let index = 0; index < 40 && !state.decided; index += 1) {
       if (!state.nextSide) break;
-      decisions.push({
-        index: state.nextIndex,
-        uid: state.nextUid,
-        side: state.nextSide,
-        choiceId: PENALTY_ZONES[index % PENALTY_ZONES.length],
-        playerId: index === 0 ? 'p4' : state.defaultShooterPlayerId,
-        auto: index > 8,
-        decidedAtMs: 1000 + index,
-      });
+      decisions.push(
+        {
+          index: state.nextIndex,
+          uid: state.nextShooterUid,
+          side: state.nextSide,
+          choiceId: PENALTY_ZONES[index % PENALTY_ZONES.length],
+          role: 'shooter',
+          playerId: index === 0 ? 'p4' : state.defaultShooterPlayerId,
+          auto: index > 8,
+          decidedAtMs: 1000 + index * 2,
+        },
+        {
+          index: state.nextIndex,
+          uid: state.nextKeeperUid,
+          side: state.nextSide,
+          choiceId: PENALTY_ZONES[(index + 2) % PENALTY_ZONES.length],
+          role: 'keeper',
+          playerId: state.keeperPlayerId,
+          auto: index > 8,
+          decidedAtMs: 1001 + index * 2,
+        },
+      );
       state = resolveInteractivePenaltyShootout({
         seed: 777, hostUid: 'u1', guestUid: 'u2', picks, poolPlayers: pool, decisions,
       });
     }
     expect(state.decided).toBe(true);
     expect(state.kicks[0].shooterPlayerId).toBe('p4');
+    expect(state.kicks[0].keeperUid).toBe('u2');
+    expect(state.kicks[0].diveZone).toBe(PENALTY_ZONES[2]);
     expect(state.kicks.map((kick) => kick.side)).toEqual(
       state.kicks.map((_, index) => index % 2 === 0 ? 'bianchi' : 'neri'),
     );
