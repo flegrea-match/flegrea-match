@@ -3,6 +3,7 @@ import { LoaderCircle, Swords, X } from 'lucide-react';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
 import {
   assignPitchSlots,
+  formationForTeam,
   getOwnPitchAssignment,
   type PitchOccupantRef,
   type PitchSlotAssignment,
@@ -316,50 +317,52 @@ export function MatchPitch({
     );
   };
 
+  const positionedSlot = (
+    assignment: PitchSlotAssignment,
+    tone: 'white' | 'dark' | 'emerald',
+  ) => {
+    const top =
+      assignment.slot.team === 'white'
+        ? 6 + assignment.slot.y * 40
+        : assignment.slot.team === 'black'
+          ? 94 - assignment.slot.y * 40
+          : 94 - assignment.slot.y * 56;
+    return (
+      <div
+        key={assignment.slot.id}
+        className="absolute z-10 -translate-x-1/2 -translate-y-1/2"
+        style={{ left: `${assignment.slot.x * 100}%`, top: `${top}%` }}
+      >
+        {renderPitchSlot(assignment, tone)}
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-3">
       {match.mode === '5v5' ? (
-        <div className={`relative flex ${compact ? 'h-[560px]' : 'h-[540px]'} w-full flex-col justify-between overflow-hidden rounded-[24px] border border-emerald-400/35 bg-gradient-to-b from-emerald-900/60 via-emerald-800/45 to-emerald-950/85 px-3 py-4`}>
+        <div className={`relative ${compact ? 'h-[560px]' : 'h-[540px]'} w-full overflow-hidden rounded-[24px] border border-emerald-400/35 bg-gradient-to-b from-emerald-900/60 via-emerald-800/45 to-emerald-950/85 px-3 py-4`}>
           <div className="pointer-events-none absolute inset-2.5 rounded-[18px] border border-white/20" />
           <div className="pointer-events-none absolute inset-x-2.5 top-1/2 border-t border-white/25" />
           <div className="pointer-events-none absolute left-1/2 top-1/2 h-20 w-20 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/25" />
           <div className="pointer-events-none absolute left-1/2 top-2.5 h-12 w-32 -translate-x-1/2 rounded-b-xl border-x border-b border-white/20" />
           <div className="pointer-events-none absolute bottom-2.5 left-1/2 h-12 w-32 -translate-x-1/2 rounded-t-xl border-x border-t border-white/20" />
-
-          <div className="relative z-10 flex h-[48%] flex-col justify-between pt-1">
-            <span className="absolute left-1 top-0 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-950 shadow">
-              Bianchi
-            </span>
-            <div className="flex justify-center">{renderPitchSlot(whiteSlots[0], 'white')}</div>
-            <div className="flex justify-center">{renderPitchSlot(whiteSlots[1], 'white')}</div>
-            <div className="flex justify-between px-4">
-              {renderPitchSlot(whiteSlots[2], 'white')}
-              {renderPitchSlot(whiteSlots[3], 'white')}
-            </div>
-            <div className="flex justify-center">{renderPitchSlot(whiteSlots[4], 'white')}</div>
-          </div>
-
-          <div className="relative z-10 flex h-[48%] flex-col justify-between pb-1">
-            <span className="absolute bottom-0 right-1 rounded-full border border-emerald-400/60 bg-slate-950 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-300 shadow">
-              Neri
-            </span>
-            <div className="flex justify-center">{renderPitchSlot(blackSlots[4], 'dark')}</div>
-            <div className="flex justify-between px-4">
-              {renderPitchSlot(blackSlots[2], 'dark')}
-              {renderPitchSlot(blackSlots[3], 'dark')}
-            </div>
-            <div className="flex justify-center">{renderPitchSlot(blackSlots[1], 'dark')}</div>
-            <div className="flex justify-center">{renderPitchSlot(blackSlots[0], 'dark')}</div>
-          </div>
+          <span className="absolute left-3 top-3 z-20 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-950 shadow">
+            Bianchi • {formationForTeam(match, 'white')}
+          </span>
+          <span className="absolute bottom-3 right-3 z-20 rounded-full border border-emerald-400/60 bg-slate-950 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-300 shadow">
+            Neri • {formationForTeam(match, 'black')}
+          </span>
+          {whiteSlots.map((assignment) => positionedSlot(assignment, 'white'))}
+          {blackSlots.map((assignment) => positionedSlot(assignment, 'dark'))}
         </div>
       ) : (
-        <div className={`relative flex ${compact ? 'h-[500px]' : 'h-[480px]'} w-full flex-col justify-between overflow-hidden rounded-[24px] border border-cyan-400/35 bg-gradient-to-b from-cyan-950/65 via-emerald-900/45 to-emerald-950/85 px-3 py-4`}>
+        <div className={`relative ${compact ? 'h-[500px]' : 'h-[480px]'} w-full overflow-hidden rounded-[24px] border border-cyan-400/35 bg-gradient-to-b from-cyan-950/65 via-emerald-900/45 to-emerald-950/85 px-3 py-4`}>
           <div className="pointer-events-none absolute inset-2.5 rounded-[18px] border border-white/20" />
           <div className="pointer-events-none absolute inset-x-2.5 top-[34%] border-t border-white/25" />
           <div className="pointer-events-none absolute left-1/2 top-[34%] h-20 w-20 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/25" />
           <div className="pointer-events-none absolute bottom-2.5 left-1/2 h-12 w-36 -translate-x-1/2 rounded-t-xl border-x border-t border-white/20" />
-
-          <div className="relative z-10 flex h-[31%] flex-col items-center justify-center pt-1 text-center">
+          <div className="absolute inset-x-3 top-4 z-10 flex flex-col items-center text-center">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/40 bg-rose-500/25 px-3 py-1 text-[11px] font-bold text-rose-200 shadow">
               <Swords className="h-3 w-3" /> Avversari Esterni (8 giocatori)
             </span>
@@ -367,26 +370,12 @@ export function MatchPitch({
               Squadra esterna non censita • Si registra solo il punteggio finale
             </p>
           </div>
-
-          <div className="relative z-10 flex h-[66%] flex-col justify-between pb-2">
-            <span className="self-end rounded-full bg-emerald-400 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-950 shadow">
-              Brotherhood (3-2-2)
-            </span>
-            <div className="flex justify-center gap-12">
-              {renderPitchSlot(eightSlots[6], 'emerald')}
-              {renderPitchSlot(eightSlots[7], 'emerald')}
-            </div>
-            <div className="flex justify-center gap-14">
-              {renderPitchSlot(eightSlots[4], 'emerald')}
-              {renderPitchSlot(eightSlots[5], 'emerald')}
-            </div>
-            <div className="flex justify-between px-3">
-              {renderPitchSlot(eightSlots[1], 'emerald')}
-              {renderPitchSlot(eightSlots[2], 'emerald')}
-              {renderPitchSlot(eightSlots[3], 'emerald')}
-            </div>
-            <div className="flex justify-center">{renderPitchSlot(eightSlots[0], 'white')}</div>
-          </div>
+          <span className="absolute right-3 top-[35%] z-20 rounded-full bg-emerald-400 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-950 shadow">
+            Brotherhood • {formationForTeam(match, 'brotherhood')}
+          </span>
+          {eightSlots.map((assignment) =>
+            positionedSlot(assignment, assignment.slot.role === 'POR' ? 'white' : 'emerald'),
+          )}
         </div>
       )}
       {hideFormationHint ? null : editable && selectedOccupant && !pendingOccupant ? (

@@ -40,6 +40,7 @@ import { getMatchPhase } from '../domain/matchPhase';
 import { computePlayerStats, rankPlayers, withPlayerHistories } from '../domain/stats';
 import type { BalancedTeamsProposal } from '../domain/balancedTeams';
 import type { InitialMatchSetup } from '../domain/createMatchSetup';
+import type { PitchTeam } from '../domain/matchRoles';
 import {
   cardRatingId,
   removeCardRating,
@@ -59,6 +60,7 @@ import type {
   AppTab,
   AuthUser,
   CarpoolState,
+  MatchFormation,
   MatchMode,
   EditMatchInput,
   MatchPoll,
@@ -1166,6 +1168,34 @@ export function useBrotherhoodState() {
     }
   };
 
+  const handleMatchFormationChange = async (
+    matchId: string,
+    team: PitchTeam,
+    formation: MatchFormation,
+  ): Promise<boolean> => {
+    if (!authUser) return false;
+    setSlotSavingMatchId(matchId);
+    try {
+      await repositories.matches.setMatchFormation(matchId, team, formation);
+      const correctedMatch = matches.find((match) => match.id === matchId);
+      if (isAdmin && correctedMatch?.resultEntered) {
+        await notifyPushBestEffort({ type: 'matchUpdated', matchId });
+      }
+      const teamLabel = team === 'white' ? 'Bianchi' : team === 'black' ? 'Neri' : 'Brotherhood';
+      triggerToast(`Modulo ${teamLabel} aggiornato: ${formation}.`);
+      return true;
+    } catch (error) {
+      triggerToast(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Modulo non salvato. Riprova.',
+      );
+      return false;
+    } finally {
+      setSlotSavingMatchId(null);
+    }
+  };
+
   const handleGuestCountChange = async (matchId: string, nextCount: number) => {
     try {
       await repositories.matches.setGuestCount(matchId, nextCount);
@@ -1392,6 +1422,9 @@ export function useBrotherhoodState() {
         initialSlotOverrides: initialSetup?.slotOverrides,
         initialGuestSlotOverrides: initialSetup?.guestSlotOverrides,
         initialRoleOverrides: initialSetup?.roleOverrides,
+        whiteFormation: initialSetup?.whiteFormation,
+        blackFormation: initialSetup?.blackFormation,
+        brotherhoodFormation: initialSetup?.brotherhoodFormation,
       });
       const notified = await notifyPushBestEffort({ type: 'newMatch', matchId });
       // Schedule separato: fissata la partita, si chiude (derivata subito;
@@ -2483,6 +2516,7 @@ export function useBrotherhoodState() {
     handleMatchSlotChange,
     handleGuestSlotChange,
     handleApplyBalancedTeams,
+    handleMatchFormationChange,
     handleGuestCountChange,
     handleUpdateMatch,
     handleDeleteMatch,

@@ -35,7 +35,11 @@ derivate dalle partite completate. Il gruppo è di circa 12 membri:
 giocano i primi che confermano fino a capienza (5v5: 10 meno gli
 esterni temporanei; 8v8: 8), gli altri restano in lista d'attesa.
 Solo chi ha effettivamente giocato può votare, essere votato, ricevere
-la push pagelle e accumulare presenze/gol/media voto. Tutti i membri attivi possono formare Bianchi/Neri o la formazione 8v8:
+la push pagelle e accumulare presenze/gol/media voto. Nelle sole partite reali il creatore sceglie il modulo: 5v5
+1-1-2-1/1-2-1/1-2-2/1-3-1/1-1-1-2 separatamente per Bianchi e Neri,
+8v8 1-3-2-2/1-3-3-1/1-2-3-2/1-3-1-3/1-2-4-1 per Brotherhood; dopo la
+creazione creatore e admin possono cambiarlo dal dettaglio, conservando
+gli occupanti nella stessa squadra. Tutti i membri attivi possono formare Bianchi/Neri o la formazione 8v8:
 toccano qualsiasi giocatore registrato o esterno e poi uno slot libero
 (`slotOverrides`/`guestSlotOverrides`, `roleOverrides` aggiornato), in
 transazione e senza rubare slot occupati o creare duplicati. Gli esterni

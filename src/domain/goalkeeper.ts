@@ -60,7 +60,7 @@ export function getPlayerPitchSlotInMatch(
     );
     if (assignment?.kind === 'player') return assignment.slot;
   }
-  return getPitchSlot(match.mode, match.slotOverrides?.[playerId]);
+  return getPitchSlot(match.mode, match.slotOverrides?.[playerId], match);
 }
 
 export function isFixedGoalkeeperInGoal(

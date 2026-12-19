@@ -49,7 +49,7 @@ export function BalancedTeamsButton({
 
   if (match.mode !== '5v5' || occupants.length < 2) return null;
 
-  const generate = () => setProposal(proposeBalancedTeams(occupants));
+  const generate = () => setProposal(proposeBalancedTeams(occupants, match));
   const apply = async () => {
     if (!proposal) return;
     if (await handleApplyBalancedTeams(match.id, proposal)) setProposal(null);
@@ -103,7 +103,7 @@ export function BalancedTeamsButton({
                 }`}
               >
                 <p className="text-[11px] font-extrabold uppercase tracking-wider text-white">
-                  {side.label}
+                  {side.label} • {side.formation}
                 </p>
                 <ul className="mt-1.5 space-y-1">
                   {side.occupants.map(({ occupant, slotLabel }) => (
