@@ -1,4 +1,5 @@
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
+import { StarRating } from '../../components/ui/StarRating';
 import {
   SIMULATION_SLOTS,
   assessTeam,
@@ -39,7 +40,7 @@ export function DraftCard({
       type="button"
       onClick={onPick}
       className={`simulator-draft-card min-w-0 rounded-[22px] border p-2 text-left shadow-xl transition active:scale-[0.97] ${tierClasses(player.overall)}`}
-      aria-label={`Scegli ${player.name}, overall ${player.overall}, ${chemistryLabel(chemistry)}`}
+      aria-label={`Scegli ${player.name}, overall ${player.overall}, ${chemistryLabel(chemistry)}, Skill Moves ${player.skillStars == null ? 'in attesa' : player.skillStars}, Weak Foot ${player.weakFootStars == null ? 'in attesa' : player.weakFootStars}`}
     >
       <div className="flex items-start justify-between gap-1">
         <div>
@@ -69,6 +70,16 @@ export function DraftCard({
             {value} {key}
           </span>
         ))}
+      </div>
+      <div className="mt-1.5 space-y-0.5 border-t border-white/15 pt-1.5">
+        <div className="flex items-center justify-between gap-0.5">
+          <span className="whitespace-nowrap text-[8.5px] font-bold text-slate-200">Skill Moves</span>
+          <StarRating value={player.skillStars ?? null} label="Skill Moves" showValue={false} starClassName="h-[11px] w-[11px]" />
+        </div>
+        <div className="flex items-center justify-between gap-0.5">
+          <span className="whitespace-nowrap text-[8.5px] font-bold text-slate-200">Weak Foot</span>
+          <StarRating value={player.weakFootStars ?? null} label="Weak Foot (piede debole)" showValue={false} starClassName="h-[11px] w-[11px]" />
+        </div>
       </div>
     </button>
   );

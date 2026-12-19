@@ -236,22 +236,34 @@ finché l'utente sceglie preset/iniziale).
   WhatsApp ordinato per fantavoto con autogol nel dettaglio.
 - Divertimento Beta 1.0: carta FIFA votata dai compagni in
   `cardRatings/{voterUid}_{targetUid}` (groupId, voterUid, targetUid,
-  kind outfield/goalkeeper, values sei interi 40-99, timestamp).
-  Movimento VEL/TIR/PAS/DRI/DIF/FIS; portiere fisso o POR principale
-  TUF/PRE/RIN/RIF/VEL/POS. `domain/playerCard.ts` aggrega la media aritmetica
-  arrotondata per parametro, overall media dei sei parametri finali, base provvisoria da ruolo
-  senza voti, tier oro >=80/argento >=70/bronzo >=60/crisi <60.
+  kind outfield/goalkeeper, values sei interi 40-99, skillStars e
+  weakFootStars interi 0-5, timestamp; legacy senza stelle ammesse
+  dalle rules solo in coppia assente/valida, repository/UI le
+  richiedono a ogni salvataggio). Movimento VEL/TIR/PAS/DRI/DIF/FIS;
+  portiere fisso o POR principale TUF/PRE/RIN/RIF/VEL/POS.
+  `domain/playerCard.ts` aggrega la media aritmetica arrotondata per
+  parametro, overall media dei sei parametri finali, base provvisoria
+  da ruolo senza voti, tier oro >=80/argento >=70/bronzo >=60/crisi
+  <60; Skill Moves/Weak Foot media stelle arrotondata a 0,5
+  (`roundToHalfStar`), null/in attesa senza voti stelle, nessun
+  effetto su overall/probabilità. `components/ui/StarRating.tsx`
+  rende le 5 stelle stile FIFA (gialle piene, mezza gialla, vuote
+  lavanda) su carta, draft Solo/online (snapshot poolPlayers con
+  skillStars/weakFootStars nullable, legacy normalizzati a null) e
+  carta MVP/PNG.
   Repository realtime; lettura membri attivi per aggregazione client,
   UI mostra solo media aritmetica e numero votanti, mai voti singoli altrui.
   Editor slider solo nel popup/scheda giocatore di Classifiche; Profilo compatto senza sezione Valuta compagni.
   In Home, `features/home/CardRatingPromptBanner.tsx` +
   `domain/cardRatingPrompt.ts` mostrano un avviso compatto con progresso
   personale valutati/totale solo finché mancano compagni attivi da
-  valutare (valutazioni valide per il tipo carta corrente); il tasto
+  valutare per intero (parametri + stelle, tipo carta corrente;
+  legacy senza stelle da completare, stesso criterio sblocco
+  simulatore); il tasto
   **Valuta ora** apre direttamente la scheda del primo compagno non
   valutato in Classifiche e a completamento l'avviso sparisce.
   Admin azzera valutazioni ricevute/date da Pannello admin → Membri.
-  Backup admin v6 include cardRatings e simulationResults. Regole Firestore da pubblicare
+  Backup admin v6 include cardRatings (documenti grezzi, quindi anche skillStars/weakFootStars) e simulationResults; reset admin ed elimina membro cancellano gli stessi documenti, stelle incluse. Regole Firestore da pubblicare
   prima del codice.
   `domain/balancedTeams.ts` propone squadre 5v5 equilibrate con
   ricerca esaustiva deterministica su ripartizioni e slot
@@ -270,8 +282,8 @@ finché l'utente sceglie preset/iniziale).
   Tutte le condivisioni foto WhatsApp inviano solo il file PNG, senza
   titolo/testo; fallback download + wa.me senza testo precompilato.
   `domain/shareMvpCard.ts` deriva la carta speciale oro MVP della serata
-  (uno o più MVP condivisi) da medie rivelate, gol, fantavoto e overall
-  corrente `cardRatings`; `features/matches/MvpSpecialCardSection.tsx`
+  (uno o più MVP condivisi) da medie rivelate, gol, fantavoto, overall
+  e stelle Skill Moves/Weak Foot correnti `cardRatings`; `features/matches/MvpSpecialCardSection.tsx`
   la mostra animata nel dettaglio partita con selettore e rispetto di
   `prefers-reduced-motion`, mentre
   `infrastructure/share/mvpCardImage.ts` genera il PNG WhatsApp

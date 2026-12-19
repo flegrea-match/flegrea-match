@@ -39,7 +39,7 @@ import { getMatchPhase } from '../domain/matchPhase';
 import { computePlayerStats, rankPlayers, withPlayerHistories } from '../domain/stats';
 import type { BalancedTeamsProposal } from '../domain/balancedTeams';
 import type { InitialMatchSetup } from '../domain/createMatchSetup';
-import type { CardRating, CardRatingKind, CardRatingValues } from '../domain/playerCard';
+import type { CardRating, CardRatingKind, CardRatingStars, CardRatingValues } from '../domain/playerCard';
 import type { StoredSimulationResult } from '../domain/simulationStats';
 import type { SimulationRoom } from '../domain/simulationRooms';
 import type { SimulationTournament } from '../domain/simulationTournaments';
@@ -1927,6 +1927,7 @@ export function useBrotherhoodState() {
     targetUid: string,
     kind: CardRatingKind,
     values: CardRatingValues,
+    stars: CardRatingStars,
   ): Promise<boolean> => {
     if (!authUser) return false;
     setCardRatingSaving(true);
@@ -1937,6 +1938,7 @@ export function useBrotherhoodState() {
         targetUid,
         kind,
         values,
+        stars,
       });
       triggerToast('Valutazione carta salvata. Solo la media dei compagni è visibile.');
       return true;

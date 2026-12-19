@@ -7,6 +7,9 @@ import type { Role } from './types.js';
  * Ogni parametro è la media aritmetica arrotondata dei voti
  * ricevuti; overall = media dei sei parametri finali. Senza voti:
  * base provvisoria dal ruolo.
+ * Skill e Piede debole sono votati a stelle intere 0-5: sulla carta
+ * compare la media arrotondata alla mezza stella più vicina. Senza
+ * voti stelle il valore resta null (in attesa), mai inventato.
  * Voti di tipo diverso non entrano nell'aggregato corrente.
  */
 export type PlayerCardTier = 'oro' | 'argento' | 'bronzo' | 'crisi';
@@ -15,6 +18,8 @@ export type OutfieldCardStatKey = 'VEL' | 'TIR' | 'PAS' | 'DRI' | 'DIF' | 'FIS';
 export type GoalkeeperCardStatKey = 'TUF' | 'PRE' | 'RIN' | 'RIF' | 'VEL' | 'POS';
 export type PlayerCardStatKey = OutfieldCardStatKey | GoalkeeperCardStatKey;
 export type CardRatingValues = Partial<Record<PlayerCardStatKey, number>>;
+/** Stelle votate da un compagno: intere da 0 a 5. */
+export interface CardRatingStars { skillStars: number; weakFootStars: number; }
 
 export interface CardRating {
   id: string;
@@ -23,6 +28,9 @@ export interface CardRating {
   targetUid: string;
   kind: CardRatingKind;
   values: CardRatingValues;
+  /** Assenti nelle valutazioni legacy prima delle stelle. */
+  skillStars?: number;
+  weakFootStars?: number;
 }
 export interface PlayerCardStat { key: PlayerCardStatKey; label: string; value: number; }
 export interface PlayerCard {
@@ -33,9 +41,16 @@ export interface PlayerCard {
   tierLabel: string;
   stats: PlayerCardStat[];
   voterCount: number;
+  /** Media stelle arrotondata a 0,5; null se nessuno le ha ancora votate. */
+  skillStars: number | null;
+  weakFootStars: number | null;
+  starVoterCount: number;
+  starsProvisional: boolean;
 }
 export const CARD_RATING_MIN = 40;
 export const CARD_RATING_MAX = 99;
+export const CARD_STARS_MIN = 0;
+export const CARD_STARS_MAX = 5;
 export const OUTFIELD_CARD_STATS: Array<{ key: OutfieldCardStatKey; label: string }> = [
   { key: 'VEL', label: 'Velocità' }, { key: 'TIR', label: 'Tiro' },
   { key: 'PAS', label: 'Passaggio' }, { key: 'DRI', label: 'Dribbling' },
@@ -77,6 +92,28 @@ export function validateCardRatingValues(kind: CardRatingKind, values: CardRatin
   }
   return { ok: true, values: normalized };
 }
+export function isValidCardStarValue(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= CARD_STARS_MIN && value <= CARD_STARS_MAX;
+}
+export function validateCardStars(stars: Partial<CardRatingStars> | null | undefined): { ok: true; stars: CardRatingStars } | { ok: false; error: string } {
+  if (!isValidCardStarValue(stars?.skillStars)) return { ok: false, error: 'Skill Moves: scegli da 0 a 5 stelle.' };
+  if (!isValidCardStarValue(stars?.weakFootStars)) return { ok: false, error: 'Weak Foot: scegli da 0 a 5 stelle.' };
+  return { ok: true, stars: { skillStars: stars.skillStars, weakFootStars: stars.weakFootStars } };
+}
+export function hasCardStars(rating: Pick<CardRating, 'skillStars' | 'weakFootStars'>): boolean {
+  return validateCardStars(rating).ok;
+}
+/** Valutazione completa: 6 parametri validi per il tipo + entrambe le stelle. */
+export function isCompleteCardRating(kind: CardRatingKind, rating: Pick<CardRating, 'kind' | 'values' | 'skillStars' | 'weakFootStars'>): boolean {
+  return rating.kind === kind && validateCardRatingValues(kind, rating.values).ok && hasCardStars(rating);
+}
+/** Media stelle alla mezza stella più vicina (3,25 → 3,5), clamp 0-5. */
+export function roundToHalfStar(mean: number): number {
+  return Math.min(CARD_STARS_MAX, Math.max(CARD_STARS_MIN, Math.round(mean * 2) / 2));
+}
+export function formatCardStars(value: number | null | undefined): string {
+  return value === null || value === undefined ? '—' : value.toFixed(1).replace('.', ',');
+}
 export function canRateCard(voterUid: string | null | undefined, targetUid: string): boolean {
   return Boolean(voterUid && voterUid !== targetUid);
 }
@@ -84,14 +121,22 @@ export function cardRatingId(voterUid: string, targetUid: string): string { retu
 function arithmeticMean(values: number[]): number {
   return values.reduce((sum, value) => sum + value, 0) / values.length;
 }
-export function aggregateCardRatings(kind: CardRatingKind, ratings: readonly CardRating[], targetUid?: string): { values: CardRatingValues; voterCount: number } {
+export function aggregateCardRatings(kind: CardRatingKind, ratings: readonly CardRating[], targetUid?: string): { values: CardRatingValues; voterCount: number; skillStars: number | null; weakFootStars: number | null; starVoterCount: number } {
   const definitions = kind === 'goalkeeper' ? GOALKEEPER_CARD_STATS : OUTFIELD_CARD_STATS;
   const valid = ratings.filter((rating) => rating.kind === kind && rating.voterUid !== rating.targetUid && (!targetUid || rating.targetUid === targetUid) && validateCardRatingValues(kind, rating.values).ok);
   const byVoter = new Map<string, CardRating>();
   valid.forEach((rating) => { if (!byVoter.has(rating.voterUid)) byVoter.set(rating.voterUid, rating); });
   const unique = [...byVoter.values()];
-  if (!unique.length) return { values: {}, voterCount: 0 };
-  return { voterCount: unique.length, values: Object.fromEntries(definitions.map(({ key }) => [key, Math.round(arithmeticMean(unique.map((rating) => rating.values[key] as number)))])) };
+  // Stelle: solo voti con entrambe valide; le legacy senza stelle
+  // contano per i parametri ma non abbassano la media stelle.
+  const starVotes = unique.filter(hasCardStars);
+  const stars = {
+    skillStars: starVotes.length ? roundToHalfStar(arithmeticMean(starVotes.map((rating) => rating.skillStars as number))) : null,
+    weakFootStars: starVotes.length ? roundToHalfStar(arithmeticMean(starVotes.map((rating) => rating.weakFootStars as number))) : null,
+    starVoterCount: starVotes.length,
+  };
+  if (!unique.length) return { values: {}, voterCount: 0, ...stars };
+  return { voterCount: unique.length, ...stars, values: Object.fromEntries(definitions.map(({ key }) => [key, Math.round(arithmeticMean(unique.map((rating) => rating.values[key] as number)))])) };
 }
 export function computePlayerCard(input: { favoriteRoles: Role[]; isFixedGoalkeeper?: boolean; ratings?: readonly CardRating[]; targetUid?: string }): PlayerCard {
   const kind = cardRatingKindForPlayer(input);
@@ -102,5 +147,5 @@ export function computePlayerCard(input: { favoriteRoles: Role[]; isFixedGoalkee
   const stats = definitions.map(({ key, label }) => ({ key, label, value: values[key] ?? 65 }));
   const overall = Math.round(stats.reduce((sum, stat) => sum + stat.value, 0) / stats.length);
   const tier: PlayerCardTier = overall >= 80 ? 'oro' : overall >= 70 ? 'argento' : overall >= 60 ? 'bronzo' : 'crisi';
-  return { kind, overall, provisional, tier, tierLabel: tier === 'oro' ? 'Carta Oro' : tier === 'argento' ? 'Carta Argento' : tier === 'crisi' ? 'Carta Crisi' : 'Carta Bronzo', stats, voterCount: aggregate.voterCount };
+  return { kind, overall, provisional, tier, tierLabel: tier === 'oro' ? 'Carta Oro' : tier === 'argento' ? 'Carta Argento' : tier === 'crisi' ? 'Carta Crisi' : 'Carta Bronzo', stats, voterCount: aggregate.voterCount, skillStars: aggregate.skillStars, weakFootStars: aggregate.weakFootStars, starVoterCount: aggregate.starVoterCount, starsProvisional: aggregate.starVoterCount === 0 };
 }

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Check, Download, MessageCircle, Share2, Trophy } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
+import { StarRating } from '../../components/ui/StarRating';
 import { buildMvpCardModels } from '../../domain/shareMvpCard';
 import type { MatchRecord, Player } from '../../domain/types';
 import { renderMvpCardPng } from '../../infrastructure/share/mvpCardImage';
@@ -99,7 +100,7 @@ export function MvpSpecialCardSection({
       <article
         key={model.playerId}
         className="mvp-special-card relative mx-auto w-full max-w-[380px] overflow-hidden rounded-[34px] border border-amber-200/70 bg-[linear-gradient(155deg,rgba(251,191,36,.46),rgba(8,47,46,.92)_42%,rgba(146,64,14,.52)_74%,rgba(6,45,42,.95))] p-4 text-left shadow-[0_26px_65px_rgba(0,0,0,0.52),inset_0_1px_0_rgba(255,255,255,0.38)] backdrop-blur-xl"
-        aria-label={`Carta speciale MVP della serata di ${model.name}: overall ${model.overallLabel}, voto ${model.voteLabel}, ${model.goals} gol, fantavoto ${model.fantavotoLabel}`}
+        aria-label={`Carta speciale MVP della serata di ${model.name}: overall ${model.overallLabel}, Skill Moves ${model.skillStarsLabel} stelle, Weak Foot ${model.weakFootStarsLabel} stelle, voto ${model.voteLabel}, ${model.goals} gol, fantavoto ${model.fantavotoLabel}`}
       >
         <div className="pointer-events-none absolute -right-14 -top-16 h-48 w-48 rounded-full bg-amber-300/35 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-24 -left-14 h-48 w-48 rounded-full bg-cyan-400/20 blur-3xl" />
@@ -152,6 +153,18 @@ export function MvpSpecialCardSection({
               <span className="text-sm font-black uppercase tracking-wider text-white/90">{stat.key}</span>
             </div>
           ))}
+        </div>
+
+        <div className="relative mx-auto my-3 h-px w-[86%] bg-amber-100/50" />
+        <div className="relative space-y-1.5 px-3">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-[13px] font-bold text-white">Skill Moves</p>
+            <StarRating value={model.skillStars} label="Skill Moves" starClassName="h-[18px] w-[18px]" />
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-[13px] font-bold text-white">Weak Foot</p>
+            <StarRating value={model.weakFootStars} label="Weak Foot (piede debole)" starClassName="h-[18px] w-[18px]" />
+          </div>
         </div>
 
         <div className="relative mt-4 grid grid-cols-3 gap-2 text-center">

@@ -105,6 +105,10 @@ describe('matchSimulator draft', () => {
         tier: 'oro',
         tierLabel: 'Carta Oro',
         voterCount: 3,
+        skillStars: 3.5,
+        weakFootStars: 2.5,
+        starVoterCount: 3,
+        starsProvisional: false,
         stats: [
           { key: 'VEL', label: 'Velocità', value: 90 },
           { key: 'TIR', label: 'Tiro', value: 92 },
@@ -124,6 +128,8 @@ describe('matchSimulator draft', () => {
     expect(outfieldKeeper.stats.POS).toBe(57);
     expect(outfieldKeeper.stats.PRE).toBe(56);
     expect(simulatorStatValue(outfieldKeeper, 'RIF')).toBe(72);
+    expect(outfieldKeeper.skillStars).toBe(3.5);
+    expect(outfieldKeeper.weakFootStars).toBe(2.5);
 
     // Snapshot legacy online/torneo senza parametri da portiere.
     const legacy = normalizeSimulatorStats(

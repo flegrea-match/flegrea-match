@@ -37,6 +37,9 @@ export interface SimulatorPlayer {
   overall: number;
   provisional: boolean;
   stats: Record<string, number>;
+  /** Media stelle carta a 0,5 per il draft; null/assente se in attesa o snapshot legacy. */
+  skillStars?: number | null;
+  weakFootStars?: number | null;
 }
 
 export interface DraftPick {
@@ -375,6 +378,8 @@ export function simulatorPlayerFromCard(
     isFixedGoalkeeper: player.isFixedGoalkeeper,
     overall: card.overall,
     provisional: card.provisional,
+    skillStars: card.skillStars,
+    weakFootStars: card.weakFootStars,
     stats: normalizeSimulatorStats(
       Object.fromEntries(card.stats.map((stat) => [stat.key, stat.value])),
       card.overall,

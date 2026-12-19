@@ -407,7 +407,7 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
                 Valuta tutte le carte per giocare
               </h3>
               <p className="mx-auto mt-1 max-w-sm text-center text-xs leading-relaxed text-slate-300">
-                Per usare il simulatore devi prima valutare i 6 parametri di tutti gli altri membri attivi.
+                Per usare il simulatore devi prima valutare tutti gli altri membri attivi: 6 parametri più Skill e Piede debole a stelle.
                 Appena completi l’ultima carta, il draft si sblocca subito.
               </p>
 

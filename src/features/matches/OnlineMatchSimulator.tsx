@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
+import { StarRating } from '../../components/ui/StarRating';
 import {
   INTERACTIVE_CHOICE_MS,
   SLOT_LABEL,
@@ -739,6 +740,14 @@ export function OnlineMatchSimulator({
                     <span className="block truncate text-[12px] font-black text-white">{player.name}</span>
                     <span className="block truncate text-[10px] font-bold text-slate-400">
                       {player.role} • {chemistryLabel(chemistry)} +{chemistry}
+                    </span>
+                    <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span className="inline-flex items-center gap-1 text-[9px] font-bold text-slate-300">
+                        Skill <StarRating value={player.skillStars ?? null} label="Skill Moves" starClassName="h-3 w-3" />
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[9px] font-bold text-slate-300">
+                        Weak Foot <StarRating value={player.weakFootStars ?? null} label="Weak Foot (piede debole)" starClassName="h-3 w-3" />
+                      </span>
                     </span>
                   </span>
                   <span className="shrink-0 text-[13px] font-black text-amber-200">{player.overall}</span>

@@ -77,6 +77,59 @@ function loadAvatar(url: string): Promise<HTMLImageElement | null> {
   });
 }
 
+function starPath(ctx: CanvasRenderingContext2D, cx: number, cy: number, radius: number) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i += 1) {
+    const angle = -Math.PI / 2 + (i * Math.PI) / 5;
+    const r = i % 2 === 0 ? radius : radius * 0.45;
+    const x = cx + Math.cos(angle) * r;
+    const y = cy + Math.sin(angle) * r;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+}
+
+/** Riga stelle stile FIFA: gialle piene, mezza gialla, vuote lavanda. */
+function drawStarRow(
+  ctx: CanvasRenderingContext2D,
+  label: string,
+  value: number | null,
+  valueLabel: string,
+  baselineY: number,
+) {
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `700 34px ${FONT}`;
+  ctx.fillText(label, 190, baselineY);
+  const cy = baselineY - 12;
+  const radius = 17;
+  for (let index = 0; index < 5; index += 1) {
+    const cx = 585 + index * 42;
+    starPath(ctx, cx, cy, radius);
+    ctx.fillStyle = 'rgba(196,181,253,0.40)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(196,181,253,0.65)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    const fill = value === null ? 0 : Math.min(1, Math.max(0, value - index));
+    if (fill > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(cx - radius, cy - radius, radius * 2 * fill, radius * 2);
+      ctx.clip();
+      starPath(ctx, cx, cy, radius);
+      ctx.fillStyle = '#fde047';
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#fef9c3';
+  ctx.font = `900 32px ${FONT}`;
+  ctx.fillText(valueLabel, 815, baselineY);
+}
+
 function fit(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
   return truncateToWidth(text, maxWidth, (value) => ctx.measureText(value).width);
 }
@@ -204,7 +257,7 @@ export async function renderMvpCardPng(model: MvpCardModel): Promise<Blob> {
     const column = index % 2;
     const row = Math.floor(index / 2);
     const x = column === 0 ? 250 : 610;
-    const y = 824 + row * 66;
+    const y = 812 + row * 56;
     ctx.textAlign = 'right';
     ctx.fillStyle = '#ffffff';
     ctx.font = `900 48px ${FONT}`;
@@ -214,6 +267,10 @@ export async function renderMvpCardPng(model: MvpCardModel): Promise<Blob> {
     ctx.font = `900 34px ${FONT}`;
     ctx.fillText(stat.key, x + 24, y);
   });
+
+  // Stelle Skill Moves / Weak Foot (media a 0,5; — se in attesa).
+  drawStarRow(ctx, 'Skill Moves', model.skillStars, model.skillStarsLabel, 972);
+  drawStarRow(ctx, 'Weak Foot', model.weakFootStars, model.weakFootStarsLabel, 1014);
 
   // Metriche serata.
   const metrics = [

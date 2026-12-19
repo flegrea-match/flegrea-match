@@ -1,5 +1,5 @@
 import { formatFantavoto } from './fantavoto.js';
-import { computePlayerCard, type CardRating, type PlayerCardStat } from './playerCard.js';
+import { computePlayerCard, formatCardStars, type CardRating, type PlayerCardStat } from './playerCard.js';
 import { getMatchMvps } from './playerInsights.js';
 import { buildPagelleShareModel } from './sharePagelle.js';
 import type { MatchRecord, Player, Role } from './types.js';
@@ -27,6 +27,10 @@ export interface MvpCardModel {
   overallProvisional: boolean;
   overallLabel: string;
   stats: PlayerCardStat[];
+  skillStars: number | null;
+  weakFootStars: number | null;
+  skillStarsLabel: string;
+  weakFootStarsLabel: string;
   vote: number;
   voteLabel: string;
   goals: number;
@@ -92,6 +96,10 @@ export function buildMvpCardModels(
       overallProvisional: card.provisional,
       overallLabel,
       stats: card.stats,
+      skillStars: card.skillStars,
+      weakFootStars: card.weakFootStars,
+      skillStarsLabel: formatCardStars(card.skillStars),
+      weakFootStarsLabel: formatCardStars(card.weakFootStars),
       vote: mvp.vote,
       voteLabel,
       goals: row.goals,

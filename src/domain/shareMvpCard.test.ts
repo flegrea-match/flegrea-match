@@ -28,6 +28,11 @@ const players = [player('a', 'Giugnostelia'), player('b', 'Domenico'), player('c
 const ratings: CardRating[] = [{
   id: 'b_a', groupId: 'brotherhood', voterUid: 'b', targetUid: 'a', kind: 'outfield',
   values: { VEL: 80, TIR: 82, PAS: 76, DRI: 84, DIF: 60, FIS: 72 },
+  skillStars: 4, weakFootStars: 3,
+}, {
+  id: 'c_a', groupId: 'brotherhood', voterUid: 'c', targetUid: 'a', kind: 'outfield',
+  values: { VEL: 80, TIR: 82, PAS: 76, DRI: 84, DIF: 60, FIS: 72 },
+  skillStars: 3, weakFootStars: 2,
 }];
 
 describe('carta speciale MVP', () => {
@@ -37,6 +42,7 @@ describe('carta speciale MVP', () => {
       playerId: 'a', name: 'Giugnostelia', overall: 76, overallLabel: '76',
       voteLabel: '7,0', goals: 1, fantavotoLabel: '7,75',
       scoreLine: 'Bianchi 2 — 1 Neri', width: 1080, height: 1350, shared: false,
+      skillStars: 3.5, weakFootStars: 2.5, skillStarsLabel: '3,5', weakFootStarsLabel: '2,5',
     });
     expect(model.fileName).toBe('flegreamatch-mvp-giugnostelia-2026-12-15.png');
     expect(model).not.toHaveProperty('shareText');

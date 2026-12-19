@@ -134,7 +134,12 @@ direttamente la scheda del primo compagno non ancora valutato, poi
 sparisce a completamento), con sei parametri votati dai compagni (movimento
 VEL/TIR/PAS/DRI/DIF/FIS; portiere fisso/POR TUF/PRE/RIN/RIF/VEL/POS),
 media aritmetica arrotondata per parametro, overall media dei sei parametri finali, provvisoria da ruolo
-senza valutazioni e tier oro/argento/bronzo/crisi; squadre
+senza valutazioni e tier oro/argento/bronzo/crisi; in più Skill Moves e
+Weak Foot votati da 0 a 5 stelle intere, media sulla carta arrotondata
+alla mezza stella (gialle piene/mezze, vuote lavanda, in attesa se
+nessuno le ha votate), senza effetto su overall o simulatore; le
+valutazioni legacy senza stelle vanno completate e contano per lo
+sblocco simulatore solo a carta intera; squadre
 equilibrate automatiche 5v5 dal dettaglio partita (anteprima
 Bianchi/Neri con forza media e differenza, conferma di tutti i membri
 prima della fine) e pagella ironica condivisibile a pagelle concluse

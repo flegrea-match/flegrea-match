@@ -19,7 +19,7 @@ import type { FlegreaMatchBackup } from '../../domain/backup';
 import type { AvatarClaim } from '../../domain/avatars';
 import type { PushEventInput, PushStatus } from '../../domain/push';
 import type { BalancedTeamsProposal } from '../../domain/balancedTeams';
-import type { CardRating, CardRatingKind, CardRatingValues } from '../../domain/playerCard';
+import type { CardRating, CardRatingKind, CardRatingStars, CardRatingValues } from '../../domain/playerCard';
 import type { AwardChoices, MatchAwardVote } from '../../domain/awardVotes';
 import type { StoredSimulationResult } from '../../domain/simulationStats';
 import type { SimulationRoom } from '../../domain/simulationRooms';
@@ -420,7 +420,7 @@ export interface BackupRepository {
 export interface CardRatingRepository {
   observeGroupCardRatings(groupId: string, onChange: (ratings: CardRating[]) => void, onError: (error: Error) => void): Unsubscribe;
   /** Crea/modifica solo la propria valutazione verso un altro membro. */
-  saveCardRating(input: { groupId: string; voterUid: string; targetUid: string; kind: CardRatingKind; values: CardRatingValues }): Promise<void>;
+  saveCardRating(input: { groupId: string; voterUid: string; targetUid: string; kind: CardRatingKind; values: CardRatingValues; stars: CardRatingStars }): Promise<void>;
   deleteOwnCardRating(voterUid: string, targetUid: string): Promise<void>;
   /** Solo admin: azzera valutazioni ricevute o date. */
   adminResetCardRatings(filter: { targetUid?: string; voterUid?: string }): Promise<number>;
