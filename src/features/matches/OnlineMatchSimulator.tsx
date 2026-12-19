@@ -342,10 +342,7 @@ export function OnlineMatchSimulator({
       decisions: myRoom.penaltyShootoutDecisions ?? [],
     });
     if (state.decided) return;
-    const decisions = myRoom.penaltyShootoutDecisions ?? [];
-    const startedAt = decisions.length
-      ? decisions[decisions.length - 1].decidedAtMs ?? myRoom.updatedAtMs ?? nowMs
-      : myRoom.updatedAtMs ?? nowMs;
+    const startedAt = state.currentKickStartedAtMs ?? myRoom.updatedAtMs ?? nowMs;
     if (nowMs < startedAt + 30000) return;
     const key = `${myRoom.id}:${state.nextIndex}:${startedAt}`;
     if (autoShootoutAttempted.current.has(key)) return;
@@ -601,9 +598,8 @@ export function OnlineMatchSimulator({
       }
     : null);
   const shootoutDecisions = room.penaltyShootoutDecisions ?? [];
-  const shootoutStartedAtMs = shootoutDecisions.length
-    ? shootoutDecisions[shootoutDecisions.length - 1].decidedAtMs ?? room.updatedAtMs ?? nowMs
-    : room.updatedAtMs ?? nowMs;
+  const shootoutStartedAtMs =
+    interactiveShootout?.currentKickStartedAtMs ?? room.updatedAtMs ?? nowMs;
   const shootoutRemainingMs = interactiveShootout && !interactiveShootout.decided && !legacyShootout
     ? Math.max(0, shootoutStartedAtMs + 30000 - nowMs)
     : 0;
@@ -620,6 +616,23 @@ export function OnlineMatchSimulator({
     lastShootoutDecision?.decidedAtMs &&
     nowMs - lastShootoutDecision.decidedAtMs < 1400,
   );
+  const shootoutRole = interactiveShootout
+    ? uid === interactiveShootout.nextShooterUid
+      ? 'shooter'
+      : uid === interactiveShootout.nextKeeperUid
+        ? 'keeper'
+        : null
+    : null;
+  const ownShootoutDecision = shootoutRole === 'shooter'
+    ? interactiveShootout?.pendingShooterDecision
+    : shootoutRole === 'keeper'
+      ? interactiveShootout?.pendingKeeperDecision
+      : undefined;
+  const opponentShootoutDecision = shootoutRole === 'shooter'
+    ? interactiveShootout?.pendingKeeperDecision
+    : shootoutRole === 'keeper'
+      ? interactiveShootout?.pendingShooterDecision
+      : undefined;
 
   const participantCard = (
     player: Player | undefined,
@@ -902,9 +915,13 @@ export function OnlineMatchSimulator({
                   <p className="mt-0.5 text-[11px] font-semibold leading-snug text-slate-200">
                     {interactiveShootout.decided
                       ? `${friendById.get(interactiveShootout.winnerUid)?.name ?? 'Vincitore'} passa il turno ai rigori.`
-                      : interactiveShootout.nextUid === uid
-                        ? `Tocca a te: ${shootoutShooter?.name ?? 'tiratore'} contro ${shootoutKeeper?.name ?? 'portiere rivale'}. Cambia tiratore o tocca uno dei 6 punti.`
-                        : `${friendById.get(interactiveShootout.nextUid)?.name ?? 'Avversario'} sta scegliendo il rigore: ${shootoutShooter?.name ?? ''} contro ${shootoutKeeper?.name ?? ''}.`}
+                      : ownShootoutDecision
+                        ? `Scelta registrata. Aspetta ${opponent?.name ?? 'l’avversario'}: le scelte restano nascoste fino all’esito.`
+                        : shootoutRole === 'shooter'
+                          ? `Tocca a te tirare: ${shootoutShooter?.name ?? 'tiratore'} contro ${shootoutKeeper?.name ?? 'portiere rivale'}. Cambia tiratore o tocca uno dei 6 punti.`
+                          : shootoutRole === 'keeper'
+                            ? `Tocca a te parare: ${shootoutKeeper?.name ?? 'portiere'} contro ${shootoutShooter?.name ?? 'tiratore rivale'}. Tocca una delle 6 caselle per buttarti.`
+                            : `${shootoutShooter?.name ?? ''} contro ${shootoutKeeper?.name ?? ''}: tiratore e portiere stanno scegliendo.`}
                   </p>
                 </div>
                 {!interactiveShootout.decided && (
@@ -927,23 +944,33 @@ export function OnlineMatchSimulator({
                   keeperSource={roomSourceById.get(showLastShootoutKick && lastShootoutKick ? lastShootoutKick.keeperPlayerId : shootoutKeeper?.id ?? '')}
                   shooterName={showLastShootoutKick && lastShootoutKick ? lastShootoutKick.shooterPlayerName : shootoutShooter?.name ?? 'Tiratore'}
                   shooterSource={roomSourceById.get(showLastShootoutKick && lastShootoutKick ? lastShootoutKick.shooterPlayerId : shootoutShooter?.id ?? '')}
-                  selectedZone={showLastShootoutKick ? lastShootoutKick?.choiceId : undefined}
-                  diveZone={showLastShootoutKick ? lastShootoutKick?.diveZone : undefined}
+                  selectedZone={showLastShootoutKick
+                    ? lastShootoutKick?.choiceId
+                    : shootoutRole === 'shooter'
+                      ? ownShootoutDecision?.choiceId
+                      : undefined}
+                  diveZone={showLastShootoutKick
+                    ? lastShootoutKick?.diveZone
+                    : shootoutRole === 'keeper'
+                      ? ownShootoutDecision?.choiceId
+                      : undefined}
                   shooterBadge={
-                    (showLastShootoutKick ? lastShootoutKick?.uid : interactiveShootout.nextUid) === uid
+                    (showLastShootoutKick ? lastShootoutKick?.uid : interactiveShootout.nextShooterUid) === uid
                       ? 'TU • TIRATORE'
                       : 'AVVERSARIO • TIRATORE'
                   }
                   keeperBadge={
-                    (showLastShootoutKick ? lastShootoutKick?.uid : interactiveShootout.nextUid) === uid
-                      ? 'AVVERSARIO • PORTIERE'
-                      : 'TU • PORTIERE'
+                    (showLastShootoutKick ? lastShootoutKick?.keeperUid : interactiveShootout.nextKeeperUid) === uid
+                      ? 'TU • PORTIERE'
+                      : 'AVVERSARIO • PORTIERE'
                   }
-                  disabled={interactiveShootout.decided || interactiveShootout.nextUid !== uid || showLastShootoutKick}
+                  actionLabel={shootoutRole === 'keeper' ? 'Buttati' : 'Tira'}
+                  disabled={interactiveShootout.decided || !shootoutRole || Boolean(ownShootoutDecision) || showLastShootoutKick}
                   onZone={(zone) => {
                     void handleSubmitPenaltyShootoutDecision(room.id, {
                       choiceId: zone,
-                      playerId: shootoutShooter?.id,
+                      playerId: shootoutRole === 'keeper' ? shootoutKeeper?.id : shootoutShooter?.id,
+                      role: shootoutRole ?? undefined,
                     }).then(() => {
                       setShootoutSelection(null);
                       setShowShootoutPicker(false);
@@ -951,7 +978,12 @@ export function OnlineMatchSimulator({
                   }}
                 />
               </div>
-              {interactiveShootout.nextUid === uid && !interactiveShootout.decided && !showLastShootoutKick && (
+              {!interactiveShootout.decided && !showLastShootoutKick && opponentShootoutDecision && !ownShootoutDecision && (
+                <p className="mt-2 text-center text-[11px] font-bold text-amber-100">
+                  L’avversario ha scelto: tocca a te, la sua scelta resta nascosta.
+                </p>
+              )}
+              {shootoutRole === 'shooter' && !ownShootoutDecision && !interactiveShootout.decided && !showLastShootoutKick && (
                 <button
                   type="button"
                   onClick={() => setShowShootoutPicker((current) => !current)}
@@ -960,7 +992,7 @@ export function OnlineMatchSimulator({
                   Cambia tiratore • {shootoutShooter?.name} • TIR {shootoutShooter ? simulatorStatValue(shootoutShooter, 'TIR') : '—'}
                 </button>
               )}
-              {showShootoutPicker && interactiveShootout.nextSide && interactiveShootout.nextUid === uid && (
+              {showShootoutPicker && interactiveShootout.nextSide && shootoutRole === 'shooter' && !ownShootoutDecision && (
                 <div className="mt-1.5 grid grid-cols-5 gap-1" aria-label="Scegli tiratore rigore spareggio">
                   {picksForSide(room.picks, interactiveShootout.nextSide).map((pick) => {
                     const player = roomPlayersById.get(pick.playerId);

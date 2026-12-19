@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   BarChart3,
   CalendarDays,
+  Clock3,
   LayoutDashboard,
   ClipboardList,
   Download,
@@ -29,6 +30,11 @@ import { isFixedGoalkeeperInGoal } from '../../domain/goalkeeper';
 import { getPlayedPlayerIds } from '../../domain/selection';
 import { isEffectivelyCompleted, isVotingExpired, isVotingOpen } from '../../domain/voting';
 import { selectCanonicalPolls } from '../../domain/polls';
+import {
+  formatLastSeenDateTime,
+  formatLastSeenRelative,
+  sortProfilesByLastSeen,
+} from '../../domain/lastSeen';
 import type { MatchRecord, Player, Role, UserProfile } from '../../domain/types';
 import { PollSection } from '../polls/PollSection';
 import { ResultGoalsSection } from '../matches/ResultGoalsSection';
@@ -45,6 +51,7 @@ const FIREBASE_RULES_URL =
 function MemberCard({ profile }: { profile: UserProfile }) {
   const {
     authUser,
+    now,
     adminSaving,
     handleAdminUpdateProfile,
     handleAdminFreeAvatar,
@@ -82,6 +89,10 @@ function MemberCard({ profile }: { profile: UserProfile }) {
             {profile.suspended ? ' • SOSPESO' : ' • attivo'}
             {profile.avatarUrl ? ' • avatar campione' : ' • iniziale'}
             {profile.isFixedGoalkeeper ? ' • PORTIERE FISSO' : ''}
+          </p>
+          <p className="text-[11px] font-semibold text-cyan-200/80">
+            Ultimo accesso: {formatLastSeenRelative(profile.lastSeenAtMs, now)}
+            {profile.lastSeenAtMs ? ` · ${formatLastSeenDateTime(profile.lastSeenAtMs)}` : ''}
           </p>
         </div>
       </div>
@@ -234,6 +245,65 @@ function MemberCard({ profile }: { profile: UserProfile }) {
         </div>
       )}
     </article>
+  );
+}
+
+function LastAccessList({ profiles, now }: { profiles: UserProfile[]; now: number }) {
+  const sortedProfiles = useMemo(() => sortProfilesByLastSeen(profiles), [profiles]);
+
+  return (
+    <section
+      aria-label="Ultimi accessi utenti"
+      className="space-y-2 rounded-[24px] border border-white/10 bg-white/[0.04] p-3"
+    >
+      <div className="flex items-center justify-between gap-3 px-1">
+        <h4 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-300">
+          <Clock3 className="h-4 w-4 text-cyan-300" /> Ultimi accessi
+        </h4>
+        <span className="text-[11px] font-semibold text-slate-400">
+          {sortedProfiles.length} utenti
+        </span>
+      </div>
+      {sortedProfiles.length === 0 ? (
+        <p className="px-1 py-2 text-xs text-slate-400">Nessun profilo registrato.</p>
+      ) : (
+        <ol className="divide-y divide-white/[0.07]">
+          {sortedProfiles.map((profile) => (
+            <li key={profile.uid} className="flex min-w-0 items-center gap-3 px-1 py-2.5">
+              <PlayerAvatar
+                name={profile.name || '?'}
+                color={profile.avatarGradient}
+                avatarUrl={profile.avatarUrl || undefined}
+                className="h-10 w-10 shrink-0 text-xs"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-extrabold text-white">
+                  {profile.name || 'Profilo incompleto'}
+                  {profile.suspended ? (
+                    <span className="ml-1.5 text-[10px] font-extrabold text-rose-300">SOSPESO</span>
+                  ) : null}
+                </p>
+                <p className="truncate text-[11px] text-slate-400">
+                  {profile.email || 'Email non presente'}
+                </p>
+              </div>
+              <div className="shrink-0 text-right">
+                <p className="text-[11px] font-extrabold text-cyan-100">
+                  {formatLastSeenRelative(profile.lastSeenAtMs, now)}
+                </p>
+                <p className="mt-0.5 whitespace-nowrap text-[10px] font-semibold text-slate-400">
+                  {formatLastSeenDateTime(profile.lastSeenAtMs)}
+                </p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+      <p className="px-1 text-[10px] leading-relaxed text-slate-500">
+        Orario Europe/Rome. L’accesso viene registrato a login/apertura e
+        aggiornato al massimo ogni 5 minuti.
+      </p>
+    </section>
   );
 }
 
@@ -868,6 +938,8 @@ export function AdminSection() {
             sicuro: contiene email e voti, non condividerla nel gruppo. Non
             include password né notifiche push, che si ricreano a mano.
           </p>
+
+          <LastAccessList profiles={allProfiles} now={now} />
 
           <div className="space-y-2">
             <h4 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-300">

@@ -9,7 +9,9 @@ import {
   autoInteractiveChoice,
   interactivePlaybackState,
   penaltyKeeperDiveZone,
+  penaltyShooterZone,
   penaltyZonesAdjacent,
+  resolvePenaltyOutcome,
   planInteractiveMoments,
   resolvePenaltyDiveZone,
   assignBestSlots,
@@ -418,25 +420,103 @@ describe('momenti interattivi', () => {
       expect(moment.title).toContain(`${moment.minute}'`);
       expect(moment.description).toContain(moment.playerName);
       expect(moment.description.length).toBeGreaterThan(35);
-      expect(moment.choices).toHaveLength(moment.kind === 'penalty' ? 6 : 3);
+      expect(moment.choices).toHaveLength(moment.kind === 'penalty' || moment.kind === 'penaltyKeeper' ? 6 : 3);
       expect(moment.choices.map((choice) => `${choice.label} ${choice.hint}`).join(' ')).not.toMatch(/%|corretta|giusta/i);
     });
     const kinds = new Set(moments.map((moment) => moment.kind));
-    expect(kinds.has('attack') || kinds.has('penalty')).toBe(true);
+    expect(kinds.has('attack') || kinds.has('penalty') || kinds.has('penaltyKeeper')).toBe(true);
   });
 
-  it('rigore raro e non garantito, con esattamente sei zone', () => {
+  it('rigore circa 27% e non garantito, da tiratore o portiere con sei zone', () => {
     let penalties = 0;
-    for (let seed = 1; seed <= 1000; seed += 1) {
+    let shooterPenalties = 0;
+    let keeperPenalties = 0;
+    for (let seed = 1; seed <= 4000; seed += 1) {
       const moments = planInteractiveMoments({ bianchi, neri, players: pool, seed, preferredPenaltySide: 'bianchi' });
-      penalties += moments.filter((moment) => moment.kind === 'penalty').length;
-      moments.filter((moment) => moment.kind === 'penalty').forEach((moment) => {
+      const penaltyMoments = moments.filter(
+        (moment) => moment.kind === 'penalty' || moment.kind === 'penaltyKeeper',
+      );
+      penalties += penaltyMoments.length;
+      shooterPenalties += penaltyMoments.filter((moment) => moment.kind === 'penalty').length;
+      keeperPenalties += penaltyMoments.filter((moment) => moment.kind === 'penaltyKeeper').length;
+      penaltyMoments.forEach((moment) => {
         expect(moment.side).toBe('bianchi');
         expect(moment.choices.map((choice) => choice.id)).toEqual([...PENALTY_ZONES]);
+        if (moment.kind === 'penaltyKeeper') {
+          expect(moment.slot).toBe('POR');
+          expect(moment.playerId).toBe('p1');
+          expect(['p7', 'p8', 'p9', 'p10']).toContain(moment.opponentPlayerId);
+        }
       });
     }
-    expect(penalties).toBeGreaterThan(120);
-    expect(penalties).toBeLessThan(330);
+    expect(penalties / 4000).toBeGreaterThan(0.24);
+    expect(penalties / 4000).toBeLessThan(0.3);
+    expect(shooterPenalties).toBeGreaterThan(350);
+    expect(keeperPenalties).toBeGreaterThan(350);
+  });
+
+  it('rigore avversario: utente portiere sceglie tuffo e telecronaca attribuisce esito', () => {
+    let checked = false;
+    for (let seed = 1; seed <= 1000 && !checked; seed += 1) {
+      const moments = planInteractiveMoments({ bianchi, neri, players: pool, seed, preferredPenaltySide: 'bianchi' });
+      const penalty = moments.find((moment) => moment.kind === 'penaltyKeeper');
+      if (!penalty) continue;
+      const result = simulateMatch({
+        bianchi,
+        neri,
+        players: pool,
+        seed,
+        preferredPenaltySide: 'bianchi',
+        interactiveDecisions: [{ momentId: penalty.id, choiceId: 'penalty-bottom-left' }],
+      });
+      const event = result.events.find((item) => item.momentId === penalty.id);
+      expect(event?.text).toContain('Scelta: Tuffo basso sinistra.');
+      expect(event?.text).toContain(pool[0].name);
+      expect(event?.text).toContain(penalty.opponentPlayerName);
+      if (event?.type === 'save') {
+        expect(event.playerId).toBe('p1');
+        expect(event.side).toBe('bianchi');
+        expect(event.secondaryPlayerId).toBe(penalty.opponentPlayerId);
+      }
+      if (event?.type === 'goal') {
+        expect(event.playerId).toBe(penalty.opponentPlayerId);
+        expect(event.side).toBe('neri');
+        expect(event.secondaryPlayerId).toBe('p1');
+      }
+      checked = true;
+    }
+    expect(checked).toBe(true);
+  });
+
+  it('distribuzione rigore: parata media circa 33% da tiratore e da portiere', () => {
+    const shooter = { ...pool[4], overall: 75, stats: { ...pool[4].stats, TIR: 75 } };
+    const keeper = { ...pool[0], overall: 72, stats: { ...pool[0].stats, RIF: 72, POS: 72, PRE: 72 } };
+    for (const mode of ['shooter', 'keeper'] as const) {
+      const counts = { goal: 0, saved: 0, missed: 0 };
+      let total = 0;
+      for (let seed = 1; seed <= 8000; seed += 1) {
+        for (const zone of PENALTY_ZONES) {
+          const outcome = mode === 'shooter'
+            ? resolvePenaltyOutcome({ seed, momentId: 'moment-2', zone, shooter, keeper })
+            : resolvePenaltyOutcome({
+                seed,
+                momentId: 'moment-2',
+                zone: penaltyShooterZone(seed, 'moment-2', shooter),
+                shooter,
+                keeper,
+                diveZone: zone,
+              });
+          counts[outcome] += 1;
+          total += 1;
+        }
+      }
+      expect(counts.saved / total).toBeGreaterThan(0.29);
+      expect(counts.saved / total).toBeLessThan(0.38);
+      expect(counts.goal / total).toBeGreaterThan(0.52);
+      expect(counts.goal / total).toBeLessThan(0.68);
+      expect(counts.missed / total).toBeGreaterThan(0.04);
+      expect(counts.missed / total).toBeLessThan(0.11);
+    }
   });
 
   it('determinismo seed+scelte e nessuna scelta garantisce sempre gol', () => {
@@ -784,7 +864,7 @@ describe('bilanciamento esiti interattivi', () => {
           if (event.type === 'goal' && event.side === moment.side) current.goal += 1;
           if (event.type === 'goal' && event.side !== moment.side) current.negative += 1;
           const positive =
-            moment.kind === 'defence' || moment.kind === 'goalkeeper'
+            moment.kind === 'defence' || moment.kind === 'goalkeeper' || moment.kind === 'penaltyKeeper'
               ? !(event.type === 'goal' && event.side !== moment.side)
               : (event.type === 'goal' && event.side === moment.side) ||
                 event.type === 'save' ||
@@ -816,8 +896,16 @@ describe('bilanciamento esiti interattivi', () => {
       .map(([, stat]) => stat);
     const penaltyTotal = penaltyStats.reduce((sum, stat) => sum + stat.total, 0);
     const penaltyGoals = penaltyStats.reduce((sum, stat) => sum + stat.goal, 0);
-    expect(penaltyGoals / penaltyTotal).toBeGreaterThan(0.52);
-    expect(penaltyGoals / penaltyTotal).toBeLessThan(0.86);
+    expect(penaltyGoals / penaltyTotal).toBeGreaterThan(0.48);
+    expect(penaltyGoals / penaltyTotal).toBeLessThan(0.72);
+    const keeperPenaltyStats = [...counts.entries()]
+      .filter(([key]) => key.startsWith('penaltyKeeper:'))
+      .map(([, stat]) => stat);
+    const keeperPenaltyTotal = keeperPenaltyStats.reduce((sum, stat) => sum + stat.total, 0);
+    const keeperPenaltyPositive = keeperPenaltyStats.reduce((sum, stat) => sum + stat.positive, 0);
+    expect(keeperPenaltyTotal).toBeGreaterThan(0);
+    expect(keeperPenaltyPositive / keeperPenaltyTotal).toBeGreaterThan(0.3);
+    expect(keeperPenaltyPositive / keeperPenaltyTotal).toBeLessThan(0.48);
   });
 });
 

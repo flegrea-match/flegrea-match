@@ -18,6 +18,7 @@ import { AVATAR_GRADIENTS, DEFAULT_MATCH_LOCATION, DEFAULT_VOTE, FIVE_A_SIDE_LOC
 import { defaultPricePerPerson, isKnownFiveASideLocation } from '../domain/locations';
 import { canEnterResult, formatMatchDateLabel, isAdminEmail } from '../domain/matchManagement';
 import { canEditYoutubeLinks } from '../domain/youtubeLinks';
+import { shouldRecordLastSeen } from '../domain/lastSeen';
 import {
   canVoteInMatch,
   getDerivedMatchState,
@@ -124,6 +125,7 @@ export function useBrotherhoodState() {
   const [avatarGradient, setAvatarGradient] = useState<string>(AVATAR_GRADIENTS[0]);
   const [profileSaving, setProfileSaving] = useState(false);
   const hydratedProfileUid = useRef<string | null>(null);
+  const lastSeenAttemptByUid = useRef<Record<string, number>>({});
 
   const [rawPlayers, setRawPlayers] = useState<Player[]>([]);
   const [avatarClaims, setAvatarClaims] = useState<AvatarClaim[]>([]);
@@ -254,6 +256,40 @@ export function useBrotherhoodState() {
 
   const isAdminUser = isAdminEmail(authUser?.email);
   const isSuspended = Boolean(profile?.suspended && !isAdminUser);
+  const profileUid = profile?.uid;
+  const profileLastSeenAtMs = profile?.lastSeenAtMs;
+
+  // Ultimo accesso per il Pannello admin: login/apertura e ritorno
+  // in primo piano, con throttle di 5 minuti lato client. Non è un
+  // heartbeat continuo mentre l'app resta aperta.
+  useEffect(() => {
+    if (!authUid || !profileReady || profileUid !== authUid) return undefined;
+    const recordLastSeen = () => {
+      if (document.visibilityState !== 'visible') return;
+      const nowMs = Date.now();
+      if (
+        !shouldRecordLastSeen({
+          lastSeenAtMs: profileLastSeenAtMs,
+          lastAttemptAtMs: lastSeenAttemptByUid.current[authUid],
+          nowMs,
+        })
+      ) {
+        return;
+      }
+      lastSeenAttemptByUid.current[authUid] = nowMs;
+      void repositories.profiles.recordLastSeen(authUid).catch(() => undefined);
+    };
+    const recordWhenVisible = () => {
+      if (document.visibilityState === 'visible') recordLastSeen();
+    };
+    recordLastSeen();
+    document.addEventListener('visibilitychange', recordWhenVisible);
+    window.addEventListener('focus', recordLastSeen);
+    return () => {
+      document.removeEventListener('visibilitychange', recordWhenVisible);
+      window.removeEventListener('focus', recordLastSeen);
+    };
+  }, [authUid, profileLastSeenAtMs, profileReady, profileUid]);
 
   useEffect(() => {
     if (!authUid || isSuspended) return undefined;
@@ -2182,7 +2218,12 @@ export function useBrotherhoodState() {
   const handleSubmitPenaltyShootoutDecision = useCallback(
     async (
       roomId: string,
-      input: { choiceId: InteractiveChoiceId; playerId?: string; auto?: boolean },
+      input: {
+        choiceId: InteractiveChoiceId;
+        playerId?: string;
+        auto?: boolean;
+        role?: 'shooter' | 'keeper';
+      },
     ) => {
       if (!authUid) return false;
       return repositories.simulations.submitPenaltyShootoutDecision(roomId, authUid, input);

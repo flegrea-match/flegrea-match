@@ -179,7 +179,7 @@ export interface SimulationResult {
 }
 
 
-export type InteractiveMomentKind = 'attack' | 'defence' | 'goalkeeper' | 'penalty';
+export type InteractiveMomentKind = 'attack' | 'defence' | 'goalkeeper' | 'penalty' | 'penaltyKeeper';
 export type InteractiveChoiceId =
   | 'shoot' | 'pass' | 'dribble'
   | 'press' | 'delay' | 'slide'
@@ -271,6 +271,14 @@ const INTERACTIVE_CHOICES: Record<InteractiveMomentKind, InteractiveChoice[]> = 
     { id: 'penalty-bottom-left', label: 'Basso sinistra', hint: 'Rasoterra angolato, il portiere può arrivarci' },
     { id: 'penalty-bottom-center', label: 'Basso centro', hint: 'Più controllo, ma il portiere può restare fermo' },
     { id: 'penalty-bottom-right', label: 'Basso destra', hint: 'Rasoterra angolato, il portiere può arrivarci' },
+  ],
+  penaltyKeeper: [
+    { id: 'penalty-top-left', label: 'Tuffo alto sinistra', hint: 'Copri l’angolo alto' },
+    { id: 'penalty-top-center', label: 'Resta alto centro', hint: 'Copri il cucchiaio centrale' },
+    { id: 'penalty-top-right', label: 'Tuffo alto destra', hint: 'Copri l’angolo alto' },
+    { id: 'penalty-bottom-left', label: 'Tuffo basso sinistra', hint: 'Copri il rasoterra angolato' },
+    { id: 'penalty-bottom-center', label: 'Resta basso centro', hint: 'Copri il tiro centrale' },
+    { id: 'penalty-bottom-right', label: 'Tuffo basso destra', hint: 'Copri il rasoterra angolato' },
   ],
 };
 
@@ -870,10 +878,10 @@ export function resolvePenaltyDiveZone(input: {
   const presence = stat(input.keeper, 'PRE', input.keeper.overall);
   const shooterSkill = stat(input.shooter, 'TIR');
   const readProbability = Math.min(
-    0.42,
+    0.52,
     Math.max(
       0.04,
-      0.16 +
+      0.19 +
         (reflexes - 70) * 0.004 +
         (positioning - 70) * 0.003 +
         (presence - 70) * 0.0015 -
@@ -915,6 +923,35 @@ export function penaltyZonesAdjacent(a: InteractiveChoiceId, b: InteractiveChoic
   return Math.abs(first.x - second.x) + Math.abs(first.y - second.y) === 1;
 }
 
+/** Zona nascosta del tiratore quando a decidere è il portiere. */
+export function penaltyShooterZone(
+  seed: number,
+  momentId: string,
+  shooter?: SimulatorPlayer,
+): InteractiveChoiceId {
+  const roll = hashUnit(`${seed}:${momentId}:shooter-zone`);
+  const shooting = shooter ? stat(shooter, 'TIR') : 70;
+  // TIR alto cerca più spesso angoli e zone alte; TIR basso resta
+  // più centrale/basso. La zona resta nascosta finché il portiere sceglie.
+  const cornerBoost = Math.max(-0.035, Math.min(0.055, (shooting - 70) * 0.0018));
+  const topBoost = Math.max(-0.03, Math.min(0.05, (shooting - 70) * 0.0015));
+  const weights = [
+    0.15 + cornerBoost + topBoost,
+    0.07 - cornerBoost * 0.5 + topBoost * 0.5,
+    0.15 + cornerBoost + topBoost,
+    0.23 + cornerBoost - topBoost,
+    0.17 - cornerBoost - topBoost * 0.5,
+    0.23 + cornerBoost - topBoost,
+  ].map((weight) => Math.max(0.03, weight));
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  let cursor = roll * total;
+  for (let index = 0; index < PENALTY_ZONES.length; index += 1) {
+    cursor -= weights[index];
+    if (cursor <= 0) return PENALTY_ZONES[index];
+  }
+  return PENALTY_ZONES[PENALTY_ZONES.length - 1];
+}
+
 export function resolvePenaltyOutcome(input: {
   seed: number;
   momentId: string;
@@ -922,8 +959,10 @@ export function resolvePenaltyOutcome(input: {
   shooter: SimulatorPlayer;
   keeper: SimulatorPlayer;
   chemistry?: number;
+  /** Tuffo scelto dall’utente/portiere: se presente non viene ricalcolato. */
+  diveZone?: InteractiveChoiceId;
 }): 'goal' | 'saved' | 'missed' {
-  const diveZone = resolvePenaltyDiveZone({
+  const diveZone = input.diveZone ?? resolvePenaltyDiveZone({
     seed: input.seed,
     momentId: input.momentId,
     shooterZone: input.zone,
@@ -945,12 +984,12 @@ export function resolvePenaltyOutcome(input: {
     0.3,
   );
   const saveProbability = clamp(
-    (sameZone ? 0.46 : adjacent ? 0.18 : 0.045) +
+    (sameZone ? 0.72 : adjacent ? 0.36 : 0.11) +
       (stat(input.keeper, 'RIF', input.keeper.overall) - 70) * 0.003 +
       (stat(input.keeper, 'PRE', input.keeper.overall) - 70) * 0.0018 -
       (stat(input.shooter, 'TIR') - 70) * 0.002,
-    0.04,
-    0.78,
+    0.05,
+    0.88,
   );
   return roll < missProbability
     ? 'missed'
@@ -985,6 +1024,16 @@ function interactiveDescription(input: {
   random: () => number;
 }): { title: string; description: string } {
   const { kind, minute, protagonist, opponent, teammate, random } = input;
+  if (kind === 'penaltyKeeper') {
+    return {
+      title: `Rigore avversario al ${minute}'`,
+      description: pickText([
+        `Rigore per gli avversari: ${opponent.name} è sul dischetto e ${protagonist.name} deve decidere dove buttarsi. Tocca una delle sei caselle della porta.`,
+        `${opponent.name} sistema il pallone sul dischetto. ${protagonist.name} lo guarda dalla linea: scegli tu la casella del tuffo.`,
+        `Fallo in area e rigore avversario al ${minute}'. ${protagonist.name} resta in porta contro ${opponent.name}: dove si butta?`,
+      ], random),
+    };
+  }
   if (kind === 'penalty') {
     return {
       title: `Rigore al ${minute}'`,
@@ -1050,7 +1099,7 @@ export function planInteractiveMoments(input: {
   // Il rigore è un evento raro generato da un fallo in area:
   // non compare in ogni partita simulata.
   const kinds = shuffled<InteractiveMomentKind>(
-    random() < 0.22
+    random() < 0.27
       ? ['penalty', 'attack', 'defence', 'goalkeeper']
       : ['attack', 'defence', 'goalkeeper', 'attack'],
     random,
@@ -1065,12 +1114,16 @@ export function planInteractiveMoments(input: {
   const baseMinutes = [14, 34, 56, 76];
   const usedProtagonists = new Set<string>();
 
-  return kinds.map((kind, index) => {
+  return kinds.map((plannedKind, index) => {
+    // Il rigore raro può essere vissuto da tiratore o da portiere:
+    // side resta sempre la squadra che deve decidere nel popup.
+    const kind: InteractiveMomentKind =
+      plannedKind === 'penalty' && random() < 0.5 ? 'penaltyKeeper' : plannedKind;
     const side = sides[index];
     const other: SimulationSide = side === 'bianchi' ? 'neri' : 'bianchi';
     const minute = baseMinutes[index] + Math.floor(random() * 5) - 2;
     const protagonistEntry =
-      kind === 'goalkeeper'
+      kind === 'goalkeeper' || kind === 'penaltyKeeper'
         ? placed[side].find((entry) => entry.slot === 'POR') ?? placed[side][0]
         : pickWeightedEntry(
             placed[side],
@@ -1087,9 +1140,12 @@ export function planInteractiveMoments(input: {
       kind === 'penalty'
         ? placed[other].find((entry) => entry.slot === 'POR') ?? placed[other][0]
         : pickWeightedEntry(
-            placed[other],
+            kind === 'penaltyKeeper'
+              ? placed[other].filter((entry) => entry.slot !== 'POR')
+              : placed[other],
             (entry) => {
               if (kind === 'attack') return entry.slot === 'DIF' ? 5 : entry.slot === 'CEN' ? 3 : entry.slot === 'POR' ? 1.4 : 1;
+              if (kind === 'penaltyKeeper') return shooterWeight(entry.player, entry.slot) + stat(entry.player, 'TIR') / 35;
               return shooterWeight(entry.player, entry.slot);
             },
             random,
@@ -1160,6 +1216,8 @@ export function autoInteractiveChoice(input: {
     scores.set('rush', stat(protagonist, 'PRE', protagonist.overall) * 0.62 + stat(protagonist, 'VEL', 60) * 0.38 + jitter('rush'));
     scores.set('stay', stat(protagonist, 'RIF', protagonist.overall) * 0.62 + stat(protagonist, 'POS', protagonist.overall) * 0.42 + jitter('stay'));
     scores.set('guess', stat(protagonist, 'RIF', protagonist.overall) * 0.72 + jitter('guess'));
+  } else if (moment.kind === 'penaltyKeeper') {
+    return penaltyKeeperDiveZone(seed, moment.id, protagonist);
   } else {
     // Scadenza rigore: zona casuale ponderata deterministica,
     // non la zona apparentemente migliore.
@@ -1648,7 +1706,7 @@ export function simulateMatch(input: {
       const secondaryLabel =
         scorer.id !== protagonist.id && scorer.id !== opponent.id
           ? 'Assist di'
-          : moment.kind === 'penalty' || moment.kind === 'goalkeeper'
+          : moment.kind === 'penalty' || moment.kind === 'penaltyKeeper' || moment.kind === 'goalkeeper'
             ? 'Portiere battuto:'
             : 'Difensore superato:';
       rawEvents.push({
@@ -1753,6 +1811,50 @@ export function simulateMatch(input: {
           protagonist,
           moment.side,
           `GOL ${moment.side === 'bianchi' ? 'Bianchi' : 'Neri'}! ${protagonist.name} trasforma il rigore calciando ${zoneLabel}, ${keeper.name} non ci arriva.`,
+        );
+      }
+      return;
+    }
+
+    if (moment.kind === 'penaltyKeeper') {
+      const keeper = protagonist;
+      const shooter = opponent;
+      const diveZone = decision.choiceId;
+      const diveLabel = choice.label.toLowerCase();
+      const shooterZone = penaltyShooterZone(input.seed, moment.id, shooter);
+      const shooterZoneLabel =
+        interactiveChoicesForKind('penalty').find((item) => item.id === shooterZone)?.label.toLowerCase() ??
+        shooterZone;
+      const outcome = resolvePenaltyOutcome({
+        seed: input.seed,
+        momentId: moment.id,
+        zone: shooterZone,
+        shooter,
+        keeper,
+        diveZone,
+      });
+      if (outcome === 'missed') {
+        stats[otherSide].shots += 1;
+        registerChance(
+          shooter,
+          otherSide,
+          `${shooter.name} calcia ${shooterZoneLabel} mentre ${keeper.name} si butta ${diveLabel.replace('tuffo ', '')}: palla fuori! Rigore avversario sbagliato.`,
+          -0.42,
+        );
+      } else if (outcome === 'saved') {
+        registerSave(
+          keeper,
+          moment.side,
+          shooter,
+          otherSide,
+          `${keeper.name} si butta ${diveLabel.replace('tuffo ', '')} e para il rigore di ${shooter.name}!`,
+        );
+        addPerformance(shooter.id, -0.3);
+      } else {
+        registerGoal(
+          shooter,
+          otherSide,
+          `GOL ${otherSide === 'bianchi' ? 'Bianchi' : 'Neri'}! ${shooter.name} trasforma il rigore calciando ${shooterZoneLabel}; ${keeper.name} si era buttato ${diveLabel.replace('tuffo ', '')}.`,
         );
       }
       return;

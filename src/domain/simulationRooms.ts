@@ -41,7 +41,9 @@ export interface PenaltyShootoutDecision {
   uid: string;
   side: SimulationSide;
   choiceId: InteractiveChoiceId;
-  /** Tiratore scelto tra i 5 della propria squadra. */
+  /** Assente nelle decisioni legacy: vale come scelta del tiratore. */
+  role?: 'shooter' | 'keeper';
+  /** Tiratore scelto oppure portiere che si butta, secondo role. */
   playerId: string;
   auto?: boolean;
   decidedAtMs?: number;

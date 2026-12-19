@@ -121,6 +121,7 @@ import {
   autoInteractiveChoice,
   interactiveChoicesForKind,
   normalizeSimulatorStats,
+  penaltyKeeperDiveZone,
   planInteractiveMoments,
   simulateMatch,
   type InteractiveChoiceId,
@@ -404,6 +405,7 @@ function mapProfile(uid: string, data: DocumentData): UserProfile {
     isProfileCompleted: data.isProfileCompleted === true,
     suspended: data.suspended === true,
     isFixedGoalkeeper: data.isFixedGoalkeeper === true,
+    lastSeenAtMs: timestampMs(data.lastSeenAt),
   };
 }
 
@@ -613,6 +615,7 @@ function mapPenaltyShootoutDecision(value: unknown): PenaltyShootoutDecision | n
     uid,
     side,
     choiceId,
+    role: data.role === 'keeper' ? 'keeper' : data.role === 'shooter' ? 'shooter' : undefined,
     playerId,
     auto: data.auto === true,
     decidedAtMs: timestampMs(data.decidedAt) ?? (numberValue(data.decidedAtMs) || undefined),
@@ -729,6 +732,7 @@ function simulationRoomData(room: SimulationRoom): Record<string, unknown> {
       uid: decision.uid,
       side: decision.side,
       choiceId: decision.choiceId,
+      role: decision.role ?? '',
       playerId: decision.playerId,
       auto: decision.auto === true,
       decidedAt: decision.decidedAtMs ? Timestamp.fromMillis(decision.decidedAtMs) : null,
@@ -1401,6 +1405,11 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
               ...(profileSnapshot.exists() && profileSnapshot.data().createdAt
                 ? {}
                 : { createdAt: serverTimestamp() }),
+              // Primo salvataggio/onboarding = primo accesso registrato;
+              // le modifiche successive non riscrivono lastSeenAt.
+              ...(profileSnapshot.exists() && profileSnapshot.data().lastSeenAt
+                ? {}
+                : { lastSeenAt: serverTimestamp() }),
               updatedAt: serverTimestamp(),
             },
             { merge: true },
@@ -1458,6 +1467,16 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             updatedAt: serverTimestamp(),
           });
           return 'claimed' as const;
+        });
+      },
+
+      async recordLastSeen(uid) {
+        const actor = await currentActor();
+        if (actor.uid !== uid) {
+          throw new Error('Puoi registrare solo il tuo ultimo accesso.');
+        }
+        await updateDoc(doc(getFirebaseDb(), 'users', uid), {
+          lastSeenAt: serverTimestamp(),
         });
       },
 
@@ -4933,67 +4952,96 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             decisions,
           });
           if (state.decided || !state.nextUid || !state.nextSide) return false;
-          const lastDecisionAtMs = decisions.length
-            ? decisions[decisions.length - 1].decidedAtMs ?? room.updatedAtMs ?? nowMs
-            : room.updatedAtMs ?? nowMs;
-          const deadlineMs = lastDecisionAtMs + SIMULATION_PENALTY_SHOOTOUT_CHOICE_MS;
-          let choiceId = input.choiceId;
-          let playerId = input.playerId;
+          const kickStartedAtMs =
+            state.currentKickStartedAtMs ?? room.updatedAtMs ?? nowMs;
+          const deadlineMs = kickStartedAtMs + SIMULATION_PENALTY_SHOOTOUT_CHOICE_MS;
+          const shooter = room.poolPlayers.find(
+            (player) => player.id === state.defaultShooterPlayerId,
+          );
+          const keeper = room.poolPlayers.find((player) => player.id === state.keeperPlayerId);
+          if (!shooter || !keeper) return false;
+          const nextSide = state.nextSide;
+          const additions: PenaltyShootoutDecision[] = [];
+          const addShooterDecision = (choiceId: InteractiveChoiceId, playerId: string, auto: boolean) => {
+            if (state.pendingShooterDecision) return;
+            additions.push({
+              index: state.nextIndex,
+              uid: state.nextShooterUid,
+              side: nextSide,
+              choiceId,
+              role: 'shooter',
+              playerId,
+              auto,
+              decidedAtMs: nowMs,
+            });
+          };
+          const addKeeperDecision = (choiceId: InteractiveChoiceId, auto: boolean) => {
+            if (state.pendingKeeperDecision) return;
+            additions.push({
+              index: state.nextIndex,
+              uid: state.nextKeeperUid,
+              side: nextSide,
+              choiceId,
+              role: 'keeper',
+              playerId: keeper.id,
+              auto,
+              decidedAtMs: nowMs,
+            });
+          };
           if (input.auto) {
             if (nowMs < deadlineMs) return false;
-            const shooter = room.poolPlayers.find(
-              (player) => player.id === state.defaultShooterPlayerId,
-            );
-            const keeper = room.poolPlayers.find((player) => player.id === state.keeperPlayerId);
-            if (!shooter || !keeper) return false;
-            const moment = {
-              id: `shootout-${state.nextIndex}`,
-              index: state.nextIndex,
-              minute: 90,
-              side: state.nextSide,
-              kind: 'penalty' as const,
-              playerId: shooter.id,
-              playerName: shooter.name,
-              slot: 'ATT' as const,
-              opponentPlayerId: keeper.id,
-              opponentPlayerName: keeper.name,
-              title: 'Rigore spareggio',
-              description: '',
-              choices: interactiveChoicesForKind('penalty'),
-            };
-            choiceId = autoInteractiveChoice({
-              moment,
-              protagonist: shooter,
-              opponent: keeper,
-              seed: room.seed,
-            });
-            playerId = shooter.id;
+            const roles = input.role ? [input.role] : ['shooter', 'keeper'] as const;
+            for (const role of roles) {
+              if (role === 'shooter') {
+                const moment = {
+                  id: `shootout-${state.nextIndex}`,
+                  index: state.nextIndex,
+                  minute: 90,
+                  side: state.nextSide,
+                  kind: 'penalty' as const,
+                  playerId: shooter.id,
+                  playerName: shooter.name,
+                  slot: 'ATT' as const,
+                  opponentPlayerId: keeper.id,
+                  opponentPlayerName: keeper.name,
+                  title: 'Rigore spareggio',
+                  description: '',
+                  choices: interactiveChoicesForKind('penalty'),
+                };
+                addShooterDecision(
+                  autoInteractiveChoice({ moment, protagonist: shooter, opponent: keeper, seed: room.seed }),
+                  shooter.id,
+                  true,
+                );
+              } else {
+                addKeeperDecision(
+                  penaltyKeeperDiveZone(room.seed, `shootout-${state.nextIndex}`, keeper),
+                  true,
+                );
+              }
+            }
           } else {
-            if (uid !== state.nextUid) return false;
-            if (!PENALTY_ZONES.includes(choiceId)) return false;
-            // Piccola grazia di rete, come per i momenti interattivi.
+            if (!PENALTY_ZONES.includes(input.choiceId)) return false;
             if (nowMs > deadlineMs + 1500) return false;
-            const ownPlayerIds = picksForSide(room.picks, state.nextSide).map((pick) => pick.playerId);
-            if (
-              !playerId ||
-              !ownPlayerIds.includes(playerId) ||
-              state.usedShooterPlayerIds.includes(playerId)
-            ) {
-              playerId = state.defaultShooterPlayerId;
+            if (uid === state.nextShooterUid) {
+              if (state.pendingShooterDecision) return false;
+              const ownPlayerIds = picksForSide(room.picks, state.nextSide).map((pick) => pick.playerId);
+              const playerId =
+                input.playerId &&
+                ownPlayerIds.includes(input.playerId) &&
+                !state.usedShooterPlayerIds.includes(input.playerId)
+                  ? input.playerId
+                  : state.defaultShooterPlayerId;
+              addShooterDecision(input.choiceId, playerId, false);
+            } else if (uid === state.nextKeeperUid) {
+              if (state.pendingKeeperDecision) return false;
+              addKeeperDecision(input.choiceId, false);
+            } else {
+              return false;
             }
           }
-          const nextDecisions: PenaltyShootoutDecision[] = [
-            ...decisions,
-            {
-              index: state.nextIndex,
-              uid: state.nextUid,
-              side: state.nextSide,
-              choiceId,
-              playerId: playerId ?? state.defaultShooterPlayerId,
-              auto: input.auto === true,
-              decidedAtMs: nowMs,
-            },
-          ];
+          if (!additions.length) return false;
+          const nextDecisions: PenaltyShootoutDecision[] = [...decisions, ...additions];
           const nextState = resolveInteractivePenaltyShootout({
             seed: room.seed,
             hostUid: room.hostUid,
