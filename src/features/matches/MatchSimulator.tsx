@@ -387,7 +387,8 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
   );
 
   if (ratingGate) {
-    const progressPercent = Math.round((ratingGate.ratedCount / ratingGate.totalCount) * 100);
+    const progressPercent = Math.round((ratingGate.parameterRatedCount / ratingGate.totalCount) * 100);
+    const onlyStarsPending = ratingGate.parameterMissingPlayers.length === 0 && ratingGate.starsPendingPlayers.length > 0;
     const openNextPlayer = () => {
       setSelectedPlayerId(ratingGate.nextPlayer.id);
       setActiveTab('stats');
@@ -404,27 +405,28 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
                 <Lock className="h-6 w-6" />
               </span>
               <h3 className="mt-3 text-center text-base font-black text-white">
-                Valuta tutte le carte per giocare
+                {onlyStarsPending ? 'Aggiungi le stelle per giocare' : 'Valuta tutte le carte per giocare'}
               </h3>
               <p className="mx-auto mt-1 max-w-sm text-center text-xs leading-relaxed text-slate-300">
-                Per usare il simulatore devi prima valutare tutti gli altri membri attivi: 6 parametri più Skill e Piede debole a stelle.
-                Appena completi l’ultima carta, il draft si sblocca subito.
+                {onlyStarsPending
+                  ? 'Overall e parametri sono già votati: mancano solo Skill Moves e Weak Foot a stelle. Appena le aggiungi a tutti, il draft si sblocca subito.'
+                  : 'Per usare il simulatore devi prima valutare tutti gli altri membri attivi: 6 parametri più Skill e Piede debole a stelle. Appena completi l’ultima carta, il draft si sblocca subito.'}
               </p>
 
               <div className="mt-4 rounded-2xl bg-black/25 p-3">
                 <div className="flex items-baseline justify-between gap-2">
-                  <span className="text-xs font-extrabold text-white">Compagni valutati</span>
+                  <span className="text-xs font-extrabold text-white">Parametri valutati</span>
                   <span className="text-sm font-black tabular-nums text-amber-200">
-                    {ratingGate.ratedCount}/{ratingGate.totalCount}
+                    {ratingGate.parameterRatedCount}/{ratingGate.totalCount}
                   </span>
                 </div>
                 <div
                   className="mt-2 h-2 overflow-hidden rounded-full bg-black/45"
                   role="progressbar"
-                  aria-label={`Compagni valutati ${ratingGate.ratedCount} su ${ratingGate.totalCount}`}
+                  aria-label={`Parametri compagni valutati ${ratingGate.parameterRatedCount} su ${ratingGate.totalCount}; carte complete ${ratingGate.ratedCount} su ${ratingGate.totalCount}`}
                   aria-valuemin={0}
                   aria-valuemax={ratingGate.totalCount}
-                  aria-valuenow={ratingGate.ratedCount}
+                  aria-valuenow={ratingGate.parameterRatedCount}
                 >
                   <div
                     className="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all duration-500"
@@ -432,9 +434,9 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
                   />
                 </div>
                 <p className="mt-2 text-[11px] font-bold text-slate-300">
-                  {ratingGate.remainingCount === 1
-                    ? `Manca solo ${ratingGate.nextPlayer.name}.`
-                    : `Ti mancano ${ratingGate.remainingCount} compagni. Prossimo: ${ratingGate.nextPlayer.name}.`}
+                  {onlyStarsPending
+                    ? `Solo stelle mancanti per ${ratingGate.starsPendingPlayers.length} ${ratingGate.starsPendingPlayers.length === 1 ? 'compagno' : 'compagni'}. Prossimo: ${ratingGate.nextPlayer.name}.`
+                    : `Parametri mancanti: ${ratingGate.parameterMissingPlayers.length}${ratingGate.starsPendingPlayers.length ? ` · solo stelle: ${ratingGate.starsPendingPlayers.length}` : ''}. Prossimo: ${ratingGate.nextPlayer.name}.`}
                 </p>
               </div>
 
@@ -449,7 +451,12 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
                     }`}
                   >
                     <PlayerAvatar name={player.name} color={player.color} avatarUrl={player.avatarUrl} className="h-7 w-7 shrink-0 text-xs" />
-                    <span className="min-w-0 flex-1 break-words text-[12px] font-black leading-tight text-white">{player.name}</span>
+                    <span className="min-w-0 flex-1 break-words text-[12px] font-black leading-tight text-white">
+                      {player.name}
+                      <span className="block text-[9px] font-bold text-slate-400">
+                        {ratingGate.starsPendingPlayers.some((entry) => entry.id === player.id) ? 'Solo stelle' : 'Parametri + stelle'}
+                      </span>
+                    </span>
                     <Star className="h-3.5 w-3.5 shrink-0 text-amber-300" />
                   </div>
                 ))}
@@ -460,7 +467,7 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
                 onClick={openNextPlayer}
                 className="mt-4 flex w-full items-center justify-center gap-1 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 py-3 text-sm font-black text-slate-950 shadow-lg shadow-amber-500/20 active:scale-[0.98]"
               >
-                Valuta ora {ratingGate.nextPlayer.name} <ChevronRight className="h-4 w-4" />
+                {onlyStarsPending ? 'Aggiungi stelle a' : 'Valuta ora'} {ratingGate.nextPlayer.name} <ChevronRight className="h-4 w-4" />
               </button>
               <button
                 type="button"

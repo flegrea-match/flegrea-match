@@ -119,7 +119,7 @@ export const PlayerCard = memo(function PlayerCard({
           : card.provisional
             ? '* Parametri provvisori da ruolo · stelle media dei compagni'
             : card.starsProvisional
-              ? `Media di ${card.voterCount} ${card.voterCount === 1 ? 'valutazione' : 'valutazioni'} · stelle in attesa · voti singoli non mostrati`
+              ? `Overall e parametri già votati · media di ${card.voterCount} ${card.voterCount === 1 ? 'valutazione' : 'valutazioni'} · solo stelle da votare`
               : `Media di ${card.voterCount} ${card.voterCount === 1 ? 'valutazione' : 'valutazioni'} dei compagni · voti singoli non mostrati`}
       </p>
     </div>

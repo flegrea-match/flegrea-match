@@ -585,6 +585,8 @@ service cloud.firestore {
           && validStars();
       }
 
+      // Lettura a TUTTI i membri attivi, non solo admin: serve per
+      // overall/parametri in Classifiche e carte compagni.
       allow read: if isActive();
       allow create, update: if isActive() && validCardRating();
       allow delete: if isAdmin()

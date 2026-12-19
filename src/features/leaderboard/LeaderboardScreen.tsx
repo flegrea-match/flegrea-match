@@ -440,6 +440,9 @@ export function LeaderboardScreen() {
     simulationResults,
     isAdmin,
     handleResetSimulationStats,
+    cardRatingsLoaded,
+    cardRatingsError,
+    retryCardRatings,
   } = useBrotherhood();
   const [leaderboardMode, setLeaderboardMode] = useState<'reali' | 'simulatore'>('reali');
   const [simulationSortBy, setSimulationSortBy] = useState<SimulationSortKey>('mediaFantavoto');
@@ -473,6 +476,22 @@ export function LeaderboardScreen() {
 
   return (
             <div className="space-y-4">
+              {cardRatingsError && (
+                <div role="alert" className="rounded-[24px] border border-rose-300/35 bg-rose-500/15 p-4 text-left">
+                  <p className="text-sm font-black text-rose-100">Overall non caricati</p>
+                  <p className="mt-1 text-xs leading-relaxed text-rose-100/80">
+                    Le valutazioni carta non sono state lette ({cardRatingsError}). Gli overall provvisori qui sotto non sono un reset dei voti.
+                  </p>
+                  <button type="button" onClick={retryCardRatings} className="mt-3 rounded-full bg-rose-200 px-3 py-1.5 text-xs font-black text-rose-950 active:scale-95">
+                    Riprova
+                  </button>
+                </div>
+              )}
+              {!cardRatingsLoaded && !cardRatingsError && (
+                <p className="rounded-[24px] border border-white/10 bg-white/[0.05] p-3 text-center text-xs font-bold text-slate-300">
+                  Caricamento overall e carte…
+                </p>
+              )}
               {/* Intestazione e ordinamento: statistiche sempre su intero storico */}
               <div className="liquid-glass rounded-[30px] p-5">
                 <div className="mb-3">
@@ -778,7 +797,7 @@ export function LeaderboardScreen() {
                                 {player.card.tierLabel.replace('Carta ', '')}
                                 {player.card.provisional
                                   ? ' · provvisoria'
-                                  : ` · ${player.card.voterCount} ${player.card.voterCount === 1 ? 'voto' : 'voti'}`}
+                                  : ` · ${player.card.voterCount} ${player.card.voterCount === 1 ? 'voto' : 'voti'}${player.card.starsProvisional ? ' · stelle da votare' : ''}`}
                               </span>
                             </>
                           ) : (

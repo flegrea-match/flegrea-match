@@ -45,10 +45,13 @@ describe('avviso Home valuta le carte', () => {
   it('mostra progresso e primo compagno non valutato in ordine alfabetico', () => {
     expect(getCardRatingPromptState('me', players, [rating('a')])).toEqual({
       ratedCount: 1,
+      parameterRatedCount: 1,
       totalCount: 3,
       remainingCount: 2,
       nextPlayer: players[1],
       missingPlayers: [players[1], players[3]],
+      parameterMissingPlayers: [players[1], players[3]],
+      starsPendingPlayers: [],
     });
   });
 
@@ -85,6 +88,10 @@ describe('avviso Home valuta le carte', () => {
       rating('c'),
     ]);
     expect(state?.ratedCount).toBe(2);
+    // Parametri/overall già votati per tutti: mancano solo le stelle di Anna.
+    expect(state?.parameterRatedCount).toBe(3);
+    expect(state?.parameterMissingPlayers).toEqual([]);
+    expect(state?.starsPendingPlayers.map((entry) => entry.id)).toEqual(['a']);
     expect(state?.missingPlayers.map((entry) => entry.id)).toEqual(['a']);
   });
 

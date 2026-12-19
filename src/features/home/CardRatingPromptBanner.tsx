@@ -159,8 +159,9 @@ export function CardRatingPromptBanner() {
     );
   }
 
-  const { ratedCount, totalCount } = prompt;
-  const progressPercent = totalCount ? Math.round((ratedCount / totalCount) * 100) : 100;
+  const { ratedCount, parameterRatedCount, totalCount, parameterMissingPlayers, starsPendingPlayers } = prompt;
+  const onlyStarsPending = parameterMissingPlayers.length === 0 && starsPendingPlayers.length > 0;
+  const progressPercent = totalCount ? Math.round((parameterRatedCount / totalCount) * 100) : 100;
 
   const openNextPlayer = () => {
     setSelectedPlayerId(prompt.nextPlayer.id);
@@ -185,27 +186,27 @@ export function CardRatingPromptBanner() {
             </span>
             <div className="min-w-0 flex-1">
               <h3 className="whitespace-nowrap text-[11px] font-extrabold leading-none text-white">
-                Valuta le carte
+                {onlyStarsPending ? 'Aggiungi le stelle' : 'Valuta le carte'}
               </h3>
               <p className="mt-1 text-[10px] font-extrabold leading-none tabular-nums text-amber-200">
-                {ratedCount}/{totalCount} compagni
+                Parametri {parameterRatedCount}/{totalCount}
               </p>
             </div>
           </div>
 
           <p className="mt-1.5 whitespace-nowrap text-[10px] leading-tight text-slate-300">
-            {prompt.remainingCount === 1
-              ? `Manca solo ${prompt.nextPlayer.name}.`
-              : `Mancano ${prompt.remainingCount} compagni.`}
+            {onlyStarsPending
+              ? `Overall già votati · stelle: ${starsPendingPlayers.length}`
+              : `Parametri mancanti: ${parameterMissingPlayers.length}${starsPendingPlayers.length ? ` · solo stelle: ${starsPendingPlayers.length}` : ''}`}
           </p>
 
           <div
             className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-black/40"
             role="progressbar"
-            aria-label={`Compagni valutati ${ratedCount} su ${totalCount}`}
+            aria-label={`Parametri compagni valutati ${parameterRatedCount} su ${totalCount}; carte complete ${ratedCount} su ${totalCount}`}
             aria-valuemin={0}
             aria-valuemax={totalCount}
-            aria-valuenow={ratedCount}
+            aria-valuenow={parameterRatedCount}
           >
             <div
               className="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all duration-500"
@@ -218,7 +219,7 @@ export function CardRatingPromptBanner() {
             onClick={openNextPlayer}
             className="mt-2 inline-flex w-full items-center justify-center gap-0.5 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 px-2 py-1.5 text-[11px] font-extrabold leading-none text-slate-950 shadow-lg shadow-amber-500/20 active:scale-[0.98]"
           >
-            Valuta ora <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+            {onlyStarsPending ? 'Aggiungi ora' : 'Valuta ora'} <ChevronRight className="h-3.5 w-3.5 shrink-0" />
           </button>
         </div>
       </section>
@@ -242,7 +243,7 @@ export function CardRatingPromptBanner() {
           </div>
 
           <p className="mt-1 whitespace-nowrap text-[10px] leading-tight text-slate-300">
-            Sbloccalo votando le carte
+            {onlyStarsPending ? 'Sbloccalo aggiungendo le stelle' : 'Sbloccalo votando le carte'}
           </p>
 
           <div className="mt-1 flex h-1.5 items-center" aria-hidden="true">

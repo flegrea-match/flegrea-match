@@ -32,7 +32,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       {
         title: 'Stelle Skill Moves e Weak Foot sulle carte',
         description:
-          'Oltre ai 6 parametri, ogni compagno vota anche Skill Moves e Weak Foot (piede debole) da 0 a 5 stelle intere, dalla scheda giocatore in Classifiche. Sulla carta compare la media dei voti arrotondata alla mezza stella più vicina (ad esempio 3,5), con stelle gialle piene, mezza stella gialla e vuote lavanda come su FIFA; le vedi anche nel draft del simulatore e sulla carta MVP. I voti singoli restano segreti e le stelle non cambiano overall né probabilità. Se avevi già valutato i parametri, riapri la scheda e aggiungi le due stelle per completare la carta: il simulatore resta bloccato finché ogni compagno non è valutato per intero, parametri e stelle.',
+          'Oltre ai 6 parametri, ogni compagno vota anche Skill Moves e Weak Foot (piede debole) da 0 a 5 stelle intere, dalla scheda giocatore in Classifiche. Sulla carta compare la media dei voti arrotondata alla mezza stella più vicina (ad esempio 3,5), con stelle gialle piene, mezza stella gialla e vuote lavanda come su FIFA; le vedi anche nel draft del simulatore e sulla carta MVP. I voti singoli restano segreti e le stelle non cambiano overall né probabilità. Se avevi già valutato i parametri, overall e parametri restano quelli votati: riapri la scheda e aggiungi solo le due stelle per completare la carta: il simulatore resta bloccato finché ogni compagno non è valutato per intero, parametri e stelle.',
       },
       {
         title: 'Partite simulate interattive',

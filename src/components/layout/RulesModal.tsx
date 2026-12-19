@@ -46,7 +46,7 @@ const SECTIONS: RulesSection[] = [
       'Ogni parametro è la media dei voti ricevuti.',
       'Overall = media dei 6 parametri.',
       'Skill Moves e Weak Foot: voti da 0 a 5 stelle, sulla carta la media a mezza stella (es. 3,5).',
-      'Con * la carta è provvisoria: nessuno ti ha ancora votato. Stelle vuote = non ancora votate.',
+      'Con * overall e parametri sono provvisori: nessuno ti ha ancora votato. Se mancano solo le stelle, overall e parametri restano quelli votati.',
     ],
   },
 ];

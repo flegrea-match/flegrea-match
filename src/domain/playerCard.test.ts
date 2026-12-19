@@ -156,6 +156,9 @@ describe('carta FIFA votata dai compagni', () => {
     expect(section).toContain('function validStars()');
     expect(section).toContain('value is int && value >= 0 && value <= 5');
     expect(section).toContain('&& validStars();');
+    // Overall visibili anche ai non-admin: lettura membri attivi.
+    expect(section).toContain('allow read: if isActive();');
+    expect(section).not.toContain('allow read: if isAdmin();');
   });
 });
 

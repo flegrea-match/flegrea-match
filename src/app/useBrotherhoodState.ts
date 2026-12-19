@@ -155,6 +155,9 @@ export function useBrotherhoodState() {
   const [awardVotesByMatchId, setAwardVotesByMatchId] = useState<Record<string, MatchAwardVote[]>>({});
   const [draftAwardChoices, setDraftAwardChoices] = useState<{ matchId: string; choices: AwardChoices } | null>(null);
   const [cardRatings, setCardRatings] = useState<CardRating[]>([]);
+  const [cardRatingsLoaded, setCardRatingsLoaded] = useState(false);
+  const [cardRatingsError, setCardRatingsError] = useState<string | null>(null);
+  const [cardRatingsRetryKey, setCardRatingsRetryKey] = useState(0);
   const [cardRatingSaving, setCardRatingSaving] = useState(false);
   const cardRatingSaveInFlight = useRef<Set<string>>(new Set());
   const [simulationResults, setSimulationResults] = useState<StoredSimulationResult[]>([]);
@@ -328,10 +331,19 @@ export function useBrotherhoodState() {
     if (!authUid || !profile?.isProfileCompleted || isSuspended) return undefined;
     return repositories.cardRatings.observeGroupCardRatings(
       ACTIVE_GROUP_ID,
-      setCardRatings,
-      (error) => setDataError(`Carte: ${error.message}`),
+      (ratings) => {
+        setCardRatings(ratings);
+        setCardRatingsLoaded(true);
+        setCardRatingsError(null);
+      },
+      (error) => {
+        // Non azzerare le valutazioni già ricevute: un errore permessi
+        // non deve far sembrare gli overall resettati/provvisori.
+        setCardRatingsError(error.message);
+        setDataError(`Carte: ${error.message}`);
+      },
     );
-  }, [authUid, isSuspended, profile?.isProfileCompleted]);
+  }, [authUid, cardRatingsRetryKey, isSuspended, profile?.isProfileCompleted]);
 
   useEffect(() => {
     if (!authUid || !profile?.isProfileCompleted || isSuspended) return undefined;
@@ -2422,6 +2434,9 @@ export function useBrotherhoodState() {
     profileSaving,
     friends,
     cardRatings,
+    cardRatingsLoaded,
+    cardRatingsError,
+    retryCardRatings: () => setCardRatingsRetryKey((key) => key + 1),
     cardRatingSaving,
     simulationResults,
     handleResetSimulationStats,
