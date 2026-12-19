@@ -420,7 +420,7 @@ export interface BackupRepository {
 export interface CardRatingRepository {
   observeGroupCardRatings(groupId: string, onChange: (ratings: CardRating[]) => void, onError: (error: Error) => void): Unsubscribe;
   /** Crea/modifica solo la propria valutazione verso un altro membro. */
-  saveCardRating(input: { groupId: string; voterUid: string; targetUid: string; kind: CardRatingKind; values: CardRatingValues; stars: CardRatingStars }): Promise<void>;
+  saveCardRating(input: { groupId: string; voterUid: string; targetUid: string; kind: CardRatingKind; values: CardRatingValues; stars: CardRatingStars; isExisting?: boolean }): Promise<void>;
   deleteOwnCardRating(voterUid: string, targetUid: string): Promise<void>;
   /** Solo admin: azzera valutazioni ricevute o date. */
   adminResetCardRatings(filter: { targetUid?: string; voterUid?: string }): Promise<number>;

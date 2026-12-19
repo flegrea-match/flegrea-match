@@ -41,20 +41,31 @@ export function CardRatingEditor({ target, compact = false }: { target: Player; 
     own && hasCardStars(own) ? { skillStars: own.skillStars, weakFootStars: own.weakFootStars } : {},
   );
   const [open, setOpen] = useState(!compact);
+  const [dirty, setDirty] = useState(false);
   const [initialKey, setInitialKey] = useState('');
   const nextInitialKey = `${target.id}:${kind}:${JSON.stringify(initial)}:${own?.skillStars ?? ''}:${own?.weakFootStars ?? ''}`;
   if (initialKey !== nextInitialKey) {
     setInitialKey(nextInitialKey);
-    setValues(initial);
-    setStars(own && hasCardStars(own) ? { skillStars: own.skillStars, weakFootStars: own.weakFootStars } : {});
+    // Uno snapshot realtime/ottimistico non deve azzerare slider o
+    // stelle mentre l'utente sta ancora modificando la valutazione.
+    if (!dirty) {
+      setValues(initial);
+      setStars(own && hasCardStars(own) ? { skillStars: own.skillStars, weakFootStars: own.weakFootStars } : {});
+    }
   }
   const starsComplete = stars.skillStars !== undefined && stars.weakFootStars !== undefined;
   const legacyWithoutStars = Boolean(own) && !hasCardStars(own as { skillStars?: number; weakFootStars?: number });
 
   if (!authUser || authUser.uid === target.id) return null;
 
-  const setValue = (key: PlayerCardStatKey, value: number) =>
+  const setValue = (key: PlayerCardStatKey, value: number) => {
+    setDirty(true);
     setValues((current) => ({ ...current, [key]: Math.min(CARD_RATING_MAX, Math.max(CARD_RATING_MIN, Math.round(value))) }));
+  };
+  const setStar = (key: keyof CardRatingStars, value: number) => {
+    setDirty(true);
+    setStars((current) => ({ ...current, [key]: value }));
+  };
 
   return (
     <section className="rounded-[24px] border border-cyan-300/25 bg-cyan-400/[0.07] p-3.5 text-left">
@@ -118,7 +129,7 @@ export function CardRatingEditor({ target, compact = false }: { target: Player; 
                     role="radio"
                     aria-checked={value === 0}
                     aria-label={`${label}: 0 stelle`}
-                    onClick={() => setStars((current) => ({ ...current, [key]: 0 }))}
+                    onClick={() => setStar(key, 0)}
                     className={`flex h-8 w-8 items-center justify-center rounded-full text-xs font-black active:scale-95 ${value === 0 ? 'bg-amber-300 text-slate-950' : 'bg-white/10 text-slate-300'}`}
                   >
                     0
@@ -130,7 +141,7 @@ export function CardRatingEditor({ target, compact = false }: { target: Player; 
                       role="radio"
                       aria-checked={value === star}
                       aria-label={`${label}: ${star} ${star === 1 ? 'stella' : 'stelle'}`}
-                      onClick={() => setStars((current) => ({ ...current, [key]: star }))}
+                      onClick={() => setStar(key, star)}
                       className="flex h-8 w-8 items-center justify-center rounded-full active:scale-95"
                     >
                       <Star className={`h-6 w-6 ${value !== undefined && star <= value ? 'fill-yellow-300 text-yellow-300' : 'fill-violet-300/35 text-violet-300/60'}`} />
@@ -146,7 +157,7 @@ export function CardRatingEditor({ target, compact = false }: { target: Player; 
             </p>
           )}
           <div className={`grid gap-2 pt-1 ${own ? 'grid-cols-[1fr_auto]' : 'grid-cols-1'}`}>
-            <button type="button" disabled={cardRatingSaving || !starsComplete} onClick={() => starsComplete && void handleSaveCardRating(target.id, kind, values, stars as CardRatingStars)} className="liquid-btn-emerald rounded-2xl py-2.5 text-xs font-extrabold text-white disabled:opacity-50">
+            <button type="button" disabled={cardRatingSaving || !starsComplete} onClick={() => { if (!starsComplete) return; setDirty(false); void handleSaveCardRating(target.id, kind, values, stars as CardRatingStars); }} className="liquid-btn-emerald rounded-2xl py-2.5 text-xs font-extrabold text-white disabled:opacity-50">
               {cardRatingSaving ? 'Salvo…' : own ? 'Aggiorna valutazione' : 'Salva valutazione'}
             </button>
             {own && (

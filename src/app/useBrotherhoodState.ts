@@ -39,7 +39,16 @@ import { getMatchPhase } from '../domain/matchPhase';
 import { computePlayerStats, rankPlayers, withPlayerHistories } from '../domain/stats';
 import type { BalancedTeamsProposal } from '../domain/balancedTeams';
 import type { InitialMatchSetup } from '../domain/createMatchSetup';
-import type { CardRating, CardRatingKind, CardRatingStars, CardRatingValues } from '../domain/playerCard';
+import {
+  cardRatingId,
+  removeCardRating,
+  sameCardRatingInput,
+  upsertCardRating,
+  type CardRating,
+  type CardRatingKind,
+  type CardRatingStars,
+  type CardRatingValues,
+} from '../domain/playerCard';
 import type { StoredSimulationResult } from '../domain/simulationStats';
 import type { SimulationRoom } from '../domain/simulationRooms';
 import type { SimulationTournament } from '../domain/simulationTournaments';
@@ -143,6 +152,7 @@ export function useBrotherhoodState() {
   const [draftAwardChoices, setDraftAwardChoices] = useState<{ matchId: string; choices: AwardChoices } | null>(null);
   const [cardRatings, setCardRatings] = useState<CardRating[]>([]);
   const [cardRatingSaving, setCardRatingSaving] = useState(false);
+  const cardRatingSaveInFlight = useRef<Set<string>>(new Set());
   const [simulationResults, setSimulationResults] = useState<StoredSimulationResult[]>([]);
   const [simulationRooms, setSimulationRooms] = useState<SimulationRoom[]>([]);
   const [simulationTournaments, setSimulationTournaments] = useState<SimulationTournament[]>([]);
@@ -1929,8 +1939,28 @@ export function useBrotherhoodState() {
     values: CardRatingValues,
     stars: CardRatingStars,
   ): Promise<boolean> => {
-    if (!authUser) return false;
+    if (!authUser || cardRatingSaveInFlight.current.has(targetUid)) return false;
+    const ratingId = cardRatingId(authUser.uid, targetUid);
+    const previous = cardRatings.find((rating) => rating.id === ratingId);
+    if (sameCardRatingInput(previous, kind, values, stars)) {
+      triggerToast('Valutazione già aggiornata.');
+      return true;
+    }
+    // Media aggiornata subito in locale; Firestore conferma in
+    // background e il listener realtime resta la fonte di verità.
+    const optimistic: CardRating = {
+      id: ratingId,
+      groupId: ACTIVE_GROUP_ID,
+      voterUid: authUser.uid,
+      targetUid,
+      kind,
+      values: { ...values },
+      skillStars: stars.skillStars,
+      weakFootStars: stars.weakFootStars,
+    };
+    cardRatingSaveInFlight.current.add(targetUid);
     setCardRatingSaving(true);
+    setCardRatings((current) => upsertCardRating(current, optimistic));
     try {
       await repositories.cardRatings.saveCardRating({
         groupId: ACTIVE_GROUP_ID,
@@ -1939,28 +1969,47 @@ export function useBrotherhoodState() {
         kind,
         values,
         stars,
+        isExisting: Boolean(previous),
       });
       triggerToast('Valutazione carta salvata. Solo la media dei compagni è visibile.');
       return true;
     } catch (error) {
+      setCardRatings((current) => {
+        const currentOwn = current.find((rating) => rating.id === ratingId);
+        // Rollback solo se nel frattempo non è arrivato un valore
+        // realtime più recente da un altro dispositivo.
+        if (!currentOwn || !sameCardRatingInput(currentOwn, kind, values, stars)) return current;
+        return previous ? upsertCardRating(current, previous) : removeCardRating(current, ratingId);
+      });
       triggerToast(error instanceof Error ? error.message : 'Valutazione non salvata. Riprova.');
       return false;
     } finally {
-      setCardRatingSaving(false);
+      cardRatingSaveInFlight.current.delete(targetUid);
+      setCardRatingSaving(cardRatingSaveInFlight.current.size > 0);
     }
   };
   const handleDeleteOwnCardRating = async (targetUid: string): Promise<boolean> => {
-    if (!authUser) return false;
+    if (!authUser || cardRatingSaveInFlight.current.has(targetUid)) return false;
+    const ratingId = cardRatingId(authUser.uid, targetUid);
+    const previous = cardRatings.find((rating) => rating.id === ratingId);
+    cardRatingSaveInFlight.current.add(targetUid);
     setCardRatingSaving(true);
+    if (previous) setCardRatings((current) => removeCardRating(current, ratingId));
     try {
       await repositories.cardRatings.deleteOwnCardRating(authUser.uid, targetUid);
       triggerToast('La tua valutazione carta è stata eliminata.');
       return true;
     } catch (error) {
+      if (previous) {
+        setCardRatings((current) => (
+          current.some((rating) => rating.id === ratingId) ? current : upsertCardRating(current, previous)
+        ));
+      }
       triggerToast(error instanceof Error ? error.message : 'Eliminazione non riuscita. Riprova.');
       return false;
     } finally {
-      setCardRatingSaving(false);
+      cardRatingSaveInFlight.current.delete(targetUid);
+      setCardRatingSaving(cardRatingSaveInFlight.current.size > 0);
     }
   };
 

@@ -196,7 +196,6 @@ import type { BalancedTeamsProposal } from '../../domain/balancedTeams';
 import {
   canRateCard,
   cardRatingId,
-  cardRatingKindForPlayer,
   validateCardRatingValues,
   validateCardStars,
   type CardRating,
@@ -4189,10 +4188,32 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
     cardRatings: {
       observeGroupCardRatings(groupId, onChange, onError) {
         const ratingsQuery = query(collection(getFirebaseDb(), 'cardRatings'), where('groupId', '==', groupId));
-        return onSnapshot(ratingsQuery, (snapshot) => onChange(snapshot.docs.flatMap((item) => {
-          const rating = mapCardRating(item);
-          return rating ? [rating] : [];
-        })), (error) => onError(asError(error)));
+        // Listener incrementale: rimappa solo i documenti cambiati e
+        // conserva l'identità degli altri, così media/classifiche non
+        // ricalcolano tutto a ogni snapshot. Le scritture locali in
+        // attesa sono incluse (latency compensation Firestore).
+        const byId = new Map<string, CardRating>();
+        let firstSnapshot = true;
+        return onSnapshot(ratingsQuery, (snapshot) => {
+          let changed = firstSnapshot;
+          firstSnapshot = false;
+          for (const change of snapshot.docChanges()) {
+            if (change.type === 'removed') {
+              changed = byId.delete(change.doc.id) || changed;
+              continue;
+            }
+            const rating = mapCardRating(change.doc);
+            if (!rating) {
+              changed = byId.delete(change.doc.id) || changed;
+              continue;
+            }
+            byId.set(change.doc.id, rating);
+            changed = true;
+          }
+          if (changed) {
+            onChange([...byId.values()].sort((a, b) => a.id.localeCompare(b.id)));
+          }
+        }, (error) => onError(asError(error)));
       },
       async saveCardRating(input) {
         const actor = await currentActor();
@@ -4202,29 +4223,28 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         if (!validated.ok) throw new Error(validated.error);
         const validatedStars = validateCardStars(input.stars);
         if (!validatedStars.ok) throw new Error(validatedStars.error);
-        const db = getFirebaseDb();
-        const [voterSnap, targetSnap] = await Promise.all([
-          getDoc(doc(db, 'users', input.voterUid)),
-          getDoc(doc(db, 'users', input.targetUid)),
-        ]);
-        const voter = voterSnap.exists() ? mapProfile(input.voterUid, voterSnap.data()) : null;
-        const target = targetSnap.exists() ? mapProfile(input.targetUid, targetSnap.data()) : null;
-        if (!voter?.isProfileCompleted || voter.suspended || voter.groupId !== input.groupId) throw new Error('Solo un membro attivo può valutare i compagni.');
-        if (!target?.isProfileCompleted || target.suspended || target.groupId !== input.groupId) throw new Error('Compagno non attivo o non trovato.');
-        if (cardRatingKindForPlayer(target) !== input.kind) throw new Error('Parametri non coerenti con il ruolo del compagno.');
-        const ref = doc(db, 'cardRatings', cardRatingId(input.voterUid, input.targetUid));
-        const existing = await getDoc(ref);
-        await setDoc(ref, {
-          groupId: input.groupId,
-          voterUid: input.voterUid,
-          targetUid: input.targetUid,
-          kind: input.kind,
-          values: validated.values,
-          skillStars: validatedStars.stars.skillStars,
-          weakFootStars: validatedStars.stars.weakFootStars,
-          ...(existing.exists() && existing.data().createdAt ? {} : { createdAt: serverTimestamp() }),
-          updatedAt: serverTimestamp(),
-        }, { merge: true });
+        // Niente getDoc preliminari: profili già in listener e regole
+        // Firestore verificano comunque votante/target attivi, gruppo
+        // e coerenza ruolo. Una sola scrittura = aggiornamento rapido.
+        const ref = doc(getFirebaseDb(), 'cardRatings', cardRatingId(input.voterUid, input.targetUid));
+        try {
+          await setDoc(ref, {
+            groupId: input.groupId,
+            voterUid: input.voterUid,
+            targetUid: input.targetUid,
+            kind: input.kind,
+            values: validated.values,
+            skillStars: validatedStars.stars.skillStars,
+            weakFootStars: validatedStars.stars.weakFootStars,
+            ...(input.isExisting ? {} : { createdAt: serverTimestamp() }),
+            updatedAt: serverTimestamp(),
+          }, { merge: true });
+        } catch (error) {
+          if ((error as { code?: string })?.code === 'permission-denied') {
+            throw new Error('Valutazione non salvata: compagno non attivo o parametri non coerenti con il suo ruolo.');
+          }
+          throw error;
+        }
       },
       async deleteOwnCardRating(voterUid, targetUid) {
         const actor = await currentActor();

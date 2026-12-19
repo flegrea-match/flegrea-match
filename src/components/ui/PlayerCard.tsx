@@ -1,3 +1,4 @@
+import { memo, useMemo } from 'react';
 import { computePlayerCard, type CardRating, type PlayerCardTier } from '../../domain/playerCard';
 import type { Role } from '../../domain/types';
 import { PlayerAvatar } from './PlayerAvatar';
@@ -30,7 +31,7 @@ const TIER_STYLES: Record<PlayerCardTier, { card: string; accent: string; line: 
  * votati dai compagni (media aritmetica), provvisori da ruolo finché
  * nessuno ha valutato; stelle in attesa finché nessuno le vota.
  */
-export function PlayerCard({
+export const PlayerCard = memo(function PlayerCard({
   name,
   jerseyNumber,
   favoriteRoles,
@@ -49,7 +50,10 @@ export function PlayerCard({
   ratings?: readonly CardRating[];
   targetUid?: string;
 }) {
-  const card = computePlayerCard({ favoriteRoles, isFixedGoalkeeper, ratings, targetUid });
+  const card = useMemo(
+    () => computePlayerCard({ favoriteRoles, isFixedGoalkeeper, ratings, targetUid }),
+    [favoriteRoles, isFixedGoalkeeper, ratings, targetUid],
+  );
   const style = TIER_STYLES[card.tier];
   const primaryRole = card.kind === 'goalkeeper' ? 'POR' : (favoriteRoles.find((role) => role !== 'POR') ?? 'CEN');
   return (
@@ -120,4 +124,4 @@ export function PlayerCard({
       </p>
     </div>
   );
-}
+});
