@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import firestoreRules from '../../firestore.rules?raw';
 import {
+  EIGHT_FORMATIONS,
+  FIVE_FORMATIONS,
   assignFormationPlayers,
   assignPitchSlots,
   canMoveToPitchSlot,
@@ -11,6 +14,7 @@ import {
   nextGuestSlotOverrides,
   nextSlotOverrides,
   pruneGuestSlotOverrides,
+  remapSlotOverridesForFormationChange,
   sortPlayersByMatchRole,
 } from './matchRoles';
 import type { MatchRecord, Player, Role } from './types';
@@ -250,5 +254,78 @@ describe('ruolo tattico nella singola partita', () => {
       andrea: 'white-por',
       domenico: 'black-att',
     });
+  });
+});
+
+
+describe('moduli partite reali', () => {
+  it('definisce i 5 moduli 5v5 e gli 8 slot di ogni modulo 8v8', () => {
+    expect(FIVE_FORMATIONS).toEqual([
+      '1-1-2-1', '1-2-1', '1-2-2', '1-3-1', '1-1-1-2',
+    ]);
+    expect(EIGHT_FORMATIONS).toEqual([
+      '1-3-2-2', '1-3-3-1', '1-2-3-2', '1-3-1-3', '1-2-4-1',
+    ]);
+    for (const formation of FIVE_FORMATIONS) {
+      const slots = getPitchSlots('5v5', {
+        whiteFormation: formation,
+        blackFormation: formation,
+      });
+      expect(slots).toHaveLength(10);
+      expect(slots.filter((slot) => slot.team === 'white')).toHaveLength(5);
+      expect(slots.filter((slot) => slot.team === 'black')).toHaveLength(5);
+      expect(slots.filter((slot) => slot.role === 'POR')).toHaveLength(2);
+    }
+    for (const formation of EIGHT_FORMATIONS) {
+      const slots = getPitchSlots('8v8', { brotherhoodFormation: formation });
+      expect(slots).toHaveLength(8);
+      expect(slots.filter((slot) => slot.role === 'POR')).toHaveLength(1);
+    }
+  });
+
+  it('Bianchi e Neri possono avere moduli diversi e legacy resta 1-1-2-1', () => {
+    const slots = getPitchSlots('5v5', {
+      whiteFormation: '1-2-2',
+      blackFormation: '1-3-1',
+    });
+    expect(slots.filter((slot) => slot.team === 'white').map((slot) => slot.label))
+      .toEqual(['POR', 'DS', 'DD', 'AS', 'AD']);
+    expect(slots.filter((slot) => slot.team === 'black').map((slot) => slot.label))
+      .toEqual(['POR', 'ES', 'CEN', 'ED', 'ATT']);
+    expect(getPitchSlots('5v5').map((slot) => slot.id)).toContain('white-por');
+    expect(getPitchSlots('8v8').map((slot) => slot.id)).toContain('brotherhood-por');
+  });
+
+  it('cambio modulo conserva squadra/occupanti e rimappa ruoli vicini', () => {
+    const remapped = remapSlotOverridesForFormationChange({
+      mode: '5v5',
+      team: 'white',
+      previous: { whiteFormation: '1-1-2-1', blackFormation: '1-1-2-1' },
+      next: { whiteFormation: '1-2-1', blackFormation: '1-1-2-1' },
+      slotOverrides: {
+        keeper: 'white-por',
+        defender: 'white-dc',
+        left: 'white-es',
+        right: 'white-ed',
+        striker: 'white-att',
+        black: 'black-att',
+      },
+      guestSlotOverrides: { 'guest-1': 'black-es' },
+    });
+    expect(remapped.slotOverrides.keeper).toBe('white-1');
+    expect(remapped.slotOverrides.striker).toBe('white-5');
+    expect(remapped.slotOverrides.black).toBe('black-att');
+    expect(remapped.guestSlotOverrides['guest-1']).toBe('black-es');
+    expect(new Set(Object.values(remapped.slotOverrides)).size).toBe(6);
+    expect(remapped.roleOverrides.keeper).toBe('POR');
+    expect(remapped.roleOverrides.striker).toBe('ATT');
+    expect(Object.values(remapped.roleOverrides)).toContain('CEN');
+  });
+
+  it('regole Firestore: moduli validi e creatore può cambiarli', () => {
+    expect(firestoreRules).toContain('function validFormationFields(data)');
+    expect(firestoreRules).toContain("'whiteFormation', 'blackFormation', 'brotherhoodFormation'");
+    expect(firestoreRules).toContain("'1-1-1-2'");
+    expect(firestoreRules).toContain("'1-2-4-1'");
   });
 });

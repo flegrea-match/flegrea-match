@@ -65,6 +65,8 @@ matches/{matchId}           groupId, mode (5v5|8v8), isoDate, dateLabel,
                             roleOverrides { uid: POR|DIF|EST|CEN|ATT },
                             slotOverrides { uid: slotId },
                             guestSlotOverrides { guest-1..5: slotId },
+                            whiteFormation?/blackFormation? (5v5),
+                            brotherhoodFormation? (8v8),
                             guestCount (0..5), youtubeLinks[] (max 10),
                             pricePerPerson? (default 6 Innaro/Zeus/Maracanà),
                             score { teamA, teamB }, goalsByUser{},
@@ -276,6 +278,18 @@ finché l'utente sceglie preset/iniziale).
   Admin azzera valutazioni ricevute/date da Pannello admin → Membri.
   Backup admin v6 include cardRatings (documenti grezzi, quindi anche skillStars/weakFootStars) e simulationResults; reset admin ed elimina membro cancellano gli stessi documenti, stelle incluse. Regole Firestore da pubblicare
   prima del codice.
+  Moduli solo partite reali (`domain/matchRoles.ts`): 5v5
+  1-1-2-1/1-2-1/1-2-2/1-3-1/1-1-1-2 separati Bianchi/Neri, 8v8
+  1-3-2-2/1-3-3-1/1-2-3-2/1-3-1-3/1-2-4-1 Brotherhood; legacy senza
+  campi = 1-1-2-1/1-3-2-2 con id slot storici, altri moduli id
+  generici team-N canonicalizzati per squadra+indice. Creatore sceglie
+  alla creazione; creatore/admin cambiano dopo dal dettaglio via
+  `setMatchFormation` in transazione, con remapping occupanti nella
+  stessa squadra per ruolo/linea/lato e `roleOverrides` ricalcolati.
+  Campo, squadre equilibrate, risultato/squadre, portiere/statistiche
+  e share formazione derivano dagli stessi slot dinamici. Regole
+  Firestore `validFormationFields` + slot canonici per modulo vanno
+  pubblicate prima o insieme al codice; backup grezzo include i campi.
   `domain/balancedTeams.ts` propone squadre 5v5 equilibrate con
   ricerca esaustiva deterministica su ripartizioni e slot
   (forza overall + penalità ruolo/portiere, esterni neutri 65);

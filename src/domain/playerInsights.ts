@@ -98,7 +98,7 @@ export function getPlayerTeamInMatch(
 ): PitchTeam | null {
   if (!getPlayedPlayerIds(match).includes(playerId)) return null;
   if (match.mode === '8v8') return 'brotherhood';
-  const explicit = getPitchSlot(match.mode, match.slotOverrides?.[playerId]);
+  const explicit = getPitchSlot(match.mode, match.slotOverrides?.[playerId], match);
   if (explicit) return explicit.team;
   const playedPlayers = getPlayedPlayerIds(match)
     .map((id) => players.find((player) => player.id === id))
@@ -182,8 +182,8 @@ export function computeHeadToHead(
     if (!isEffectivelyCompleted(match) || match.mode !== '5v5') continue;
     const played = getPlayedPlayerIds(match);
     if (!played.includes(firstPlayerId) || !played.includes(secondPlayerId)) continue;
-    const firstSlot = getPitchSlot(match.mode, match.slotOverrides?.[firstPlayerId]);
-    const secondSlot = getPitchSlot(match.mode, match.slotOverrides?.[secondPlayerId]);
+    const firstSlot = getPitchSlot(match.mode, match.slotOverrides?.[firstPlayerId], match);
+    const secondSlot = getPitchSlot(match.mode, match.slotOverrides?.[secondPlayerId], match);
     if (!firstSlot || !secondSlot || firstSlot.id === secondSlot.id) {
       result.unreliableMatches += 1;
       continue;

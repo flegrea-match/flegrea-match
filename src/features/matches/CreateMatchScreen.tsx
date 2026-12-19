@@ -16,9 +16,15 @@ import {
   type InitialOccupantChoice,
 } from '../../domain/createMatchSetup';
 import { isKnownFiveASideLocation } from '../../domain/locations';
-import { guestIdForIndex, type PitchOccupantRef } from '../../domain/matchRoles';
+import {
+  guestIdForIndex,
+  remapSlotOverridesForFormationChange,
+  type PitchOccupantRef,
+  type PitchTeam,
+} from '../../domain/matchRoles';
 import { getMemberCapacity } from '../../domain/selection';
-import type { MatchMode, MatchRecord } from '../../domain/types';
+import type { MatchFormation, MatchMode, MatchRecord } from '../../domain/types';
+import { FormationSelect } from './FormationSelect';
 import { MatchPitch } from './MatchPitch';
 
 export function CreateMatchScreen() {
@@ -84,6 +90,9 @@ export function CreateMatchScreen() {
     status: 'scheduled',
     attendance: { in: setup.attendanceIn, maybe: [], out: [] },
     selectedPlayerIds: setup.attendanceIn,
+    whiteFormation: setup.whiteFormation,
+    blackFormation: setup.blackFormation,
+    brotherhoodFormation: setup.brotherhoodFormation,
     roleOverrides: setup.roleOverrides,
     slotOverrides: setup.slotOverrides,
     guestSlotOverrides: setup.guestSlotOverrides,
@@ -137,6 +146,37 @@ export function CreateMatchScreen() {
     );
     setPicker(null);
     setPendingOccupant(null);
+  };
+
+  const changeFormation = (team: PitchTeam, formation: MatchFormation) => {
+    setPendingOccupant(null);
+    setPicker(null);
+    const nextFormations = {
+      whiteFormation: setup.whiteFormation,
+      blackFormation: setup.blackFormation,
+      brotherhoodFormation: setup.brotherhoodFormation,
+      ...(team === 'white'
+        ? { whiteFormation: formation }
+        : team === 'black'
+          ? { blackFormation: formation }
+          : { brotherhoodFormation: formation }),
+    } as Pick<InitialMatchSetup, 'whiteFormation' | 'blackFormation' | 'brotherhoodFormation'>;
+    const remapped = remapSlotOverridesForFormationChange({
+      mode: newMatchMode,
+      team,
+      previous: setup,
+      next: nextFormations,
+      slotOverrides: setup.slotOverrides,
+      guestSlotOverrides: setup.guestSlotOverrides,
+      roleOverrides: setup.roleOverrides,
+    });
+    setRawSetup(normalizeInitialMatchSetup({
+      ...setupInput,
+      ...setup,
+      ...nextFormations,
+      slotOverrides: remapped.slotOverrides,
+      guestSlotOverrides: remapped.guestSlotOverrides,
+    }));
   };
 
   const changeMode = (mode: MatchMode) => {
@@ -306,6 +346,32 @@ export function CreateMatchScreen() {
                 {setup.attendanceIn.length}/{capacity} membri
                 {newMatchMode === '5v5' && setup.guestCount > 0 ? ` + ${setup.guestCount} est.` : ''}
               </span>
+            </div>
+
+            <div className="mt-3 flex gap-2.5">
+              {newMatchMode === '5v5' ? (
+                <>
+                  <FormationSelect
+                    mode={newMatchMode}
+                    team="white"
+                    value={setup.whiteFormation}
+                    onChange={(formation) => changeFormation('white', formation)}
+                  />
+                  <FormationSelect
+                    mode={newMatchMode}
+                    team="black"
+                    value={setup.blackFormation}
+                    onChange={(formation) => changeFormation('black', formation)}
+                  />
+                </>
+              ) : (
+                <FormationSelect
+                  mode={newMatchMode}
+                  team="brotherhood"
+                  value={setup.brotherhoodFormation}
+                  onChange={(formation) => changeFormation('brotherhood', formation)}
+                />
+              )}
             </div>
 
             {newMatchMode === '5v5' && (

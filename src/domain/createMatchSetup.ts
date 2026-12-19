@@ -1,6 +1,13 @@
-import { getPitchSlot, guestIdForIndex, guestIndexFromId } from './matchRoles.js';
+import {
+  getMatchFormations,
+  getPitchSlot,
+  guestIdForIndex,
+  guestIndexFromId,
+  pitchSlotIdentity,
+  type MatchFormationSource,
+} from './matchRoles.js';
 import { getMemberCapacity, uniqueIds } from './selection.js';
-import type { MatchMode, Role } from './types.js';
+import type { EightFormation, FiveFormation, MatchMode, Role } from './types.js';
 
 /**
  * Formazione iniziale impostabile dal creatore mentre crea la partita.
@@ -8,6 +15,9 @@ import type { MatchMode, Role } from './types.js';
  * attendance.in / selectedPlayerIds / guestCount e gli override slot.
  */
 export interface InitialMatchSetup {
+  whiteFormation: FiveFormation;
+  blackFormation: FiveFormation;
+  brotherhoodFormation: EightFormation;
   /** Presenti/convocati scelti, nell'ordine di selezione (creatore primo). */
   attendanceIn: string[];
   guestCount: number;
@@ -16,7 +26,7 @@ export interface InitialMatchSetup {
   roleOverrides: Record<string, Role>;
 }
 
-export interface InitialMatchSetupInput {
+export interface InitialMatchSetupInput extends MatchFormationSource {
   mode: MatchMode;
   creatorId: string;
   activePlayerIds: readonly string[];
@@ -28,6 +38,9 @@ export interface InitialMatchSetupInput {
 
 export function emptyInitialMatchSetup(creatorId: string): InitialMatchSetup {
   return {
+    whiteFormation: '1-1-2-1',
+    blackFormation: '1-1-2-1',
+    brotherhoodFormation: '1-3-2-2',
     attendanceIn: creatorId ? [creatorId] : [],
     guestCount: 0,
     slotOverrides: {},
@@ -48,6 +61,7 @@ function safeGuestCount(mode: MatchMode, guestCount: number | undefined): number
  * roleOverrides sempre derivati dagli slot espliciti.
  */
 export function normalizeInitialMatchSetup(input: InitialMatchSetupInput): InitialMatchSetup {
+  const formations = getMatchFormations(input);
   const guestCount = safeGuestCount(input.mode, input.guestCount);
   const capacity = getMemberCapacity(input.mode, guestCount);
   const active = new Set(input.activePlayerIds);
@@ -63,7 +77,7 @@ export function normalizeInitialMatchSetup(input: InitialMatchSetupInput): Initi
   const roleOverrides: Record<string, Role> = {};
 
   for (const playerId of attendanceIn) {
-    const slot = getPitchSlot(input.mode, input.slotOverrides?.[playerId]);
+    const slot = getPitchSlot(input.mode, input.slotOverrides?.[playerId], formations);
     if (!selected.has(playerId) || !slot || occupiedSlots.has(slot.id)) continue;
     slotOverrides[playerId] = slot.id;
     roleOverrides[playerId] = slot.role;
@@ -73,18 +87,18 @@ export function normalizeInitialMatchSetup(input: InitialMatchSetupInput): Initi
   const guestSlotOverrides: Record<string, string> = {};
   for (let guestIndex = 1; guestIndex <= guestCount; guestIndex += 1) {
     const guestId = guestIdForIndex(guestIndex);
-    const slot = getPitchSlot(input.mode, input.guestSlotOverrides?.[guestId]);
+    const slot = getPitchSlot(input.mode, input.guestSlotOverrides?.[guestId], formations);
     if (!slot || occupiedSlots.has(slot.id)) continue;
     guestSlotOverrides[guestId] = slot.id;
     occupiedSlots.add(slot.id);
   }
 
-  return { attendanceIn, guestCount, slotOverrides, guestSlotOverrides, roleOverrides };
+  return { ...formations, attendanceIn, guestCount, slotOverrides, guestSlotOverrides, roleOverrides };
 }
 
 export function toggleInitialAttendance(
   setup: InitialMatchSetup,
-  input: Omit<InitialMatchSetupInput, 'attendanceIn' | 'guestCount' | 'slotOverrides' | 'guestSlotOverrides'>,
+  input: Omit<InitialMatchSetupInput, 'attendanceIn' | 'guestCount' | 'slotOverrides' | 'guestSlotOverrides' | 'whiteFormation' | 'blackFormation' | 'brotherhoodFormation'>,
   playerId: string,
 ): InitialMatchSetup {
   // Il creatore è incluso di default e resta convocato.
@@ -112,7 +126,7 @@ export function toggleInitialAttendance(
 
 export function setInitialGuestCount(
   setup: InitialMatchSetup,
-  input: Omit<InitialMatchSetupInput, 'attendanceIn' | 'guestCount' | 'slotOverrides' | 'guestSlotOverrides'>,
+  input: Omit<InitialMatchSetupInput, 'attendanceIn' | 'guestCount' | 'slotOverrides' | 'guestSlotOverrides' | 'whiteFormation' | 'blackFormation' | 'brotherhoodFormation'>,
   guestCount: number,
 ): InitialMatchSetup {
   return normalizeInitialMatchSetup({
@@ -126,13 +140,13 @@ export function setInitialGuestCount(
 
 export function moveInitialPlayerToSlot(
   setup: InitialMatchSetup,
-  input: Omit<InitialMatchSetupInput, 'attendanceIn' | 'guestCount' | 'slotOverrides' | 'guestSlotOverrides'>,
+  input: Omit<InitialMatchSetupInput, 'attendanceIn' | 'guestCount' | 'slotOverrides' | 'guestSlotOverrides' | 'whiteFormation' | 'blackFormation' | 'brotherhoodFormation'>,
   playerId: string,
   slotId: string,
 ): InitialMatchSetup {
   const occupiedByOther =
-    Object.entries(setup.slotOverrides).some(([id, occupied]) => id !== playerId && occupied === slotId) ||
-    Object.values(setup.guestSlotOverrides).includes(slotId);
+    Object.entries(setup.slotOverrides).some(([id, occupied]) => id !== playerId && sameSlot(occupied, slotId)) ||
+    Object.values(setup.guestSlotOverrides).some((occupied) => sameSlot(occupied, slotId));
   if (occupiedByOther || !setup.attendanceIn.includes(playerId)) {
     return normalizeInitialMatchSetup({ ...input, ...setup });
   }
@@ -147,14 +161,14 @@ export function moveInitialPlayerToSlot(
 
 export function moveInitialGuestToSlot(
   setup: InitialMatchSetup,
-  input: Omit<InitialMatchSetupInput, 'attendanceIn' | 'guestCount' | 'slotOverrides' | 'guestSlotOverrides'>,
+  input: Omit<InitialMatchSetupInput, 'attendanceIn' | 'guestCount' | 'slotOverrides' | 'guestSlotOverrides' | 'whiteFormation' | 'blackFormation' | 'brotherhoodFormation'>,
   guestId: string,
   slotId: string,
 ): InitialMatchSetup {
   const guestIndex = guestIndexFromId(guestId);
   const occupiedByOther =
-    Object.values(setup.slotOverrides).includes(slotId) ||
-    Object.entries(setup.guestSlotOverrides).some(([id, occupied]) => id !== guestId && occupied === slotId);
+    Object.values(setup.slotOverrides).some((occupied) => sameSlot(occupied, slotId)) ||
+    Object.entries(setup.guestSlotOverrides).some(([id, occupied]) => id !== guestId && sameSlot(occupied, slotId));
   if (occupiedByOther || guestIndex === null || guestIndex > setup.guestCount) {
     return normalizeInitialMatchSetup({ ...input, ...setup });
   }
@@ -172,10 +186,16 @@ export type InitialOccupantChoice =
   | { kind: 'guest'; guestId: string }
   | { kind: 'newGuest' };
 
+function sameSlot(a: string, b: string): boolean {
+  const first = pitchSlotIdentity(a);
+  const second = pitchSlotIdentity(b);
+  return Boolean(first && second && first.team === second.team && first.index === second.index);
+}
+
 function slotOccupied(setup: InitialMatchSetup, slotId: string): boolean {
   return (
-    Object.values(setup.slotOverrides).includes(slotId) ||
-    Object.values(setup.guestSlotOverrides).includes(slotId)
+    Object.values(setup.slotOverrides).some((occupied) => sameSlot(occupied, slotId)) ||
+    Object.values(setup.guestSlotOverrides).some((occupied) => sameSlot(occupied, slotId))
   );
 }
 
@@ -186,12 +206,12 @@ function slotOccupied(setup: InitialMatchSetup, slotId: string): boolean {
  */
 export function placeInitialOccupantAtSlot(
   setup: InitialMatchSetup,
-  input: Omit<InitialMatchSetupInput, 'attendanceIn' | 'guestCount' | 'slotOverrides' | 'guestSlotOverrides'>,
+  input: Omit<InitialMatchSetupInput, 'attendanceIn' | 'guestCount' | 'slotOverrides' | 'guestSlotOverrides' | 'whiteFormation' | 'blackFormation' | 'brotherhoodFormation'>,
   choice: InitialOccupantChoice,
   slotId: string,
 ): InitialMatchSetup {
   const normalized = normalizeInitialMatchSetup({ ...input, ...setup });
-  if (slotOccupied(normalized, slotId) || !getPitchSlot(input.mode, slotId)) return normalized;
+  if (slotOccupied(normalized, slotId) || !getPitchSlot(input.mode, slotId, normalized)) return normalized;
 
   if (choice.kind === 'player') {
     if (!input.activePlayerIds.includes(choice.playerId)) return normalized;
@@ -251,7 +271,7 @@ export function placeInitialOccupantAtSlot(
  */
 export function removeInitialOccupant(
   setup: InitialMatchSetup,
-  input: Omit<InitialMatchSetupInput, 'attendanceIn' | 'guestCount' | 'slotOverrides' | 'guestSlotOverrides'>,
+  input: Omit<InitialMatchSetupInput, 'attendanceIn' | 'guestCount' | 'slotOverrides' | 'guestSlotOverrides' | 'whiteFormation' | 'blackFormation' | 'brotherhoodFormation'>,
   occupant: { kind: 'player'; playerId: string } | { kind: 'guest'; guestId: string },
 ): InitialMatchSetup {
   const normalized = normalizeInitialMatchSetup({ ...input, ...setup });
@@ -292,7 +312,7 @@ export function removeInitialOccupant(
 /** Sostituisce l'occupante di uno slot con un disponibile o un esterno. */
 export function replaceInitialOccupant(
   setup: InitialMatchSetup,
-  input: Omit<InitialMatchSetupInput, 'attendanceIn' | 'guestCount' | 'slotOverrides' | 'guestSlotOverrides'>,
+  input: Omit<InitialMatchSetupInput, 'attendanceIn' | 'guestCount' | 'slotOverrides' | 'guestSlotOverrides' | 'whiteFormation' | 'blackFormation' | 'brotherhoodFormation'>,
   current: { kind: 'player'; playerId: string } | { kind: 'guest'; guestId: string },
   replacement: InitialOccupantChoice,
   slotId: string,
@@ -302,7 +322,7 @@ export function replaceInitialOccupant(
     current.kind === 'player'
       ? normalized.slotOverrides[current.playerId]
       : normalized.guestSlotOverrides[current.guestId];
-  if (currentSlot !== slotId) return normalized;
+  if (!currentSlot || !sameSlot(currentSlot, slotId)) return normalized;
   const withoutCurrent = removeInitialOccupant(normalized, input, current);
   const placed = placeInitialOccupantAtSlot(withoutCurrent, input, replacement, slotId);
   // Se la sostituzione non è possibile (capienza), non perdere l'occupante.

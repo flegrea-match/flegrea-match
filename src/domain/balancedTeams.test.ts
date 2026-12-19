@@ -71,6 +71,32 @@ describe('squadre equilibrate automatiche', () => {
     expect(proposal?.strengthDiff).toBeLessThanOrEqual(4);
   });
 
+  it('usa moduli Bianchi/Neri diversi senza cambiare squadre', () => {
+    const occupants = [
+      player('a', 80, ['POR']),
+      player('b', 78, ['POR']),
+      player('c', 72, ['DIF']),
+      player('d', 70, ['DIF']),
+      player('e', 68, ['ATT']),
+      player('f', 66, ['ATT']),
+      player('g', 64, ['CEN']),
+      player('h', 62, ['EST']),
+      player('i', 60, ['EST']),
+      player('j', 58, ['ATT']),
+    ];
+    const proposal = proposeBalancedTeams(occupants, {
+      whiteFormation: '1-2-2',
+      blackFormation: '1-3-1',
+    });
+    expect(proposal?.white.formation).toBe('1-2-2');
+    expect(proposal?.black.formation).toBe('1-3-1');
+    expect(proposal?.white.occupants.map((item) => item.slotLabel).sort())
+      .toEqual(['AD', 'AS', 'DD', 'DS', 'POR']);
+    expect(proposal?.black.occupants.map((item) => item.slotLabel).sort())
+      .toEqual(['ATT', 'CEN', 'ED', 'ES', 'POR']);
+    expect(Object.values(proposal?.slotOverrides ?? {}).every((id) => /^(white|black)-[1-5]$/.test(id))).toBe(true);
+  });
+
   it('null con meno di 2 occupanti', () => {
     expect(proposeBalancedTeams([player('a', 70)])).toBeNull();
     expect(proposeBalancedTeams([])).toBeNull();

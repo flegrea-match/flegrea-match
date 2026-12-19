@@ -20,6 +20,11 @@ export const CHANGELOG: ChangelogEntry[] = [
     title: 'Partite simulate interattive, torneo da 8 e formazione alla creazione',
     items: [
       {
+        title: 'Moduli nelle partite reali',
+        description:
+          'Solo nelle partite reali, non nel simulatore: alla creazione scegli il modulo tra 1-1-2-1, 1-2-1, 1-2-2, 1-3-1 e 1-1-1-2 nel calcio a 5, oppure tra 1-3-2-2, 1-3-3-1, 1-2-3-2, 1-3-1-3 e 1-2-4-1 nel calcio a 8. Nel 5v5 Bianchi e Neri hanno moduli separati; dopo la creazione creatore e admin possono cambiarli separatamente dal dettaglio partita (nell’8v8 si cambia il modulo Brotherhood). Campo, ruoli, squadre equilibrate e foto formazione seguono il modulo scelto e i giocatori già posizionati restano nella stessa squadra.',
+      },
+      {
         title: 'Ultimi accessi nel Pannello admin',
         description:
           'In Pannello admin → Panoramica, Domenico vede la lista degli ultimi accessi degli utenti dal più recente, con avatar, nome, email, tempo relativo e data/ora Europe/Rome. L’accesso viene registrato a login/apertura e al ritorno in primo piano, aggiornato al massimo ogni 5 minuti; i profili senza registrazione compaiono in fondo come Mai registrato. Anche la scheda membro mostra l’ultimo accesso.',

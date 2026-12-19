@@ -7,6 +7,11 @@
 
 export type Role = 'POR' | 'DIF' | 'EST' | 'CEN' | 'ATT';
 export type MatchMode = '5v5' | '8v8';
+/** Moduli selezionabili solo nelle partite reali 5v5. */
+export type FiveFormation = '1-1-2-1' | '1-2-1' | '1-2-2' | '1-3-1' | '1-1-1-2';
+/** Moduli selezionabili solo nelle partite reali 8v8. */
+export type EightFormation = '1-3-2-2' | '1-3-3-1' | '1-2-3-2' | '1-3-1-3' | '1-2-4-1';
+export type MatchFormation = FiveFormation | EightFormation;
 export type MatchStatus = 'scheduled' | 'voting' | 'completed';
 export type RsvpStatus = 'in' | 'maybe' | 'out';
 export type ScreenMode = 'auth' | 'onboarding' | 'app' | 'admin' | 'matchDetail' | 'createMatch' | 'result' | 'simulator' | 'suspended';
@@ -147,6 +152,12 @@ export interface MatchRecord {
    */
   guestSlotOverrides?: Record<string, string>;
   guestCount: number;
+  /** Modulo Bianchi 5v5; assente nelle partite legacy = 1-1-2-1. */
+  whiteFormation?: FiveFormation;
+  /** Modulo Neri 5v5; assente nelle partite legacy = 1-1-2-1. */
+  blackFormation?: FiveFormation;
+  /** Modulo Brotherhood 8v8; assente nelle partite legacy = 1-3-2-2. */
+  brotherhoodFormation?: EightFormation;
   /** Link YouTube canonici gestiti solo da Antonio; assenti nelle vecchie partite. */
   youtubeLinks?: string[];
   score: MatchScore;
@@ -230,6 +241,9 @@ export interface CreateMatchInput {
   initialSlotOverrides?: Record<string, string>;
   initialGuestSlotOverrides?: Record<string, string>;
   initialRoleOverrides?: Record<string, Role>;
+  whiteFormation?: FiveFormation;
+  blackFormation?: FiveFormation;
+  brotherhoodFormation?: EightFormation;
 }
 
 export interface EditMatchInput {

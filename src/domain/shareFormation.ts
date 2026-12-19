@@ -1,4 +1,4 @@
-import { assignPitchSlots, type PitchTeam } from './matchRoles.js';
+import { assignPitchSlots, formationForTeam, type PitchTeam } from './matchRoles.js';
 import type { MatchMode, MatchRecord, Player, Role } from './types.js';
 
 /**
@@ -53,30 +53,12 @@ export interface FormationShareModel {
   height: number;
 }
 
-/** Posizioni relative degli slot nel campo, come in MatchPitch. */
-const SLOT_POSITIONS: Record<string, { x: number; y: number }> = {
-  // 5v5: Bianchi nella metà superiore, dal portiere all'attaccante.
-  'white-por': { x: 0.5, y: 0.07 },
-  'white-dc': { x: 0.5, y: 0.195 },
-  'white-es': { x: 0.17, y: 0.32 },
-  'white-ed': { x: 0.83, y: 0.32 },
-  'white-att': { x: 0.5, y: 0.445 },
-  // 5v5: Neri speculari nella metà inferiore.
-  'black-att': { x: 0.5, y: 0.555 },
-  'black-es': { x: 0.17, y: 0.68 },
-  'black-ed': { x: 0.83, y: 0.68 },
-  'black-dc': { x: 0.5, y: 0.8 },
-  'black-por': { x: 0.5, y: 0.915 },
-  // 8v8: Brotherhood sotto la banda avversari (3-2-2).
-  'brotherhood-att-left': { x: 0.34, y: 0.46 },
-  'brotherhood-att-right': { x: 0.66, y: 0.46 },
-  'brotherhood-cen-left': { x: 0.32, y: 0.6 },
-  'brotherhood-cen-right': { x: 0.68, y: 0.6 },
-  'brotherhood-ts': { x: 0.16, y: 0.74 },
-  'brotherhood-dc': { x: 0.5, y: 0.74 },
-  'brotherhood-td': { x: 0.84, y: 0.74 },
-  'brotherhood-por': { x: 0.5, y: 0.88 },
-};
+/** Coordinate immagine derivate dalle coordinate locali dello slot/modulo. */
+function slotPosition(team: PitchTeam, x: number, y: number): { x: number; y: number } {
+  if (team === 'white') return { x, y: 0.055 + y * 0.385 };
+  if (team === 'black') return { x, y: 0.945 - y * 0.385 };
+  return { x, y: 0.925 - y * 0.475 };
+}
 
 const TEAM_LABELS: Record<PitchTeam, string> = {
   white: 'Bianchi',
@@ -91,7 +73,7 @@ export function buildFormationShareModel(
   const assignments = assignPitchSlots(match, [...players]);
 
   const slots: FormationShareSlot[] = assignments.map((assignment) => {
-    const position = SLOT_POSITIONS[assignment.slot.id] ?? { x: 0.5, y: 0.5 };
+    const position = slotPosition(assignment.slot.team, assignment.slot.x, assignment.slot.y);
     const base = {
       slotId: assignment.slot.id,
       team: assignment.slot.team,
@@ -138,7 +120,7 @@ export function buildFormationShareModel(
     match.mode === '5v5' ? ['white', 'black'] : ['brotherhood'];
   const teams: FormationShareTeam[] = teamIds.map((teamId) => ({
     id: teamId,
-    label: TEAM_LABELS[teamId],
+    label: `${TEAM_LABELS[teamId]} • ${formationForTeam(match, teamId)}`,
     slots: slots.filter((slot) => slot.team === teamId),
   }));
 

@@ -2,6 +2,7 @@ import type {
   AuthUser,
   CreateMatchInput,
   EditMatchInput,
+  MatchFormation,
   MatchMode,
   MatchRecord,
   MatchResultInput,
@@ -19,6 +20,7 @@ import type { FlegreaMatchBackup } from '../../domain/backup';
 import type { AvatarClaim } from '../../domain/avatars';
 import type { PushEventInput, PushStatus } from '../../domain/push';
 import type { BalancedTeamsProposal } from '../../domain/balancedTeams';
+import type { PitchTeam } from '../../domain/matchRoles';
 import type { CardRating, CardRatingKind, CardRatingStars, CardRatingValues } from '../../domain/playerCard';
 import type { AwardChoices, MatchAwardVote } from '../../domain/awardVotes';
 import type { StoredSimulationResult } from '../../domain/simulationStats';
@@ -153,6 +155,12 @@ export interface MatchRepository {
    * Tutti i membri prima della fine partita; dopo solo admin.
    */
   applyBalancedTeams(matchId: string, proposal: BalancedTeamsProposal): Promise<void>;
+  /**
+   * Creatore o admin: cambia il modulo di una squadra reale
+   * (Bianchi/Neri separati nel 5v5, Brotherhood nell'8v8), conservando
+   * gli occupanti nella stessa squadra con remapping degli slot.
+   */
+  setMatchFormation(matchId: string, team: PitchTeam, formation: MatchFormation): Promise<void>;
   /** Modifica giorno/orario/campo; creatore non su conclusa, admin sempre. */
   updateMatchDetails(matchId: string, input: EditMatchInput): Promise<void>;
   /** Elimina partita e voti collegati; solo admin. */

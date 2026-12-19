@@ -56,16 +56,22 @@ import {
   validateScore,
 } from '../../domain/resultGoals';
 import {
+  getMatchFormations,
   getPitchSlot,
   guestIndexFromId,
+  isEightFormation,
+  isFiveFormation,
   isGuestId,
   isPitchSlotExplicitlyOccupied,
-  isPitchSlotId,
   isRole,
   nextGuestSlotOverrides,
   nextRoleOverrides,
   nextSlotOverrides,
+  pitchSlotIdentity,
   pruneGuestSlotOverrides,
+  remapSlotOverridesForFormationChange,
+  type MatchFormationSource,
+  type PitchTeam,
 } from '../../domain/matchRoles';
 import {
   adminInsertAttendance,
@@ -260,22 +266,44 @@ function roleRecord(value: unknown): Record<string, Role> {
   );
 }
 
-function slotRecord(value: unknown, mode: MatchMode): Record<string, string> {
+function formationsFromData(data: DocumentData): MatchFormationSource {
+  return {
+    whiteFormation: isFiveFormation(data.whiteFormation) ? data.whiteFormation : undefined,
+    blackFormation: isFiveFormation(data.blackFormation) ? data.blackFormation : undefined,
+    brotherhoodFormation: isEightFormation(data.brotherhoodFormation)
+      ? data.brotherhoodFormation
+      : undefined,
+  };
+}
+
+function slotRecord(
+  value: unknown,
+  mode: MatchMode,
+  formations?: MatchFormationSource,
+): Record<string, string> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return {};
   return Object.fromEntries(
-    Object.entries(value).filter(
-      (entry): entry is [string, string] => isPitchSlotId(mode, entry[1]),
-    ),
+    Object.entries(value).flatMap(([id, slotId]) => {
+      const slot = typeof slotId === 'string' ? getPitchSlot(mode, slotId, formations) : null;
+      return slot ? [[id, slot.id]] : [];
+    }),
   );
 }
 
-function guestSlotRecord(value: unknown, mode: MatchMode): Record<string, string> {
+function guestSlotRecord(
+  value: unknown,
+  mode: MatchMode,
+  formations?: MatchFormationSource,
+): Record<string, string> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return {};
   return Object.fromEntries(
-    Object.entries(value).filter(
-      (entry): entry is [string, string] =>
-        isGuestId(entry[0]) && isPitchSlotId(mode, entry[1]),
-    ),
+    Object.entries(value).flatMap(([id, slotId]) => {
+      const slot =
+        isGuestId(id) && typeof slotId === 'string'
+          ? getPitchSlot(mode, slotId, formations)
+          : null;
+      return slot ? [[id, slot.id]] : [];
+    }),
   );
 }
 
@@ -1070,6 +1098,7 @@ function mapMatch(snapshot: QueryDocumentSnapshot<DocumentData>): MatchRecord {
     selectedPlayerIds: Array.isArray(data.selectedPlayerIds)
       ? stringArray(data.selectedPlayerIds)
       : undefined,
+    ...formationsFromData(data),
     roleOverrides:
       typeof data.roleOverrides === 'object' &&
       data.roleOverrides !== null &&
@@ -1080,13 +1109,13 @@ function mapMatch(snapshot: QueryDocumentSnapshot<DocumentData>): MatchRecord {
       typeof data.slotOverrides === 'object' &&
       data.slotOverrides !== null &&
       !Array.isArray(data.slotOverrides)
-        ? slotRecord(data.slotOverrides, mode)
+        ? slotRecord(data.slotOverrides, mode, formationsFromData(data))
         : undefined,
     guestSlotOverrides:
       typeof data.guestSlotOverrides === 'object' &&
       data.guestSlotOverrides !== null &&
       !Array.isArray(data.guestSlotOverrides)
-        ? guestSlotRecord(data.guestSlotOverrides, mode)
+        ? guestSlotRecord(data.guestSlotOverrides, mode, formationsFromData(data))
         : undefined,
     guestCount: Math.min(5, Math.max(0, numberValue(data.guestCount))),
     youtubeLinks: sanitizeYoutubeLinks(data.youtubeLinks),
@@ -2051,6 +2080,9 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             guestCount: match.initialGuestCount,
             slotOverrides: match.initialSlotOverrides,
             guestSlotOverrides: match.initialGuestSlotOverrides,
+            whiteFormation: match.whiteFormation,
+            blackFormation: match.blackFormation,
+            brotherhoodFormation: match.brotherhoodFormation,
           });
           transaction.set(ref, {
             groupId,
@@ -2070,6 +2102,9 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             roleOverrides: setup.roleOverrides,
             slotOverrides: setup.slotOverrides,
             guestSlotOverrides: setup.guestSlotOverrides,
+            whiteFormation: setup.whiteFormation,
+            blackFormation: setup.blackFormation,
+            brotherhoodFormation: setup.brotherhoodFormation,
             guestCount: setup.guestCount,
             youtubeLinks: [],
             score: { teamA: 0, teamB: 0 },
@@ -2137,7 +2172,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           transaction.update(ref, {
             guestCount: safeGuestCount,
             guestSlotOverrides: pruneGuestSlotOverrides(
-              guestSlotRecord(data.guestSlotOverrides, mode),
+              guestSlotRecord(data.guestSlotOverrides, mode, formationsFromData(data)),
               safeGuestCount,
             ),
             selectedPlayerIds: selectedFromAttendance(mode, safeGuestCount, attendance),
@@ -2173,7 +2208,8 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             throw new Error('La partita è terminata: solo l’admin può correggere squadre e slot.');
           }
           const mode: MatchMode = data.mode === '8v8' ? '8v8' : '5v5';
-          const slot = getPitchSlot(mode, slotId);
+          const formations = formationsFromData(data);
+          const slot = getPitchSlot(mode, slotId, formations);
           if (!slot) throw new Error('Slot non valido per questa partita.');
           const attendance = mapAttendance(data.attendance);
           const guestCount = Math.min(5, Math.max(0, numberValue(data.guestCount)));
@@ -2185,19 +2221,19 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
                 : 'Questo giocatore è in lista d’attesa e non può occupare uno slot.',
             );
           }
-          const currentSlots = slotRecord(data.slotOverrides, mode);
-          const currentGuestSlots = guestSlotRecord(data.guestSlotOverrides, mode);
+          const currentSlots = slotRecord(data.slotOverrides, mode, formations);
+          const currentGuestSlots = guestSlotRecord(data.guestSlotOverrides, mode, formations);
           if (
             isPitchSlotExplicitlyOccupied(
               { slotOverrides: currentSlots, guestSlotOverrides: currentGuestSlots },
-              slotId,
+              slot.id,
               { kind: 'player', playerId, label: playerId },
             )
           ) {
             throw new Error('Questo slot è già occupato. Scegline uno libero.');
           }
           transaction.update(ref, {
-            slotOverrides: nextSlotOverrides(currentSlots, playerId, slotId),
+            slotOverrides: nextSlotOverrides(currentSlots, playerId, slot.id),
             roleOverrides: nextRoleOverrides(roleRecord(data.roleOverrides), playerId, slot.role),
             ...(data.resultEntered === true
               ? {
@@ -2233,21 +2269,22 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           if (mode !== '5v5') throw new Error('Gli esterni temporanei valgono solo nel 5v5.');
           const guestCount = Math.min(5, Math.max(0, numberValue(data.guestCount)));
           if (guestIndex > guestCount) throw new Error('Questo esterno non è più in partita.');
-          const slot = getPitchSlot(mode, slotId);
+          const formations = formationsFromData(data);
+          const slot = getPitchSlot(mode, slotId, formations);
           if (!slot) throw new Error('Slot non valido per questa partita.');
-          const currentSlots = slotRecord(data.slotOverrides, mode);
-          const currentGuestSlots = guestSlotRecord(data.guestSlotOverrides, mode);
+          const currentSlots = slotRecord(data.slotOverrides, mode, formations);
+          const currentGuestSlots = guestSlotRecord(data.guestSlotOverrides, mode, formations);
           if (
             isPitchSlotExplicitlyOccupied(
               { slotOverrides: currentSlots, guestSlotOverrides: currentGuestSlots },
-              slotId,
+              slot.id,
               { kind: 'guest', guestId, guestIndex, label: `Esterno ${guestIndex}` },
             )
           ) {
             throw new Error('Questo slot è già occupato. Scegline uno libero.');
           }
           transaction.update(ref, {
-            guestSlotOverrides: nextGuestSlotOverrides(currentGuestSlots, guestId, slotId),
+            guestSlotOverrides: nextGuestSlotOverrides(currentGuestSlots, guestId, slot.id),
             ...(data.resultEntered === true
               ? {
                   teamAssignments: {
@@ -2287,32 +2324,106 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           if (JSON.stringify(Object.keys(proposal.guestSlotOverrides).sort()) !== JSON.stringify(expectedGuestIds)) {
             throw new Error('Esterni cambiati: rigenera la proposta squadre equilibrate.');
           }
+          const formations = formationsFromData(data);
+          const canonicalProposalSlots = slotRecord(proposal.slotOverrides, mode, formations);
+          const canonicalProposalGuestSlots = guestSlotRecord(
+            proposal.guestSlotOverrides,
+            mode,
+            formations,
+          );
           const allSlotIds = [
-            ...Object.values(proposal.slotOverrides),
-            ...Object.values(proposal.guestSlotOverrides),
+            ...Object.values(canonicalProposalSlots),
+            ...Object.values(canonicalProposalGuestSlots),
           ];
-          if (new Set(allSlotIds).size !== allSlotIds.length || allSlotIds.some((slotId) => !getPitchSlot(mode, slotId))) {
+          const allIdentities = allSlotIds.map((slotId) => pitchSlotIdentity(slotId));
+          if (
+            Object.keys(canonicalProposalSlots).length !== proposalPlayerIds.length ||
+            Object.keys(canonicalProposalGuestSlots).length !== expectedGuestIds.length ||
+            new Set(allSlotIds).size !== allSlotIds.length ||
+            allIdentities.some((identity) => !identity)
+          ) {
             throw new Error('Proposta squadre non valida: rigenerala.');
           }
           const roleOverrides: Record<string, Role> = {};
-          for (const [playerId, slotId] of Object.entries(proposal.slotOverrides)) {
-            const slot = getPitchSlot(mode, slotId);
+          for (const [playerId, slotId] of Object.entries(canonicalProposalSlots)) {
+            const slot = getPitchSlot(mode, slotId, formations);
             if (slot) roleOverrides[playerId] = slot.role;
           }
           transaction.update(ref, {
-            slotOverrides: proposal.slotOverrides,
-            guestSlotOverrides: proposal.guestSlotOverrides,
+            slotOverrides: canonicalProposalSlots,
+            guestSlotOverrides: canonicalProposalGuestSlots,
             roleOverrides,
             ...(data.resultEntered === true
               ? {
                   teamAssignments: Object.fromEntries(
-                    Object.entries({ ...proposal.slotOverrides, ...proposal.guestSlotOverrides }).map(
+                    Object.entries({ ...canonicalProposalSlots, ...canonicalProposalGuestSlots }).map(
                       ([occupantId, slotId]) => [
                         occupantId,
-                        getPitchSlot(mode, slotId)?.team === 'black' ? 'teamB' : 'teamA',
+                        getPitchSlot(mode, slotId, formations)?.team === 'black' ? 'teamB' : 'teamA',
                       ],
                     ),
                   ),
+                  goalsOverrideReason: '',
+                  notificationVersion: nextNotificationVersion(data),
+                }
+              : {}),
+            updatedAt: serverTimestamp(),
+          });
+        });
+      },
+
+      async setMatchFormation(matchId, team: PitchTeam, formation) {
+        const actor = await currentActor();
+        const db = getFirebaseDb();
+        const ref = doc(db, 'matches', matchId);
+        await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists()) throw new Error('Partita non trovata.');
+          const data = snapshot.data();
+          assertCanManageMatch(data, actor, 'modificare il modulo');
+          if (data.status !== 'scheduled' || (matchIsEnded(data) && !isAdminEmail(actor.email))) {
+            throw new Error('La partita è terminata: solo l’admin può correggere il modulo.');
+          }
+          const mode: MatchMode = data.mode === '8v8' ? '8v8' : '5v5';
+          if (mode === '5v5' && team === 'brotherhood') {
+            throw new Error('Nel 5v5 scegli il modulo di Bianchi o Neri.');
+          }
+          if (mode === '8v8' && team !== 'brotherhood') {
+            throw new Error('Nell’8v8 scegli il modulo Brotherhood.');
+          }
+          if (mode === '5v5' && !isFiveFormation(formation)) {
+            throw new Error('Modulo 5v5 non valido.');
+          }
+          if (mode === '8v8' && !isEightFormation(formation)) {
+            throw new Error('Modulo 8v8 non valido.');
+          }
+          const previous = getMatchFormations(formationsFromData(data));
+          const next = {
+            ...previous,
+            ...(team === 'white'
+              ? { whiteFormation: formation }
+              : team === 'black'
+                ? { blackFormation: formation }
+                : { brotherhoodFormation: formation }),
+          } as typeof previous;
+          const remapped = remapSlotOverridesForFormationChange({
+            mode,
+            team,
+            previous,
+            next,
+            slotOverrides: slotRecord(data.slotOverrides, mode, previous),
+            guestSlotOverrides: guestSlotRecord(data.guestSlotOverrides, mode, previous),
+            roleOverrides: roleRecord(data.roleOverrides),
+          });
+          transaction.update(ref, {
+            whiteFormation: next.whiteFormation,
+            blackFormation: next.blackFormation,
+            brotherhoodFormation: next.brotherhoodFormation,
+            slotOverrides: remapped.slotOverrides,
+            guestSlotOverrides: remapped.guestSlotOverrides,
+            roleOverrides: remapped.roleOverrides,
+            ...(data.resultEntered === true
+              ? {
                   goalsOverrideReason: '',
                   notificationVersion: nextNotificationVersion(data),
                 }
@@ -3310,6 +3421,9 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             guestSlotOverrides: {},
             slotOverrides: {},
             roleOverrides: {},
+            whiteFormation: '1-1-2-1',
+            blackFormation: '1-1-2-1',
+            brotherhoodFormation: '1-3-2-2',
             selectedPlayerIds: selectedFromAttendance(mode, 0, attendance),
             playedPlayerIds: [],
             score: { teamA: 0, teamB: 0 },

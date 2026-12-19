@@ -100,6 +100,32 @@ describe('formazione iniziale creazione partita', () => {
     expect(setup.guestSlotOverrides).toEqual({ 'guest-1': 'black-att' });
   });
 
+  it('creatore sceglie moduli separati e slot/ruoli seguono il modulo', () => {
+    const setup = normalizeInitialMatchSetup({
+      mode: '5v5',
+      creatorId: 'creator',
+      activePlayerIds: active,
+      attendanceIn: ['a', 'b'],
+      whiteFormation: '1-2-2',
+      blackFormation: '1-3-1',
+      slotOverrides: { a: 'white-4', b: 'black-3' },
+    });
+    expect(setup.whiteFormation).toBe('1-2-2');
+    expect(setup.blackFormation).toBe('1-3-1');
+    expect(setup.slotOverrides).toEqual({ a: 'white-4', b: 'black-3' });
+    expect(setup.roleOverrides).toEqual({ a: 'ATT', b: 'CEN' });
+    const eight = normalizeInitialMatchSetup({
+      mode: '8v8',
+      creatorId: 'creator',
+      activePlayerIds: active,
+      attendanceIn: ['a'],
+      brotherhoodFormation: '1-3-1-3',
+      slotOverrides: { a: 'brotherhood-6' },
+    });
+    expect(eight.brotherhoodFormation).toBe('1-3-1-3');
+    expect(eight.roleOverrides).toEqual({ a: 'ATT' });
+  });
+
   it('rimuovendo un esterno rinumera gli altri senza perdere slot', () => {
     const input = { mode: '5v5' as const, creatorId: 'creator', activePlayerIds: active };
     let setup = normalizeInitialMatchSetup({

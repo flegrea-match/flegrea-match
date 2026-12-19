@@ -58,7 +58,7 @@ describe('backup dati admin', () => {
       matches: [
         {
           id: 'm1',
-          data: { status: 'completed', finalMatchVotes: {} },
+          data: { status: 'completed', finalMatchVotes: {}, whiteFormation: '1-2-2', blackFormation: '1-3-1', brotherhoodFormation: '1-2-4-1' },
           votes: [
             { id: 'u1_u2', data: { voterUid: 'u1', targetUid: 'u2', vote: 7 } },
             { id: 'u2_u1', data: { voterUid: 'u2', targetUid: 'u1', vote: 6.5 } },
@@ -85,6 +85,11 @@ describe('backup dati admin', () => {
       ],
     });
     expect(backup.backupVersion).toBe(6);
+    expect(backup.matches[0].data).toMatchObject({
+      whiteFormation: '1-2-2',
+      blackFormation: '1-3-1',
+      brotherhoodFormation: '1-2-4-1',
+    });
     expect(backup.counts).toEqual({
       users: 1,
       avatarClaims: 1,

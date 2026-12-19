@@ -1,4 +1,10 @@
-import { ROLE_ORDER, getPitchSlots, guestIdForIndex } from './matchRoles.js';
+import {
+  ROLE_ORDER,
+  formationForTeam,
+  getPitchSlots,
+  guestIdForIndex,
+  type MatchFormationSource,
+} from './matchRoles.js';
 import type { Role } from './types.js';
 
 /**
@@ -30,6 +36,7 @@ export interface BalancedOccupant {
 export interface BalancedTeamSide {
   team: 'white' | 'black';
   label: 'Bianchi' | 'Neri';
+  formation: string;
   occupants: Array<{ occupant: BalancedOccupant; slotId: string; slotLabel: string; role: Role }>;
   /** Media overall della squadra. */
   strength: number;
@@ -91,8 +98,9 @@ function permutations<T>(items: readonly T[]): T[][] {
 function bestSlotAssignment(
   team: 'white' | 'black',
   occupants: readonly BalancedOccupant[],
+  formations?: MatchFormationSource,
 ): { assignments: SlotAssignment[]; penalty: number } {
-  const slots = getPitchSlots('5v5').filter((slot) => slot.team === team);
+  const slots = getPitchSlots('5v5', formations).filter((slot) => slot.team === team);
   let best: { assignments: SlotAssignment[]; penalty: number; key: string } | null = null;
   // Permuta gli slot e assegna i primi N occupanti: copre anche squadre <5.
   for (const slotPerm of permutations(slots)) {
@@ -144,6 +152,7 @@ const average = (values: number[]) =>
  */
 export function proposeBalancedTeams(
   occupants: readonly BalancedOccupant[],
+  formations?: MatchFormationSource,
 ): BalancedTeamsProposal | null {
   const sorted = [...occupants].sort((a, b) => a.id.localeCompare(b.id));
   if (sorted.length < 2 || sorted.length > 10) return null;
@@ -163,8 +172,8 @@ export function proposeBalancedTeams(
     const blackGroup = sorted.filter((o) => !whiteIds.has(o.id));
     const whiteStrength = average(whiteGroup.map((o) => o.strength));
     const blackStrength = average(blackGroup.map((o) => o.strength));
-    const whiteSlots = bestSlotAssignment('white', whiteGroup);
-    const blackSlots = bestSlotAssignment('black', blackGroup);
+    const whiteSlots = bestSlotAssignment('white', whiteGroup, formations);
+    const blackSlots = bestSlotAssignment('black', blackGroup, formations);
     const cost =
       Math.abs(whiteStrength - blackStrength) * 3 + whiteSlots.penalty + blackSlots.penalty;
     const key = whiteGroup.map((o) => o.id).join('|');
@@ -181,7 +190,7 @@ export function proposeBalancedTeams(
   }
   if (!best) return null;
 
-  const slotOrder = new Map(getPitchSlots('5v5').map((slot, index) => [slot.id, index]));
+  const slotOrder = new Map(getPitchSlots('5v5', formations).map((slot, index) => [slot.id, index]));
   const bySlot = (a: SlotAssignment, b: SlotAssignment) =>
     (slotOrder.get(a.slotId) ?? 0) - (slotOrder.get(b.slotId) ?? 0);
   const whiteAssignments = [...best.white].sort(bySlot);
@@ -203,12 +212,14 @@ export function proposeBalancedTeams(
     white: {
       team: 'white',
       label: 'Bianchi',
+      formation: formationForTeam(formations, 'white'),
       occupants: whiteAssignments,
       strength: best.whiteStrength,
     },
     black: {
       team: 'black',
       label: 'Neri',
+      formation: formationForTeam(formations, 'black'),
       occupants: blackAssignments,
       strength: best.blackStrength,
     },

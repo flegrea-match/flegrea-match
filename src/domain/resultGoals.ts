@@ -122,7 +122,7 @@ export function guestIdsForMatch(match: Pick<MatchRecord, 'mode' | 'guestCount'>
 export function deriveTeamAssignments(
   match: Pick<
     MatchRecord,
-    'mode' | 'guestCount' | 'roleOverrides' | 'slotOverrides' | 'guestSlotOverrides' | 'teamAssignments'
+    'mode' | 'guestCount' | 'roleOverrides' | 'slotOverrides' | 'guestSlotOverrides' | 'teamAssignments' | 'whiteFormation' | 'blackFormation' | 'brotherhoodFormation'
   >,
   playedPlayers: readonly Player[],
 ): Record<string, TeamSide> {

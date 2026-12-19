@@ -11,7 +11,11 @@ import { AddToCalendarButtons } from '../../components/ui/AddToCalendarButtons';
 import { formatPricePerPerson } from '../../domain/locations';
 import { getDerivedMatchState } from '../../domain/matchState';
 import { getMatchPhase } from '../../domain/matchPhase';
-import { getEffectiveMatchRole, sortPlayersByMatchRole } from '../../domain/matchRoles';
+import {
+  formationForTeam,
+  getEffectiveMatchRole,
+  sortPlayersByMatchRole,
+} from '../../domain/matchRoles';
 import {
   getPlayedPlayerIds,
   getSelectedPlayerIds,
@@ -21,6 +25,7 @@ import {
 import type { Player } from '../../domain/types';
 import { MatchVotingSection } from '../voting/MatchVotingSection';
 import { MatchManagementSection } from './MatchManagementSection';
+import { FormationSelect } from './FormationSelect';
 import { MatchPitch } from './MatchPitch';
 import { ShareFormationButton } from './ShareFormationButton';
 import { BalancedTeamsButton } from './BalancedTeamsButton';
@@ -38,6 +43,7 @@ export function MatchDetailScreen() {
     isAdmin,
     handleMatchSlotChange,
     handleGuestSlotChange,
+    handleMatchFormationChange,
     slotSavingMatchId,
   } = useBrotherhood();
 
@@ -79,6 +85,10 @@ export function MatchDetailScreen() {
   const mySelectionStatus = authUser
     ? getSelectionStatus(match, authUser.uid)
     : { kind: 'not-confirmed' as const };
+  const canChangeFormation =
+    match.status === 'scheduled' &&
+    (!state.isEnded || isAdmin) &&
+    (isAdmin || match.createdBy === authUser?.uid);
   const title = match.mode === '5v5' ? 'Bianchi vs Neri' : 'Brotherhood vs Esterni';
   const scoreLabels =
     match.mode === '5v5'
@@ -185,6 +195,43 @@ export function MatchDetailScreen() {
               </p>
             </div>
           </div>
+
+          {canChangeFormation && (
+            <div className="mb-3 flex gap-2.5">
+              {match.mode === '5v5' ? (
+                <>
+                  <FormationSelect
+                    mode={match.mode}
+                    team="white"
+                    value={formationForTeam(match, 'white')}
+                    disabled={slotSavingMatchId === match.id}
+                    onChange={(formation) =>
+                      void handleMatchFormationChange(match.id, 'white', formation)
+                    }
+                  />
+                  <FormationSelect
+                    mode={match.mode}
+                    team="black"
+                    value={formationForTeam(match, 'black')}
+                    disabled={slotSavingMatchId === match.id}
+                    onChange={(formation) =>
+                      void handleMatchFormationChange(match.id, 'black', formation)
+                    }
+                  />
+                </>
+              ) : (
+                <FormationSelect
+                  mode={match.mode}
+                  team="brotherhood"
+                  value={formationForTeam(match, 'brotherhood')}
+                  disabled={slotSavingMatchId === match.id}
+                  onChange={(formation) =>
+                    void handleMatchFormationChange(match.id, 'brotherhood', formation)
+                  }
+                />
+              )}
+            </div>
+          )}
 
           <MatchPitch
             match={match}

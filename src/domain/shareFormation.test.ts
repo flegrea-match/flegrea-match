@@ -51,7 +51,7 @@ describe('condivisione formazione come immagine', () => {
   it('5v5: Bianchi/Neri con esterno temporaneo e slot liberi', () => {
     const model = buildFormationShareModel(match(), players);
     expect(model).not.toBeNull();
-    expect(model?.teams.map((team) => team.label)).toEqual(['Bianchi', 'Neri']);
+    expect(model?.teams.map((team) => team.label)).toEqual(['Bianchi • 1-1-2-1', 'Neri • 1-1-2-1']);
     expect(model?.slots).toHaveLength(10);
     expect(model?.occupiedCount).toBe(4);
     const guest = model?.slots.find((slot) => slot.kind === 'guest');
@@ -83,9 +83,34 @@ describe('condivisione formazione come immagine', () => {
       match({ mode: '8v8', guestCount: 0 }),
       players,
     );
-    expect(model?.teams.map((team) => team.label)).toEqual(['Brotherhood']);
+    expect(model?.teams.map((team) => team.label)).toEqual(['Brotherhood • 1-3-2-2']);
     expect(model?.slots).toHaveLength(8);
     expect(model?.slots.every((slot) => slot.team === 'brotherhood')).toBe(true);
+  });
+
+  it('moduli diversi Bianchi/Neri e Brotherhood nelle coordinate condivise', () => {
+    const five = buildFormationShareModel(
+      match({ whiteFormation: '1-2-2', blackFormation: '1-3-1', guestCount: 0 }),
+      players,
+    );
+    expect(five?.teams.map((team) => team.label)).toEqual([
+      'Bianchi • 1-2-2',
+      'Neri • 1-3-1',
+    ]);
+    expect(five?.teams[0].slots.map((slot) => slot.label)).toEqual([
+      'POR', 'DS', 'DD', 'AS', 'AD',
+    ]);
+    expect(five?.teams[1].slots.map((slot) => slot.label)).toEqual([
+      'POR', 'ES', 'CEN', 'ED', 'ATT',
+    ]);
+    const eight = buildFormationShareModel(
+      match({ mode: '8v8', brotherhoodFormation: '1-2-4-1', guestCount: 0 }),
+      players,
+    );
+    expect(eight?.teams[0].label).toBe('Brotherhood • 1-2-4-1');
+    expect(eight?.slots.map((slot) => slot.label)).toEqual([
+      'POR', 'DS', 'DD', 'ES', 'CEN', 'CEN', 'ED', 'ATT',
+    ]);
   });
 
   it('senza nessuno in formazione restituisce null', () => {

@@ -335,11 +335,11 @@ export async function renderFormationPng(model: FormationShareModel): Promise<Bl
   drawPitch(ctx, model, pitch);
 
   if (model.mode === '5v5') {
-    drawTeamChip(ctx, 'BIANCHI', pitch.x + 150, pitch.y + 62, 'rgba(255,255,255,0.92)', '#020617');
+    drawTeamChip(ctx, (model.teams[0]?.label ?? 'Bianchi').toUpperCase(), pitch.x + 190, pitch.y + 62, 'rgba(255,255,255,0.92)', '#020617');
     drawTeamChip(
       ctx,
-      'NERI',
-      pitch.x + pitch.width - 150,
+      (model.teams[1]?.label ?? 'Neri').toUpperCase(),
+      pitch.x + pitch.width - 190,
       pitch.y + pitch.height - 62,
       '#020617',
       '#6ee7b7',
@@ -361,7 +361,7 @@ export async function renderFormationPng(model: FormationShareModel): Promise<Bl
     ctx.fillText('Squadra esterna non censita', model.width / 2, pitch.y + 212);
     drawTeamChip(
       ctx,
-      'BROTHERHOOD (3-2-2)',
+      (model.teams[0]?.label ?? 'Brotherhood').toUpperCase(),
       pitch.x + pitch.width - 230,
       pitch.y + pitch.height * 0.375,
       '#34d399',
