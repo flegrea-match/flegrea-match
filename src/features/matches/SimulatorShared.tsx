@@ -1,10 +1,12 @@
 import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
+import { StarRating } from '../../components/ui/StarRating';
 import {
   SIMULATION_SLOTS,
   assessTeam,
   chemistryLabel,
   roleChemistry,
   simulationEventIcon,
+  simulatorStatValue,
   type DraftPick,
   type SimulationEvent,
   type SimulationSide,
@@ -38,7 +40,7 @@ export function DraftCard({
       type="button"
       onClick={onPick}
       className={`simulator-draft-card min-w-0 rounded-[22px] border p-2 text-left shadow-xl transition active:scale-[0.97] ${tierClasses(player.overall)}`}
-      aria-label={`Scegli ${player.name}, overall ${player.overall}, ${chemistryLabel(chemistry)}`}
+      aria-label={`Scegli ${player.name}, overall ${player.overall}, ${chemistryLabel(chemistry)}, Skill Moves ${player.skillStars == null ? 'in attesa' : player.skillStars}, Weak Foot ${player.weakFootStars == null ? 'in attesa' : player.weakFootStars}`}
     >
       <div className="flex items-start justify-between gap-1">
         <div>
@@ -68,6 +70,16 @@ export function DraftCard({
             {value} {key}
           </span>
         ))}
+      </div>
+      <div className="mt-1.5 space-y-0.5 border-t border-white/15 pt-1.5">
+        <div className="flex items-center justify-between gap-0.5">
+          <span className="whitespace-nowrap text-[8.5px] font-bold text-slate-200">Skill Moves</span>
+          <StarRating value={player.skillStars ?? null} label="Skill Moves" showValue={false} starClassName="h-[11px] w-[11px]" />
+        </div>
+        <div className="flex items-center justify-between gap-0.5">
+          <span className="whitespace-nowrap text-[8.5px] font-bold text-slate-200">Weak Foot</span>
+          <StarRating value={player.weakFootStars ?? null} label="Weak Foot (piede debole)" showValue={false} starClassName="h-[11px] w-[11px]" />
+        </div>
       </div>
     </button>
   );
@@ -234,6 +246,7 @@ export function SimulationEventCard({
 
 
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   PENALTY_ZONES,
   resolvePenaltyDiveZone,
@@ -244,12 +257,12 @@ import {
 
 const PENALTY_ZONE_POSITIONS: Record<string, { x: string; y: string; label: string }> = {
   // Centri esatti delle 6 celle: porta inset-x-5 (20px), top-4 (16px), h-36 (144px).
-  'penalty-top-left': { x: 'calc(20px + (100% - 40px) / 6)', y: '52px', label: 'Alto sinistra' },
-  'penalty-top-center': { x: '50%', y: '52px', label: 'Alto centro' },
-  'penalty-top-right': { x: 'calc(100% - 20px - (100% - 40px) / 6)', y: '52px', label: 'Alto destra' },
-  'penalty-bottom-left': { x: 'calc(20px + (100% - 40px) / 6)', y: '124px', label: 'Basso sinistra' },
-  'penalty-bottom-center': { x: '50%', y: '124px', label: 'Basso centro' },
-  'penalty-bottom-right': { x: 'calc(100% - 20px - (100% - 40px) / 6)', y: '124px', label: 'Basso destra' },
+  'penalty-top-left': { x: 'calc(20px + (100% - 40px) / 6)', y: '18%', label: 'Alto sinistra' },
+  'penalty-top-center': { x: '50%', y: '18%', label: 'Alto centro' },
+  'penalty-top-right': { x: 'calc(100% - 20px - (100% - 40px) / 6)', y: '18%', label: 'Alto destra' },
+  'penalty-bottom-left': { x: 'calc(20px + (100% - 40px) / 6)', y: '44%', label: 'Basso sinistra' },
+  'penalty-bottom-center': { x: '50%', y: '44%', label: 'Basso centro' },
+  'penalty-bottom-right': { x: 'calc(100% - 20px - (100% - 40px) / 6)', y: '44%', label: 'Basso destra' },
 };
 
 export function PenaltyGoal({
@@ -277,17 +290,17 @@ export function PenaltyGoal({
 }) {
   const ballPosition = selectedZone
     ? PENALTY_ZONE_POSITIONS[selectedZone]
-    : { x: '50%', y: 'calc(100% - 14px)' };
+    : { x: 'calc(50% + 58px)', y: 'calc(100% - 22px)' };
   const keeperPosition = diveZone
     ? PENALTY_ZONE_POSITIONS[diveZone]
-    : { x: '50%', y: '88px' };
+    : { x: '50%', y: '31%' };
   return (
     <div
-      className="relative mx-auto h-52 w-full max-w-[420px] overflow-hidden rounded-[22px] border border-emerald-200/25 bg-gradient-to-b from-slate-950 via-emerald-950 to-emerald-800"
+      className="relative mx-auto min-h-[224px] w-full max-w-[420px] flex-1 overflow-hidden rounded-[22px] border border-emerald-200/25 bg-gradient-to-b from-slate-950 via-emerald-950 to-emerald-800"
       aria-label={`Porta rigore: ${shooterName} contro ${keeperName}`}
     >
-      <div className="absolute inset-x-5 top-4 h-36 rounded-t-md border-4 border-b-0 border-white/90 bg-[linear-gradient(rgba(255,255,255,0.16)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.16)_1px,transparent_1px)] bg-[size:18px_18px] shadow-[inset_0_0_30px_rgba(0,0,0,0.55)]" />
-      <div className="absolute inset-x-5 top-4 grid h-36 grid-cols-3 grid-rows-2">
+      <div className="absolute inset-x-5 top-[4%] h-[54%] rounded-t-md border-4 border-b-0 border-white/90 bg-[linear-gradient(rgba(255,255,255,0.16)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.16)_1px,transparent_1px)] bg-[size:18px_18px] shadow-[inset_0_0_30px_rgba(0,0,0,0.55)]" />
+      <div className="absolute inset-x-5 top-[4%] grid h-[54%] grid-cols-3 grid-rows-2">
         {PENALTY_ZONES.map((zone) => {
           const selected = selectedZone === zone;
           return (
@@ -298,7 +311,7 @@ export function PenaltyGoal({
               onClick={() => onZone?.(zone)}
               aria-label={`Tira ${PENALTY_ZONE_POSITIONS[zone].label}`}
               aria-pressed={selected}
-              className={`relative flex items-center justify-center border border-white/10 transition ${
+              className={`relative z-20 flex cursor-pointer touch-manipulation items-center justify-center border border-white/10 transition disabled:cursor-not-allowed disabled:opacity-35 ${
                 selected ? 'bg-amber-300/35' : 'bg-transparent enabled:hover:bg-white/10 enabled:active:bg-emerald-300/25'
               }`}
             >
@@ -318,7 +331,7 @@ export function PenaltyGoal({
       </div>
       <div
         data-penalty-keeper={diveZone ?? 'center'}
-        className="absolute z-10 w-24 text-center transition-all duration-700 ease-out"
+        className="absolute z-10 w-28 max-w-[38%] text-center transition-all duration-700 ease-out"
         style={{
           left: keeperPosition.x,
           top: keeperPosition.y,
@@ -330,12 +343,12 @@ export function PenaltyGoal({
           name={keeperName}
           color={keeperSource?.color ?? 'from-slate-400 to-slate-600'}
           avatarUrl={keeperSource?.avatarUrl}
-          className={`mx-auto h-12 w-12 text-sm shadow-xl ${keeperBadge.startsWith('TU') ? 'border-4 border-emerald-300 ring-4 ring-emerald-300/35' : 'border-4 border-rose-400 ring-4 ring-rose-400/30'}`}
+          className={`mx-auto h-14 w-14 text-sm shadow-xl ${keeperBadge.startsWith('TU') ? 'border-4 border-emerald-300 ring-4 ring-emerald-300/35' : 'border-4 border-rose-400 ring-4 ring-rose-400/30'}`}
         />
-        <span className={`mx-auto mt-0.5 block w-fit max-w-full truncate rounded-full px-1.5 py-0.5 text-[8px] font-black ${keeperBadge.startsWith('TU') ? 'bg-emerald-300 text-slate-950' : 'bg-rose-500 text-white'}`}>
+        <span className={`mx-auto mt-1 block w-fit max-w-full rounded-full px-2 py-0.5 text-[9px] font-black leading-tight ${keeperBadge.startsWith('TU') ? 'bg-emerald-300 text-slate-950' : 'bg-rose-500 text-white'}`}>
           {keeperBadge}
         </span>
-        <span className="mx-auto mt-0.5 block w-fit max-w-full truncate rounded-full bg-black/70 px-1.5 py-0.5 text-[9px] font-black text-white">
+        <span className="mx-auto mt-1 block w-fit max-w-full break-words rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-black leading-tight text-white">
           {keeperName}
         </span>
       </div>
@@ -351,12 +364,12 @@ export function PenaltyGoal({
           name={shooterName}
           color={shooterSource?.color ?? 'from-emerald-400 to-cyan-500'}
           avatarUrl={shooterSource?.avatarUrl}
-          className={`mx-auto h-11 w-11 text-sm shadow-xl ${shooterBadge.startsWith('TU') ? 'border-4 border-emerald-300 ring-4 ring-emerald-300/35' : 'border-4 border-rose-400 ring-4 ring-rose-400/30'}`}
+          className={`mx-auto h-14 w-14 text-sm shadow-xl ${shooterBadge.startsWith('TU') ? 'border-4 border-emerald-300 ring-4 ring-emerald-300/35' : 'border-4 border-rose-400 ring-4 ring-rose-400/30'}`}
         />
-        <span className={`mx-auto mt-0.5 block w-fit max-w-[130px] truncate rounded-full px-1.5 py-0.5 text-[8px] font-black ${shooterBadge.startsWith('TU') ? 'bg-emerald-300 text-slate-950' : 'bg-rose-500 text-white'}`}>
+        <span className={`mx-auto mt-1 block w-fit max-w-[150px] rounded-full px-2 py-0.5 text-[9px] font-black leading-tight ${shooterBadge.startsWith('TU') ? 'bg-emerald-300 text-slate-950' : 'bg-rose-500 text-white'}`}>
           {shooterBadge}
         </span>
-        <span className="mx-auto mt-0.5 block w-fit max-w-[130px] truncate rounded-full bg-black/70 px-1.5 py-0.5 text-[9px] font-black text-white">
+        <span className="mx-auto mt-1 block w-fit max-w-[150px] break-words rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-black leading-tight text-white">
           {shooterName}
         </span>
       </div>
@@ -399,19 +412,19 @@ function SceneAvatar({
         ? 'border-4 border-rose-400 ring-4 ring-rose-400/30'
         : 'border-2 border-cyan-200';
   return (
-    <div className={`absolute z-10 w-24 -translate-x-1/2 -translate-y-1/2 text-center transition-all duration-700 ${className}`} style={style}>
+    <div className={`pointer-events-none absolute z-10 w-[104px] max-w-[36%] text-center transition-all duration-700 ${className}`} style={{ transform: 'translate(-50%, -50%)', ...style }}>
       <PlayerAvatar
         name={name}
         color={source?.color ?? 'from-emerald-400 to-cyan-500'}
         avatarUrl={source?.avatarUrl}
-        className={`mx-auto h-11 w-11 text-sm shadow-xl ${avatarClasses}`}
+        className={`mx-auto h-14 w-14 text-sm shadow-xl ${avatarClasses}`}
       />
       {badge && (
-        <span className={`mx-auto mt-0.5 block w-fit rounded-full px-1.5 py-0.5 text-[8px] font-black ${badgeClasses}`}>
+        <span className={`mx-auto mt-1 block w-fit rounded-full px-2 py-0.5 text-[9px] font-black leading-tight ${badgeClasses}`}>
           {badge}
         </span>
       )}
-      <span className="mx-auto mt-0.5 block w-fit max-w-full truncate rounded-full bg-black/70 px-1.5 py-0.5 text-[9px] font-black text-white">
+      <span className="mx-auto mt-1 block w-fit max-w-full break-words rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-black leading-tight text-white">
         {label}
       </span>
     </div>
@@ -425,17 +438,24 @@ export function SimulationDecisionModal({
   label: string;
   children: React.ReactNode;
 }) {
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/75 p-3 backdrop-blur-md"
+      className="fixed inset-0 z-[90] flex items-center justify-center overflow-hidden bg-slate-950/90 backdrop-blur-xl"
+      style={{
+        paddingTop: 'max(10px, env(safe-area-inset-top))',
+        paddingRight: 'max(10px, env(safe-area-inset-right))',
+        paddingBottom: 'max(10px, env(safe-area-inset-bottom))',
+        paddingLeft: 'max(10px, env(safe-area-inset-left))',
+      }}
       role="dialog"
       aria-modal="true"
       aria-label={label}
     >
-      <div className="max-h-[calc(var(--app-height)-24px)] w-full max-w-[460px] overflow-y-auto overscroll-contain rounded-[28px] border border-amber-200/35 bg-[#0b1220]/95 p-2 shadow-[0_24px_80px_rgba(0,0,0,0.65)] no-scrollbar">
+      <div className="flex h-full max-h-full min-h-0 w-full max-w-[460px] overflow-hidden">
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -445,11 +465,14 @@ export function InteractiveMomentCard({
   sourceById,
   ownTeamPlayers,
   allPlayers,
+  ownKeeperPlayer,
+  rivalKeeperPlayer,
   opponentPlayer,
   decision,
   canDecide,
   decidingLabel,
   remainingMs,
+  showTimer = true,
   timerDurationMs = 30000,
   viewerSide,
   onChoose,
@@ -459,11 +482,16 @@ export function InteractiveMomentCard({
   sourceById: Map<string, Player>;
   ownTeamPlayers: SimulatorPlayer[];
   allPlayers?: SimulatorPlayer[];
+  /** Chi occupa davvero lo slot POR nelle due formazioni. */
+  ownKeeperPlayer?: SimulatorPlayer;
+  rivalKeeperPlayer?: SimulatorPlayer;
   opponentPlayer?: SimulatorPlayer;
   decision?: InteractiveDecision;
   canDecide: boolean;
   decidingLabel: string;
   remainingMs: number;
+  /** Falso solo per l’attesa avversario Solo: nessun countdown visibile. */
+  showTimer?: boolean;
   timerDurationMs?: number;
   viewerSide: SimulationSide;
   onChoose: (choiceId: InteractiveChoiceId, playerId?: string) => void;
@@ -488,37 +516,26 @@ export function InteractiveMomentCard({
   const teammatePlayer = moment.teammatePlayerId
     ? ownTeamPlayers.find((player) => player.id === moment.teammatePlayerId)
     : undefined;
-  const rivalKeeper = (allPlayers ?? []).find(
-    (player) => player.role === 'POR' && !ownTeamPlayers.some((own) => own.id === player.id),
-  );
-  const ownKeeper = ownTeamPlayers.find((player) => player.role === 'POR');
+  const rivalKeeper = rivalKeeperPlayer
+    ?? (moment.kind === 'penalty' ? opponentPlayer : undefined)
+    ?? (allPlayers ?? []).find(
+      (player) => player.role === 'POR' && !ownTeamPlayers.some((own) => own.id === player.id),
+    );
+  const ownKeeper = ownKeeperPlayer
+    ?? (moment.kind === 'goalkeeper' ? protagonistPlayer : undefined)
+    ?? ownTeamPlayers.find((player) => player.role === 'POR');
   const statValue = (player: SimulatorPlayer | undefined, key: string) =>
-    player?.stats[key] ?? player?.overall ?? '—';
-  const relevantStats: Array<{ label: string; value: string; tone: string }> =
-    moment.kind === 'attack'
-      ? [
-          { label: `TU ${moment.playerName}`, value: `TIR ${statValue(protagonistPlayer, 'TIR')} • PAS ${statValue(protagonistPlayer, 'PAS')} • DRI ${statValue(protagonistPlayer, 'DRI')}`, tone: 'border-emerald-300/40 bg-emerald-400/10 text-emerald-100' },
-          ...(teammatePlayer ? [{ label: `Passa a ${teammatePlayer.name}`, value: `TIR ${statValue(teammatePlayer, 'TIR')}`, tone: 'border-cyan-300/40 bg-cyan-400/10 text-cyan-100' }] : []),
-          { label: `AVV ${moment.opponentPlayerName}`, value: `DIF ${statValue(opponentPlayer, 'DIF')} • VEL ${statValue(opponentPlayer, 'VEL')}`, tone: 'border-rose-300/40 bg-rose-500/10 text-rose-100' },
-          ...(rivalKeeper ? [{ label: `Portiere ${rivalKeeper.name}`, value: `RIF ${statValue(rivalKeeper, 'RIF')} • POS ${statValue(rivalKeeper, 'POS')}`, tone: 'border-amber-300/40 bg-amber-400/10 text-amber-100' }] : []),
-        ]
-      : moment.kind === 'defence'
-        ? [
-            { label: `TU ${moment.playerName}`, value: `DIF ${statValue(protagonistPlayer, 'DIF')} • VEL ${statValue(protagonistPlayer, 'VEL')} • FIS ${statValue(protagonistPlayer, 'FIS')}`, tone: 'border-emerald-300/40 bg-emerald-400/10 text-emerald-100' },
-            { label: `AVV ${moment.opponentPlayerName}`, value: `DRI ${statValue(opponentPlayer, 'DRI')} • VEL ${statValue(opponentPlayer, 'VEL')} • TIR ${statValue(opponentPlayer, 'TIR')}`, tone: 'border-rose-300/40 bg-rose-500/10 text-rose-100' },
-            ...(ownKeeper ? [{ label: `Portiere ${ownKeeper.name}`, value: `RIF ${statValue(ownKeeper, 'RIF')} • POS ${statValue(ownKeeper, 'POS')}`, tone: 'border-amber-300/40 bg-amber-400/10 text-amber-100' }] : []),
-          ]
-        : moment.kind === 'goalkeeper'
-          ? [
-              { label: `TU ${moment.playerName}`, value: `RIF ${statValue(protagonistPlayer, 'RIF')} • POS ${statValue(protagonistPlayer, 'POS')} • PRE ${statValue(protagonistPlayer, 'PRE')}`, tone: 'border-emerald-300/40 bg-emerald-400/10 text-emerald-100' },
-              { label: `AVV ${moment.opponentPlayerName}`, value: `TIR ${statValue(opponentPlayer, 'TIR')} • DRI ${statValue(opponentPlayer, 'DRI')}`, tone: 'border-rose-300/40 bg-rose-500/10 text-rose-100' },
-            ]
-          : [
-              { label: `Tiratore ${shooter?.name ?? moment.playerName}`, value: `TIR ${statValue(shooter, 'TIR')}`, tone: 'border-emerald-300/40 bg-emerald-400/10 text-emerald-100' },
-              { label: `Portiere ${moment.opponentPlayerName}`, value: `RIF ${statValue(opponentPlayer, 'RIF')} • POS ${statValue(opponentPlayer, 'POS')} • PRE ${statValue(opponentPlayer, 'PRE')}`, tone: 'border-rose-300/40 bg-rose-500/10 text-rose-100' },
-            ];
+    player ? simulatorStatValue(player, key) : '—';
   const seconds = Math.max(0, Math.ceil(remainingMs / 1000));
-  const choiceId = decision?.choiceId;
+  const [pendingChoice, setPendingChoice] = useState<{ momentId: string; choiceId: InteractiveChoiceId } | null>(null);
+  const choiceId = decision?.choiceId ?? (pendingChoice?.momentId === moment.id ? pendingChoice.choiceId : undefined);
+  const registerChoice = (nextChoiceId: InteractiveChoiceId, playerId?: string) => {
+    if (!canDecide || choiceId) return;
+    // Feedback immediato e blocco locale: il click non può essere
+    // scavalcato dall'auto mentre il genitore registra la decisione.
+    setPendingChoice({ momentId: moment.id, choiceId: nextChoiceId });
+    onChoose(nextChoiceId, playerId);
+  };
   const viewerControlsMoment = moment.side === viewerSide;
   const controlledName = viewerControlsMoment
     ? moment.kind === 'penalty'
@@ -541,13 +558,47 @@ export function InteractiveMomentCard({
       ? shooterSource ?? protagonist
       : protagonist;
   const otherSide: SimulationSide = viewerSide === 'bianchi' ? 'neri' : 'bianchi';
-  const perspectiveDescription = viewerControlsMoment
-    ? moment.kind === 'penalty'
-      ? `Sei tu a calciare: controlli ${controlledName}. Davanti a te, in porta, c’è l’avversario ${adversaryName}. ${moment.description}`
-      : `Controlli tu ${controlledName} (${sideLabel(viewerSide)}). L’avversario da superare è ${adversaryName} (${sideLabel(otherSide)}). ${moment.description}`
-    : moment.kind === 'penalty'
-      ? `Rigore avversario: ${adversaryName} calcia contro il tuo portiere ${controlledName}. Tu controlli ${controlledName} (${sideLabel(viewerSide)}); sta decidendo l’avversario.`
-      : `Sta decidendo l’avversario con ${adversaryName} (${sideLabel(otherSide)}). Il tuo giocatore coinvolto è ${controlledName} (${sideLabel(viewerSide)}). ${moment.description}`;
+  const protagonistStats =
+    moment.kind === 'attack'
+      ? `TIR ${statValue(protagonistPlayer, 'TIR')} • PAS ${statValue(protagonistPlayer, 'PAS')} • DRI ${statValue(protagonistPlayer, 'DRI')}`
+      : moment.kind === 'defence'
+        ? `DIF ${statValue(protagonistPlayer, 'DIF')} • VEL ${statValue(protagonistPlayer, 'VEL')} • FIS ${statValue(protagonistPlayer, 'FIS')}`
+        : moment.kind === 'goalkeeper'
+          ? `RIF ${statValue(protagonistPlayer, 'RIF')} • POS ${statValue(protagonistPlayer, 'POS')} • PRE ${statValue(protagonistPlayer, 'PRE')}`
+          : `TIR ${statValue(shooter, 'TIR')}`;
+  const opponentStats =
+    moment.kind === 'attack'
+      ? `DIF ${statValue(opponentPlayer, 'DIF')} • VEL ${statValue(opponentPlayer, 'VEL')}`
+      : moment.kind === 'defence'
+        ? `DRI ${statValue(opponentPlayer, 'DRI')} • VEL ${statValue(opponentPlayer, 'VEL')} • TIR ${statValue(opponentPlayer, 'TIR')}`
+        : moment.kind === 'goalkeeper'
+          ? `TIR ${statValue(opponentPlayer, 'TIR')} • DRI ${statValue(opponentPlayer, 'DRI')}`
+          : `RIF ${statValue(opponentPlayer, 'RIF')} • POS ${statValue(opponentPlayer, 'POS')} • PRE ${statValue(opponentPlayer, 'PRE')}`;
+  const controlledStats = viewerControlsMoment ? protagonistStats : opponentStats;
+  const adversaryStats = viewerControlsMoment ? opponentStats : protagonistStats;
+  const keeperForViewer = viewerControlsMoment ? ownKeeper : rivalKeeper;
+  const keeperForAdversary = viewerControlsMoment ? rivalKeeper : ownKeeper;
+  const keeperLine = (keeper: SimulatorPlayer | undefined) =>
+    keeper ? `Portiere ${keeper.name} • RIF ${statValue(keeper, 'RIF')} • POS ${statValue(keeper, 'POS')}` : undefined;
+  const teammateLine = teammatePlayer
+    ? `Compagno ${teammatePlayer.name} • TIR ${statValue(teammatePlayer, 'TIR')}`
+    : undefined;
+  const controlledExtra =
+    moment.kind === 'attack'
+      ? viewerControlsMoment
+        ? teammateLine
+        : keeperLine(keeperForViewer)
+      : moment.kind === 'defence'
+        ? keeperLine(keeperForViewer)
+        : undefined;
+  const adversaryExtra =
+    moment.kind === 'attack'
+      ? viewerControlsMoment
+        ? keeperLine(keeperForAdversary)
+        : teammateLine
+      : moment.kind === 'defence' && !viewerControlsMoment
+        ? keeperLine(keeperForAdversary)
+        : undefined;
 
   const ballStyle: React.CSSProperties =
     moment.kind === 'attack'
@@ -557,148 +608,156 @@ export function InteractiveMomentCard({
           ? { left: '76%', top: '24%' }
           : choiceId === 'dribble'
             ? { left: '68%', top: '58%' }
-            : { left: '34%', top: '62%' }
+            : { left: '30%', top: '74%' }
       : moment.kind === 'defence'
         ? choiceId === 'press' || choiceId === 'slide'
           ? { left: '48%', top: '58%' }
-          : { left: '28%', top: '58%' }
+          : { left: '32%', top: '72%' }
         : choiceId === 'rush'
           ? { left: '52%', top: '58%' }
-          : { left: '30%', top: '62%' };
+          : { left: '34%', top: '72%' };
+
+  const shortSituation =
+    moment.kind === 'attack'
+      ? `${moment.playerName} in area, ${moment.opponentPlayerName} addosso`
+      : moment.kind === 'defence'
+        ? `${moment.opponentPlayerName} carica il tiro, ${moment.playerName} è vicino`
+        : moment.kind === 'goalkeeper'
+          ? `${moment.opponentPlayerName} solo davanti a ${moment.playerName}`
+          : `${moment.playerName} sul dischetto contro ${moment.opponentPlayerName}`;
 
   return (
-    <section className="shrink-0 rounded-[24px] border border-amber-300/40 bg-amber-400/10 p-2.5" aria-live="polite">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h4 className="text-[13px] font-black text-white">{moment.title} • Momento chiave</h4>
-          <p className="mt-0.5 text-[11px] font-semibold leading-snug text-slate-100">{perspectiveDescription}</p>
-          <p className="mt-1 text-[10px] font-black uppercase tracking-wide text-amber-200">{decidingLabel}</p>
-          <div className="mt-2 grid grid-cols-2 gap-1.5" aria-label="Chi controlli e chi è l’avversario">
-            <div className="flex min-w-0 items-center gap-1.5 rounded-2xl border border-emerald-300/50 bg-emerald-400/15 px-2 py-1.5">
-              <PlayerAvatar name={controlledName} color={controlledSource?.color ?? 'from-emerald-400 to-cyan-500'} avatarUrl={controlledSource?.avatarUrl} className="h-8 w-8 shrink-0 border-2 border-emerald-300 text-[10px]" />
-              <span className="min-w-0">
-                <span className="block text-[8px] font-black uppercase tracking-wide text-emerald-200">Tu controlli</span>
-                <span className="block truncate text-[11px] font-black text-white">{controlledName}</span>
-                <span className="block text-[9px] font-bold text-emerald-100">{sideLabel(viewerSide)}</span>
-              </span>
-            </div>
-            <div className="flex min-w-0 items-center gap-1.5 rounded-2xl border border-rose-300/50 bg-rose-500/15 px-2 py-1.5">
-              <PlayerAvatar name={adversaryName} color={adversarySource?.color ?? 'from-rose-400 to-slate-600'} avatarUrl={adversarySource?.avatarUrl} className="h-8 w-8 shrink-0 border-2 border-rose-400 text-[10px]" />
-              <span className="min-w-0">
-                <span className="block text-[8px] font-black uppercase tracking-wide text-rose-200">Avversario</span>
-                <span className="block truncate text-[11px] font-black text-white">{adversaryName}</span>
-                <span className="block text-[9px] font-bold text-rose-100">{sideLabel(otherSide)}</span>
-              </span>
-            </div>
+    <section
+      className="flex h-full max-h-full min-h-0 w-full flex-col overflow-hidden rounded-[28px] border border-amber-200/35 bg-[#0b1220]/95 p-3 shadow-[0_24px_80px_rgba(0,0,0,0.65)] sm:p-4"
+      aria-live="polite"
+    >
+      <header className="shrink-0">
+        <div className="flex items-center justify-between gap-3">
+          <h4 className="min-w-0 truncate text-[16px] font-black leading-tight text-white">{moment.title}</h4>
+          <span
+            className={`shrink-0 rounded-full px-3 py-1.5 text-[13px] font-black tabular-nums ${
+              showTimer && !choiceId && seconds <= 5
+                ? 'bg-rose-500 text-white'
+                : 'bg-amber-300 text-slate-950'
+            }`}
+            aria-label={showTimer ? `Timer ${seconds} secondi` : 'Attesa avversario'}
+          >
+            {choiceId ? '✓' : showTimer ? `${seconds}s` : 'Attesa'}
+          </span>
+        </div>
+        <p className="mt-1 truncate text-[12px] font-semibold leading-tight text-slate-200" title={moment.description}>
+          {shortSituation}
+        </p>
+        <p className="mt-1 truncate text-[10px] font-black uppercase tracking-wide text-amber-200">{decidingLabel}</p>
+
+        <div className="mt-2.5 grid grid-cols-2 gap-2" aria-label="Chi controlli e chi è l’avversario">
+          <div className="flex min-w-0 items-center gap-2 rounded-2xl border border-emerald-300/50 bg-emerald-400/15 px-2.5 py-2">
+            <PlayerAvatar name={controlledName} color={controlledSource?.color ?? 'from-emerald-400 to-cyan-500'} avatarUrl={controlledSource?.avatarUrl} className="h-11 w-11 shrink-0 border-2 border-emerald-300 text-[11px]" />
+            <span className="min-w-0">
+              <span className="block whitespace-nowrap text-[8.5px] font-black uppercase tracking-wide text-emerald-200">Tu • {sideLabel(viewerSide)}</span>
+              <span className="block break-words text-[13px] font-black leading-tight text-white">{controlledName}</span>
+              <span className="mt-0.5 block text-[10px] font-black leading-tight text-emerald-100">{controlledStats}</span>
+              {controlledExtra && <span className="mt-0.5 block text-[9px] font-bold leading-tight text-slate-200">{controlledExtra}</span>}
+            </span>
+          </div>
+          <div className="flex min-w-0 items-center gap-2 rounded-2xl border border-rose-300/50 bg-rose-500/15 px-2.5 py-2">
+            <PlayerAvatar name={adversaryName} color={adversarySource?.color ?? 'from-rose-400 to-slate-600'} avatarUrl={adversarySource?.avatarUrl} className="h-11 w-11 shrink-0 border-2 border-rose-400 text-[11px]" />
+            <span className="min-w-0">
+              <span className="block whitespace-nowrap text-[8.5px] font-black uppercase tracking-wide text-rose-200">Avversario • {sideLabel(otherSide)}</span>
+              <span className="block break-words text-[13px] font-black leading-tight text-white">{adversaryName}</span>
+              <span className="mt-0.5 block text-[10px] font-black leading-tight text-rose-100">{adversaryStats}</span>
+              {adversaryExtra && <span className="mt-0.5 block text-[9px] font-bold leading-tight text-slate-200">{adversaryExtra}</span>}
+            </span>
           </div>
         </div>
-        <span className={`shrink-0 rounded-full px-2.5 py-1 text-[12px] font-black tabular-nums ${seconds <= 5 ? 'bg-rose-500 text-white' : 'bg-amber-300 text-slate-950'}`}>
-          {decision ? '✓' : `${seconds}s`}
-        </span>
-      </div>
-      <div className="mt-2 flex flex-wrap gap-1" aria-label="Parametri rilevanti per la scelta">
-        {relevantStats.map((item) => (
-          <span key={item.label} className={`rounded-full border px-2 py-1 text-[9px] font-black ${item.tone}`}>
-            {item.label}: {item.value}
-          </span>
-        ))}
-      </div>
-      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-black/40">
-        <div
-          className="h-full rounded-full bg-amber-300 transition-[width] duration-200"
-          style={{
-            width: `${Math.min(100, (remainingMs / Math.max(1, timerDurationMs)) * 100)}%`,
-          }}
-        />
-      </div>
 
-      {moment.kind === 'penalty' ? (
-        <div className="mt-2">
-          <PenaltyGoal
-            keeperName={moment.opponentPlayerName}
-            keeperSource={opponent}
-            shooterName={shooter?.name ?? moment.playerName}
-            shooterSource={shooterSource ?? protagonist}
-            selectedZone={choiceId}
-            diveZone={decision && choiceId && shooter ? resolvePenaltyDiveZone({
-              seed,
-              momentId: moment.id,
-              shooterZone: choiceId,
-              shooter,
-              keeper: opponentPlayer ?? shooter,
-            }) : undefined}
-            shooterBadge={viewerControlsMoment ? 'TU • TIRATORE' : 'AVVERSARIO • TIRATORE'}
-            keeperBadge={viewerControlsMoment ? 'AVVERSARIO • PORTIERE' : 'TU • PORTIERE'}
-            disabled={!canDecide || Boolean(decision)}
-            onZone={(zone) => onChoose(zone, selectedShooterId)}
-          />
-          {canDecide && !decision && (
-            <button
-              type="button"
-              onClick={() => setShowShooterPicker((current) => !current)}
-              className="mt-2 w-full rounded-2xl border border-white/15 bg-white/[0.07] py-2 text-[12px] font-black text-white"
-            >
-              Cambia tiratore • {shooter?.name ?? moment.playerName} • TIR {shooter?.stats.TIR ?? shooter?.overall ?? '—'}
-            </button>
-          )}
-          {showShooterPicker && canDecide && !decision && (
-            <div className="mt-1.5 grid grid-cols-5 gap-1" aria-label="Scegli tiratore rigore">
-              {ownTeamPlayers.map((player) => {
-                const source = sourceById.get(player.id);
-                const selected = player.id === selectedShooterId;
-                return (
-                  <button
-                    key={player.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedShooterId(player.id);
-                      setShowShooterPicker(false);
-                    }}
-                    aria-pressed={selected}
-                    className={`min-w-0 rounded-2xl border px-1 py-1.5 text-center ${selected ? 'border-amber-200 bg-amber-300/25' : 'border-white/10 bg-black/25'}`}
-                  >
-                    {source && <PlayerAvatar name={source.name} color={source.color} avatarUrl={source.avatarUrl} className="mx-auto h-8 w-8 text-[10px]" />}
-                    <span className="mt-0.5 block truncate text-[9px] font-black text-white">{player.name}</span>
-                    <span className="block text-[9px] font-bold text-amber-200">TIR {player.stats.TIR ?? player.overall}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          <p className="mt-1.5 text-center text-[10px] font-bold text-slate-300">
-            Tocca uno dei 6 punti della porta: alto/basso, sinistra/centro/destra.
-          </p>
-        </div>
-      ) : (
-        <>
-          <div className="relative mt-2 h-44 overflow-hidden rounded-[22px] border border-emerald-200/25 bg-gradient-to-r from-emerald-900 via-emerald-700 to-emerald-900">
+        {showTimer && (
+          <div className="mt-2.5 h-1.5 shrink-0 overflow-hidden rounded-full bg-black/40" aria-hidden="true">
+            <div
+              className="h-full rounded-full bg-amber-300 transition-[width] duration-200"
+              style={{ width: `${Math.min(100, (remainingMs / Math.max(1, timerDurationMs)) * 100)}%` }}
+            />
+          </div>
+        )}
+      </header>
+
+      <div className="mt-2.5 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]">
+        {moment.kind === 'penalty' ? (
+          <div className="flex min-h-0 flex-1 flex-col">
+            <PenaltyGoal
+              keeperName={moment.opponentPlayerName}
+              keeperSource={opponent}
+              shooterName={shooter?.name ?? moment.playerName}
+              shooterSource={shooterSource ?? protagonist}
+              selectedZone={choiceId}
+              diveZone={decision && choiceId && shooter ? resolvePenaltyDiveZone({
+                seed,
+                momentId: moment.id,
+                shooterZone: choiceId,
+                shooter,
+                keeper: opponentPlayer ?? shooter,
+              }) : undefined}
+              shooterBadge={viewerControlsMoment ? 'TU • TIRATORE' : 'AVVERSARIO • TIRATORE'}
+              keeperBadge={viewerControlsMoment ? 'AVVERSARIO • PORTIERE' : 'TU • PORTIERE'}
+              disabled={!canDecide || Boolean(choiceId)}
+              onZone={(zone) => registerChoice(zone, selectedShooterId)}
+            />
+            {canDecide && !choiceId && (
+              <button
+                type="button"
+                onClick={() => setShowShooterPicker((current) => !current)}
+                className="mt-2 min-h-11 w-full shrink-0 rounded-2xl border border-white/15 bg-white/[0.07] px-3 py-2 text-[13px] font-black text-white"
+              >
+                Cambia tiratore • {shooter?.name ?? moment.playerName} • TIR {statValue(shooter, 'TIR')}
+              </button>
+            )}
+            {showShooterPicker && canDecide && !choiceId && (
+              <div className="mt-2 grid shrink-0 grid-cols-5 gap-1.5" aria-label="Scegli tiratore rigore">
+                {ownTeamPlayers.map((player) => {
+                  const source = sourceById.get(player.id);
+                  const selected = player.id === selectedShooterId;
+                  return (
+                    <button
+                      key={player.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedShooterId(player.id);
+                        setShowShooterPicker(false);
+                      }}
+                      aria-pressed={selected}
+                      className={`min-h-[78px] min-w-0 rounded-2xl border px-1 py-2 text-center ${selected ? 'border-amber-200 bg-amber-300/25' : 'border-white/10 bg-black/25'}`}
+                    >
+                      {source && <PlayerAvatar name={source.name} color={source.color} avatarUrl={source.avatarUrl} className="mx-auto h-9 w-9 text-[10px]" />}
+                      <span className="mt-1 block break-words text-[10px] font-black leading-tight text-white">{player.name}</span>
+                      <span className="mt-0.5 block text-[10px] font-bold text-amber-200">TIR {statValue(player, 'TIR')}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <p className="mt-2 shrink-0 text-center text-[11px] font-bold leading-tight text-slate-300">
+              Tocca uno dei 6 punti della porta.
+            </p>
+          </div>
+        ) : (
+          <div className="pointer-events-none relative min-h-[238px] flex-1 overflow-hidden rounded-[22px] border border-emerald-200/25 bg-[repeating-linear-gradient(90deg,rgba(255,255,255,0.045)_0_42px,transparent_42px_84px),linear-gradient(90deg,#064e3b,#047857_55%,#065f46)]">
             <div className="absolute inset-y-0 left-1/2 w-px bg-white/45" />
-            <div className="absolute left-1/2 top-1/2 h-24 w-24 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/45" />
-            <div className="absolute right-0 top-1/2 h-28 w-14 -translate-y-1/2 border-2 border-r-0 border-white/70 bg-white/5" />
-            <div className="absolute bottom-2 left-2 rounded-full bg-black/45 px-2 py-0.5 text-[9px] font-black uppercase text-white">
-              {moment.side === 'bianchi' ? 'Bianchi' : 'Neri'} decidono
-            </div>
+            <div className="absolute left-1/2 top-1/2 h-28 w-28 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/40" />
+            <div className="absolute right-0 top-1/2 h-32 w-16 -translate-y-1/2 border-2 border-r-0 border-white/70 bg-white/5" />
 
             {moment.kind === 'attack' && (
               <>
-                <SceneAvatar name={moment.playerName} source={protagonist} label={moment.playerName} badge={viewerControlsMoment ? 'TU' : 'AVVERSARIO'} className="" style={{ left: choiceId === 'dribble' ? '64%' : '30%', top: '56%' }} />
+                <SceneAvatar name={moment.playerName} source={protagonist} label={moment.playerName} badge={viewerControlsMoment ? 'TU' : 'AVVERSARIO'} className="" style={{ left: choiceId === 'dribble' ? '62%' : '23%', top: '52%' }} />
                 {moment.teammatePlayerName && (
-                  <SceneAvatar name={moment.teammatePlayerName} source={teammate} label={moment.teammatePlayerName} badge={viewerControlsMoment ? 'COMPAGNO' : 'AVVERSARIO'} className="" style={{ left: '78%', top: '22%' }} />
+                  <SceneAvatar name={moment.teammatePlayerName} source={teammate} label={moment.teammatePlayerName} badge={viewerControlsMoment ? 'COMPAGNO' : 'AVVERSARIO'} className="" style={{ left: '74%', top: '24%' }} />
                 )}
-                <SceneAvatar name={moment.opponentPlayerName} source={opponent} label={moment.opponentPlayerName} badge={viewerControlsMoment ? 'AVVERSARIO' : 'TU'} className="" style={{ left: '58%', top: '58%' }} />
-                <span className="absolute right-1 top-1/2 z-0 -translate-y-1/2 text-[34px]" aria-hidden="true">🥅</span>
-                {canDecide && !decision && (
-                  <>
-                    <button type="button" aria-label="Tira verso la porta" onClick={() => onChoose('shoot')} className="absolute right-0 top-[30%] z-20 h-[40%] w-[22%] rounded-l-3xl border border-amber-200/50 bg-amber-300/10 text-[20px]">➜</button>
-                    <button type="button" aria-label="Passa al compagno" onClick={() => onChoose('pass')} className="absolute left-[42%] top-0 z-20 h-[38%] w-[42%] rounded-b-3xl border border-cyan-200/40 bg-cyan-300/10 text-[18px]">↗</button>
-                    <button type="button" aria-label="Dribbla l’avversario" onClick={() => onChoose('dribble')} className="absolute left-[42%] top-[42%] z-20 h-[42%] w-[30%] rounded-3xl border border-emerald-200/40 bg-emerald-300/10 text-[18px]">↪</button>
-                  </>
-                )}
+                <SceneAvatar name={moment.opponentPlayerName} source={opponent} label={moment.opponentPlayerName} badge={viewerControlsMoment ? 'AVVERSARIO' : 'TU'} className="" style={{ left: '54%', top: '64%' }} />
+                <span className="absolute right-1 top-1/2 z-0 -translate-y-1/2 text-[38px]" aria-hidden="true">🥅</span>
               </>
             )}
             {moment.kind === 'defence' && (
               <>
-                <SceneAvatar name={moment.opponentPlayerName} source={opponent} label={moment.opponentPlayerName} badge={viewerControlsMoment ? 'AVVERSARIO' : 'TU'} className="" style={{ left: '24%', top: '54%' }} />
+                <SceneAvatar name={moment.opponentPlayerName} source={opponent} label={moment.opponentPlayerName} badge={viewerControlsMoment ? 'AVVERSARIO' : 'TU'} className="" style={{ left: '24%', top: '52%' }} />
                 <SceneAvatar
                   name={moment.playerName}
                   source={protagonist}
@@ -706,24 +765,17 @@ export function InteractiveMomentCard({
                   badge={viewerControlsMoment ? 'TU' : 'AVVERSARIO'}
                   className=""
                   style={{
-                    left: choiceId === 'press' || choiceId === 'slide' ? '38%' : '56%',
-                    top: choiceId === 'slide' ? '68%' : '54%',
+                    left: choiceId === 'press' || choiceId === 'slide' ? '42%' : '64%',
+                    top: choiceId === 'slide' ? '66%' : '52%',
                     transform: `translate(-50%,-50%) rotate(${choiceId === 'slide' ? -38 : 0}deg)`,
                   }}
                 />
-                <span className="absolute right-1 top-1/2 -translate-y-1/2 text-[34px]" aria-hidden="true">🥅</span>
-                {canDecide && !decision && (
-                  <>
-                    <button type="button" aria-label="Pressa l’avversario" onClick={() => onChoose('press')} className="absolute left-[8%] top-[28%] z-20 h-[48%] w-[30%] rounded-3xl border border-rose-200/50 bg-rose-300/10 text-[18px]">➜</button>
-                    <button type="button" aria-label="Temporeggia e chiudi la porta" onClick={() => onChoose('delay')} className="absolute left-[46%] top-[24%] z-20 h-[52%] w-[28%] rounded-3xl border border-cyan-200/40 bg-cyan-300/10 text-[18px]">🛡</button>
-                    <button type="button" aria-label="Scivolata sull’avversario" onClick={() => onChoose('slide')} className="absolute bottom-0 left-[30%] z-20 h-[34%] w-[42%] rounded-t-3xl border border-amber-200/50 bg-amber-300/10 text-[18px]">↪</button>
-                  </>
-                )}
+                <span className="absolute right-1 top-1/2 -translate-y-1/2 text-[38px]" aria-hidden="true">🥅</span>
               </>
             )}
             {moment.kind === 'goalkeeper' && (
               <>
-                <SceneAvatar name={moment.opponentPlayerName} source={opponent} label={moment.opponentPlayerName} badge={viewerControlsMoment ? 'AVVERSARIO' : 'TU'} className="" style={{ left: '26%', top: '56%' }} />
+                <SceneAvatar name={moment.opponentPlayerName} source={opponent} label={moment.opponentPlayerName} badge={viewerControlsMoment ? 'AVVERSARIO' : 'TU'} className="" style={{ left: '25%', top: '54%' }} />
                 <SceneAvatar
                   name={moment.playerName}
                   source={protagonist}
@@ -731,52 +783,62 @@ export function InteractiveMomentCard({
                   badge={viewerControlsMoment ? 'TU' : 'AVVERSARIO'}
                   className=""
                   style={{
-                    left: choiceId === 'rush' ? '56%' : '82%',
+                    left: choiceId === 'rush' ? '58%' : '80%',
                     top: choiceId === 'guess' ? '34%' : '54%',
                     transform: `translate(-50%,-50%) rotate(${choiceId === 'guess' ? -52 : 0}deg)`,
                   }}
                 />
-                <span className="absolute right-0 top-1/2 -translate-y-1/2 text-[42px]" aria-hidden="true">🥅</span>
-                {canDecide && !decision && (
-                  <>
-                    <button type="button" aria-label="Esci incontro al tiratore" onClick={() => onChoose('rush')} className="absolute left-[36%] top-[26%] z-20 h-[50%] w-[30%] rounded-3xl border border-amber-200/50 bg-amber-300/10 text-[18px]">➜</button>
-                    <button type="button" aria-label="Resta in porta" onClick={() => onChoose('stay')} className="absolute right-0 top-[24%] z-20 h-[52%] w-[24%] rounded-l-3xl border border-cyan-200/40 bg-cyan-300/10 text-[18px]">🧤</button>
-                    <button type="button" aria-label="Intuisci l’angolo" onClick={() => onChoose('guess')} className="absolute right-[8%] top-0 z-20 h-[38%] w-[34%] rounded-b-3xl border border-violet-200/50 bg-violet-300/10 text-[18px]">↗</button>
-                  </>
-                )}
+                <span className="absolute right-0 top-1/2 -translate-y-1/2 text-[44px]" aria-hidden="true">🥅</span>
               </>
             )}
             <span
               aria-hidden="true"
-              className="absolute z-30 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white text-[15px] shadow-lg transition-all duration-700"
+              className="absolute z-30 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white text-[16px] shadow-lg transition-all duration-700"
               style={ballStyle}
             >
               ⚽
             </span>
           </div>
+        )}
+      </div>
 
-          <div className="mt-2 grid grid-cols-3 gap-1.5">
+      {moment.kind !== 'penalty' && (
+        <footer className="sticky bottom-0 z-20 shrink-0 bg-[#0b1220]/95 pt-2.5">
+          {!canDecide ? (
+            <div
+              className="flex min-h-[86px] items-center justify-center rounded-2xl border border-white/10 bg-black/30 px-4 text-center"
+              role="status"
+              aria-label="Turno avversario, aspetta la sua scelta"
+            >
+              <div>
+                <p className="text-[15px] font-black text-white">Turno avversario</p>
+                <p className="mt-1 text-[12px] font-semibold text-slate-300">Aspetta la sua scelta…</p>
+              </div>
+            </div>
+          ) : (
+          <div className="grid grid-cols-3 gap-2">
             {moment.choices.map((choice) => (
               <button
                 key={choice.id}
                 type="button"
-                disabled={!canDecide || Boolean(decision)}
-                onClick={() => onChoose(choice.id)}
+                disabled={!canDecide || Boolean(choiceId)}
+                onClick={() => registerChoice(choice.id)}
                 aria-pressed={choiceId === choice.id}
-                className={`min-w-0 rounded-2xl border px-2 py-2 text-left transition enabled:active:scale-[0.97] disabled:opacity-60 ${
+                data-interactive-choice={choice.id}
+                className={`relative z-20 min-h-[86px] min-w-0 cursor-pointer touch-manipulation rounded-2xl border px-2.5 py-2.5 text-left transition enabled:active:scale-[0.97] disabled:cursor-default disabled:opacity-60 ${
                   choiceId === choice.id
                     ? 'border-amber-200 bg-amber-300 text-slate-950'
                     : 'border-white/15 bg-black/30 text-white'
                 }`}
               >
-                <span className="block text-[12px] font-black">
+                <span className="block break-words text-[13px] font-black leading-tight tracking-tight">
                   {choice.id === 'pass' && teammatePlayer ? `Passa a ${teammatePlayer.name}` : choice.label}
                 </span>
-                <span className={`mt-0.5 block text-[9px] font-semibold leading-tight ${choiceId === choice.id ? 'text-slate-800' : 'text-slate-300'}`}>
+                <span className={`mt-1 block text-[10px] font-semibold leading-snug ${choiceId === choice.id ? 'text-slate-800' : 'text-slate-300'}`}>
                   {choice.id === 'shoot'
-                    ? `TIR ${statValue(protagonistPlayer, 'TIR')} vs portiere RIF ${statValue(rivalKeeper, 'RIF')}`
+                    ? `TIR ${statValue(protagonistPlayer, 'TIR')} vs RIF ${statValue(rivalKeeper, 'RIF')}`
                     : choice.id === 'pass' && teammatePlayer
-                      ? `PAS ${statValue(protagonistPlayer, 'PAS')} → ${teammatePlayer.name} TIR ${statValue(teammatePlayer, 'TIR')}`
+                      ? `PAS ${statValue(protagonistPlayer, 'PAS')} → TIR ${statValue(teammatePlayer, 'TIR')}`
                       : choice.id === 'dribble'
                         ? `DRI ${statValue(protagonistPlayer, 'DRI')} vs DIF ${statValue(opponentPlayer, 'DIF')}`
                         : choice.hint}
@@ -784,7 +846,8 @@ export function InteractiveMomentCard({
               </button>
             ))}
           </div>
-        </>
+          )}
+        </footer>
       )}
     </section>
   );

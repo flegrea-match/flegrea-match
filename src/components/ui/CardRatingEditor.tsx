@@ -7,16 +7,20 @@ import {
   GOALKEEPER_CARD_STATS,
   OUTFIELD_CARD_STATS,
   cardRatingKindForPlayer,
+  hasCardStars,
   provisionalCardValues,
+  type CardRatingStars,
   type CardRatingValues,
   type PlayerCardStatKey,
 } from '../../domain/playerCard';
 import type { Player } from '../../domain/types';
 
 /**
- * Valutazione carta di un compagno: sei slider FIFA 40-99.
- * Si vede solo la propria valutazione; agli altri arriva la media aritmetica
- * aggregata sulla carta, mai i voti singoli.
+ * Valutazione carta di un compagno: sei slider FIFA 40-99 più Skill e
+ * Piede debole da 0 a 5 stelle intere. Si vede solo la propria
+ * valutazione; agli altri arriva la media aggregata sulla carta
+ * (parametri arrotondati, stelle a 0,5), mai i voti singoli.
+ * Le valutazioni legacy senza stelle vanno completate scegliendole.
  */
 export function CardRatingEditor({ target, compact = false }: { target: Player; compact?: boolean }) {
   const { authUser, cardRatings, cardRatingSaving, handleSaveCardRating, handleDeleteOwnCardRating } = useBrotherhood();
@@ -33,13 +37,19 @@ export function CardRatingEditor({ target, compact = false }: { target: Player; 
     [own, target.id, kind],
   );
   const [values, setValues] = useState<CardRatingValues>(initial);
+  const [stars, setStars] = useState<Partial<CardRatingStars>>(
+    own && hasCardStars(own) ? { skillStars: own.skillStars, weakFootStars: own.weakFootStars } : {},
+  );
   const [open, setOpen] = useState(!compact);
   const [initialKey, setInitialKey] = useState('');
-  const nextInitialKey = `${target.id}:${kind}:${JSON.stringify(initial)}`;
+  const nextInitialKey = `${target.id}:${kind}:${JSON.stringify(initial)}:${own?.skillStars ?? ''}:${own?.weakFootStars ?? ''}`;
   if (initialKey !== nextInitialKey) {
     setInitialKey(nextInitialKey);
     setValues(initial);
+    setStars(own && hasCardStars(own) ? { skillStars: own.skillStars, weakFootStars: own.weakFootStars } : {});
   }
+  const starsComplete = stars.skillStars !== undefined && stars.weakFootStars !== undefined;
+  const legacyWithoutStars = Boolean(own) && !hasCardStars(own as { skillStars?: number; weakFootStars?: number });
 
   if (!authUser || authUser.uid === target.id) return null;
 
@@ -52,7 +62,12 @@ export function CardRatingEditor({ target, compact = false }: { target: Player; 
         <span>
           <span className="flex items-center gap-1.5 text-sm font-extrabold text-white"><Star className="h-4 w-4 text-amber-300" /> Valuta la sua carta</span>
           <span className="mt-0.5 block text-[11px] leading-relaxed text-slate-400">
-            {own ? 'Hai già valutato: puoi modificare quando vuoi.' : 'Sei parametri FIFA da 40 a 99.'} Solo la media aritmetica dei compagni è visibile.
+            {legacyWithoutStars
+              ? 'Hai già votato i parametri: aggiungi Skill Moves e Weak Foot per completare la carta.'
+              : own
+                ? 'Hai già valutato: puoi modificare quando vuoi.'
+                : 'Sei parametri FIFA da 40 a 99, più Skill Moves e Weak Foot da 0 a 5 stelle.'}{' '}
+            Solo la media dei compagni è visibile.
           </span>
         </span>
         <span className="shrink-0 rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-bold text-white">{open ? 'Chiudi' : own ? 'Modifica' : 'Valuta'}</span>
@@ -84,8 +99,54 @@ export function CardRatingEditor({ target, compact = false }: { target: Player; 
               </div>
             );
           })}
+          {([
+            { key: 'skillStars', label: 'Skill Moves' },
+            { key: 'weakFootStars', label: 'Weak Foot · piede debole' },
+          ] as const).map(({ key, label }) => {
+            const value = stars[key];
+            return (
+              <div key={key} className="flex items-center justify-between gap-2 rounded-2xl bg-black/25 px-3 py-2">
+                <span className="min-w-0 text-xs font-black text-white">
+                  {label}
+                  <span className="block text-[9px] font-semibold text-slate-400">
+                    {value === undefined ? 'Scegli da 0 a 5 stelle' : `${value}/5 stelle`}
+                  </span>
+                </span>
+                <span className="flex shrink-0 items-center gap-1" role="radiogroup" aria-label={`${label}: scegli da 0 a 5 stelle`}>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={value === 0}
+                    aria-label={`${label}: 0 stelle`}
+                    onClick={() => setStars((current) => ({ ...current, [key]: 0 }))}
+                    className={`flex h-8 w-8 items-center justify-center rounded-full text-xs font-black active:scale-95 ${value === 0 ? 'bg-amber-300 text-slate-950' : 'bg-white/10 text-slate-300'}`}
+                  >
+                    0
+                  </button>
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      role="radio"
+                      aria-checked={value === star}
+                      aria-label={`${label}: ${star} ${star === 1 ? 'stella' : 'stelle'}`}
+                      onClick={() => setStars((current) => ({ ...current, [key]: star }))}
+                      className="flex h-8 w-8 items-center justify-center rounded-full active:scale-95"
+                    >
+                      <Star className={`h-6 w-6 ${value !== undefined && star <= value ? 'fill-yellow-300 text-yellow-300' : 'fill-violet-300/35 text-violet-300/60'}`} />
+                    </button>
+                  ))}
+                </span>
+              </div>
+            );
+          })}
+          {!starsComplete && (
+            <p className="text-[11px] font-semibold text-amber-200">
+              Scegli Skill Moves e Weak Foot per salvare la valutazione completa.
+            </p>
+          )}
           <div className={`grid gap-2 pt-1 ${own ? 'grid-cols-[1fr_auto]' : 'grid-cols-1'}`}>
-            <button type="button" disabled={cardRatingSaving} onClick={() => void handleSaveCardRating(target.id, kind, values)} className="liquid-btn-emerald rounded-2xl py-2.5 text-xs font-extrabold text-white disabled:opacity-50">
+            <button type="button" disabled={cardRatingSaving || !starsComplete} onClick={() => starsComplete && void handleSaveCardRating(target.id, kind, values, stars as CardRatingStars)} className="liquid-btn-emerald rounded-2xl py-2.5 text-xs font-extrabold text-white disabled:opacity-50">
               {cardRatingSaving ? 'Salvo…' : own ? 'Aggiorna valutazione' : 'Salva valutazione'}
             </button>
             {own && (

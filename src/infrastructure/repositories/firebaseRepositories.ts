@@ -120,6 +120,7 @@ import {
   SIMULATION_SLOTS,
   autoInteractiveChoice,
   interactiveChoicesForKind,
+  normalizeSimulatorStats,
   planInteractiveMoments,
   simulateMatch,
   type InteractiveChoiceId,
@@ -197,6 +198,7 @@ import {
   cardRatingId,
   cardRatingKindForPlayer,
   validateCardRatingValues,
+  validateCardStars,
   type CardRating,
 } from '../../domain/playerCard';
 import type {
@@ -432,7 +434,17 @@ function mapCardRating(snapshot: QueryDocumentSnapshot<DocumentData>): CardRatin
     ? numberRecord(data.values) : {};
   const validated = validateCardRatingValues(kind, rawValues);
   if (!validated.ok) return null;
-  return { id: snapshot.id, groupId: stringValue(data.groupId, 'brotherhood'), voterUid, targetUid, kind, values: validated.values };
+  // Legacy senza stelle: parametri validi, stelle assenti finché il
+  // votante non completa. Coppia incompleta/invalida: stelle ignorate.
+  const stars = validateCardStars({
+    skillStars: typeof data.skillStars === 'number' ? data.skillStars : undefined,
+    weakFootStars: typeof data.weakFootStars === 'number' ? data.weakFootStars : undefined,
+  });
+  return {
+    id: snapshot.id, groupId: stringValue(data.groupId, 'brotherhood'), voterUid, targetUid, kind,
+    values: validated.values,
+    ...(stars.ok ? stars.stars : {}),
+  };
 }
 
 function simulationSlotRecord(value: unknown): Record<string, SimulationSlot> {
@@ -511,6 +523,13 @@ const SIMULATION_ROOM_STATUSES: SimulationRoomStatus[] = [
   'open', 'ready', 'draft', 'live', 'finished', 'cancelled', 'expired', 'abandoned',
 ];
 
+function validSnapshotStars(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 5
+    && Number.isInteger(value * 2)
+    ? value
+    : null;
+}
+
 function mapSimulatorPlayer(value: unknown): SimulatorPlayer | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
   const data = value as Record<string, unknown>;
@@ -518,15 +537,20 @@ function mapSimulatorPlayer(value: unknown): SimulatorPlayer | null {
   const name = stringValue(data.name);
   const role = isRole(data.role) ? data.role : null;
   if (!id || !name || !role) return null;
+  const overall = Math.min(99, Math.max(40, Math.round(numberValue(data.overall, 65))));
   return {
     id,
     name,
     role,
     favoriteRoles: stringArray(data.favoriteRoles).filter(isRole),
     isFixedGoalkeeper: data.isFixedGoalkeeper === true,
-    overall: Math.min(99, Math.max(40, Math.round(numberValue(data.overall, 65)))),
+    overall,
     provisional: data.provisional === true,
-    stats: numberRecord(data.stats),
+    skillStars: validSnapshotStars(data.skillStars),
+    weakFootStars: validSnapshotStars(data.weakFootStars),
+    // Snapshot legacy online/torneo: completa RIF/POS/PRE (e gli altri
+    // parametri affini) anche se la carta salvata era da movimento.
+    stats: normalizeSimulatorStats(numberRecord(data.stats), overall),
   };
 }
 
@@ -684,7 +708,9 @@ function simulationRoomData(room: SimulationRoom): Record<string, unknown> {
       isFixedGoalkeeper: player.isFixedGoalkeeper === true,
       overall: player.overall,
       provisional: player.provisional,
-      stats: player.stats,
+      skillStars: validSnapshotStars(player.skillStars),
+      weakFootStars: validSnapshotStars(player.weakFootStars),
+      stats: normalizeSimulatorStats(player.stats, player.overall),
     })),
     hostReady: room.hostReady,
     guestReady: room.guestReady,
@@ -840,7 +866,9 @@ function simulationTournamentData(
       isFixedGoalkeeper: player.isFixedGoalkeeper === true,
       overall: player.overall,
       provisional: player.provisional,
-      stats: player.stats,
+      skillStars: validSnapshotStars(player.skillStars),
+      weakFootStars: validSnapshotStars(player.weakFootStars),
+      stats: normalizeSimulatorStats(player.stats, player.overall),
     })),
     matches: tournament.matches,
     championUid: tournament.championUid,
@@ -4172,6 +4200,8 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         if (!canRateCard(input.voterUid, input.targetUid)) throw new Error('Non puoi valutare te stesso.');
         const validated = validateCardRatingValues(input.kind, input.values);
         if (!validated.ok) throw new Error(validated.error);
+        const validatedStars = validateCardStars(input.stars);
+        if (!validatedStars.ok) throw new Error(validatedStars.error);
         const db = getFirebaseDb();
         const [voterSnap, targetSnap] = await Promise.all([
           getDoc(doc(db, 'users', input.voterUid)),
@@ -4190,6 +4220,8 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           targetUid: input.targetUid,
           kind: input.kind,
           values: validated.values,
+          skillStars: validatedStars.stars.skillStars,
+          weakFootStars: validatedStars.stars.weakFootStars,
           ...(existing.exists() && existing.data().createdAt ? {} : { createdAt: serverTimestamp() }),
           updatedAt: serverTimestamp(),
         }, { merge: true });
@@ -4842,7 +4874,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
                 source: input.auto ? 'timeout' : 'manual',
                 playerId,
                 uid: decidingUid,
-                decidedAtMs: input.auto ? deadlineMs : nowMs,
+                decidedAtMs: nowMs,
               },
             ],
             hostLastSeenAtMs: uid === room.hostUid ? nowMs : room.hostLastSeenAtMs,
@@ -4939,7 +4971,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
               choiceId,
               playerId: playerId ?? state.defaultShooterPlayerId,
               auto: input.auto === true,
-              decidedAtMs: input.auto ? deadlineMs : nowMs,
+              decidedAtMs: nowMs,
             },
           ];
           const nextState = resolveInteractivePenaltyShootout({

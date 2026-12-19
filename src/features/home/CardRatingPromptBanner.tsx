@@ -134,9 +134,6 @@ export function CardRatingPromptBanner() {
       >
         <div className="pointer-events-none absolute -left-8 -top-10 h-24 w-24 rounded-full bg-emerald-400/20 blur-2xl" />
         <div className="pointer-events-none absolute -bottom-12 -right-6 h-28 w-28 rounded-full bg-cyan-400/15 blur-2xl" />
-        <span className="absolute left-2.5 top-2 z-10 rounded-full bg-amber-300 px-1.5 py-0.5 text-[8px] font-black leading-none tracking-wide text-slate-950 shadow-sm">
-          NEW
-        </span>
         <div className="relative flex min-w-0 flex-1 items-center gap-2.5">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-emerald-300/35 bg-emerald-400/15 text-emerald-200">
             <Gamepad2 className="h-4.5 w-4.5" />
@@ -231,10 +228,7 @@ export function CardRatingPromptBanner() {
         className="liquid-glass relative flex min-w-0 flex-col overflow-hidden rounded-[20px] border border-emerald-300/25 p-2.5"
       >
         <div className="pointer-events-none absolute -left-8 -top-10 h-24 w-24 rounded-full bg-emerald-400/20 blur-2xl" />
-        <span className="absolute left-2.5 top-2 z-10 rounded-full bg-amber-300 px-1.5 py-0.5 text-[8px] font-black leading-none tracking-wide text-slate-950 shadow-sm">
-          NEW
-        </span>
-        <div className="relative flex min-w-0 flex-1 flex-col justify-center pt-3">
+        <div className="relative flex min-w-0 flex-1 flex-col justify-center">
           <div className="flex items-start gap-2">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-emerald-300/35 bg-emerald-400/15 text-emerald-200">
               <Gamepad2 className="h-4 w-4" />

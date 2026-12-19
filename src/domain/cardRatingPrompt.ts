@@ -1,6 +1,6 @@
 import {
   cardRatingKindForPlayer,
-  validateCardRatingValues,
+  isCompleteCardRating,
   type CardRating,
 } from './playerCard.js';
 import type { Player } from './types.js';
@@ -16,9 +16,11 @@ export interface CardRatingPromptState<T extends Pick<Player, 'id' | 'name' | 'f
 /**
  * Progresso personale delle valutazioni carta per Home e vincolo simulatore.
  * Conta solo compagni attivi (profilo completato, non sospesi) diversi
- * dall'utente e solo valutazioni
- * valide per il tipo carta corrente del compagno: se ruolo/portiere
- * fisso cambia, una vecchia valutazione di altro tipo va rifatta.
+ * dall'utente e solo valutazioni complete per il tipo carta corrente
+ * del compagno (6 parametri + Skill e Piede debole a stelle): se
+ * ruolo/portiere fisso cambia, una vecchia valutazione di altro tipo
+ * va rifatta; le legacy senza stelle vanno completate. È lo stesso
+ * criterio che sblocca il simulatore.
  * Restituisce null quando non c'è nulla da valutare (tutti valutati
  * o nessun compagno), così l'avviso sparisce senza occupare spazio.
  */
@@ -43,7 +45,7 @@ export function getCardRatingPromptState<
         const target = teammates.find((player) => player.id === rating.targetUid);
         if (!target) return false;
         const kind = cardRatingKindForPlayer(target);
-        return rating.kind === kind && validateCardRatingValues(kind, rating.values).ok;
+        return isCompleteCardRating(kind, rating);
       })
       .map((rating) => rating.targetUid),
   );

@@ -25,6 +25,7 @@ const rating = (
   targetUid: string,
   kind: CardRating['kind'] = 'outfield',
   voterUid = 'me',
+  stars: { skillStars: number; weakFootStars: number } | null = { skillStars: 3, weakFootStars: 2 },
 ): CardRating => ({
   id: `${voterUid}_${targetUid}`,
   groupId: 'brotherhood',
@@ -35,6 +36,7 @@ const rating = (
     kind === 'goalkeeper'
       ? { TUF: 70, PRE: 70, RIN: 70, RIF: 70, VEL: 70, POS: 70 }
       : { VEL: 70, TIR: 70, PAS: 70, DRI: 70, DIF: 70, FIS: 70 },
+  ...(stars ?? {}),
 });
 
 describe('avviso Home valuta le carte', () => {
@@ -74,6 +76,16 @@ describe('avviso Home valuta le carte', () => {
     expect(state?.totalCount).toBe(4);
     expect(state?.nextPlayer.id).toBe('a');
     expect(state?.missingPlayers.map((entry) => entry.id)).toEqual(['a', 'b', 'c', 'gk']);
+  });
+
+  it('legacy senza stelle da completare: non sblocca il simulatore', () => {
+    const state = getCardRatingPromptState('me', players, [
+      rating('a', 'outfield', 'me', null),
+      rating('b'),
+      rating('c'),
+    ]);
+    expect(state?.ratedCount).toBe(2);
+    expect(state?.missingPlayers.map((entry) => entry.id)).toEqual(['a']);
   });
 
   it('senza utente o senza compagni non mostra nulla', () => {

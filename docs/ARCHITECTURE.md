@@ -236,22 +236,34 @@ finché l'utente sceglie preset/iniziale).
   WhatsApp ordinato per fantavoto con autogol nel dettaglio.
 - Divertimento Beta 1.0: carta FIFA votata dai compagni in
   `cardRatings/{voterUid}_{targetUid}` (groupId, voterUid, targetUid,
-  kind outfield/goalkeeper, values sei interi 40-99, timestamp).
-  Movimento VEL/TIR/PAS/DRI/DIF/FIS; portiere fisso o POR principale
-  TUF/PRE/RIN/RIF/VEL/POS. `domain/playerCard.ts` aggrega la media aritmetica
-  arrotondata per parametro, overall media dei sei parametri finali, base provvisoria da ruolo
-  senza voti, tier oro >=80/argento >=70/bronzo >=60/crisi <60.
+  kind outfield/goalkeeper, values sei interi 40-99, skillStars e
+  weakFootStars interi 0-5, timestamp; legacy senza stelle ammesse
+  dalle rules solo in coppia assente/valida, repository/UI le
+  richiedono a ogni salvataggio). Movimento VEL/TIR/PAS/DRI/DIF/FIS;
+  portiere fisso o POR principale TUF/PRE/RIN/RIF/VEL/POS.
+  `domain/playerCard.ts` aggrega la media aritmetica arrotondata per
+  parametro, overall media dei sei parametri finali, base provvisoria
+  da ruolo senza voti, tier oro >=80/argento >=70/bronzo >=60/crisi
+  <60; Skill Moves/Weak Foot media stelle arrotondata a 0,5
+  (`roundToHalfStar`), null/in attesa senza voti stelle, nessun
+  effetto su overall/probabilità. `components/ui/StarRating.tsx`
+  rende le 5 stelle stile FIFA (gialle piene, mezza gialla, vuote
+  lavanda) su carta, draft Solo/online (snapshot poolPlayers con
+  skillStars/weakFootStars nullable, legacy normalizzati a null) e
+  carta MVP/PNG.
   Repository realtime; lettura membri attivi per aggregazione client,
   UI mostra solo media aritmetica e numero votanti, mai voti singoli altrui.
   Editor slider solo nel popup/scheda giocatore di Classifiche; Profilo compatto senza sezione Valuta compagni.
   In Home, `features/home/CardRatingPromptBanner.tsx` +
   `domain/cardRatingPrompt.ts` mostrano un avviso compatto con progresso
   personale valutati/totale solo finché mancano compagni attivi da
-  valutare (valutazioni valide per il tipo carta corrente); il tasto
+  valutare per intero (parametri + stelle, tipo carta corrente;
+  legacy senza stelle da completare, stesso criterio sblocco
+  simulatore); il tasto
   **Valuta ora** apre direttamente la scheda del primo compagno non
   valutato in Classifiche e a completamento l'avviso sparisce.
   Admin azzera valutazioni ricevute/date da Pannello admin → Membri.
-  Backup admin v6 include cardRatings e simulationResults. Regole Firestore da pubblicare
+  Backup admin v6 include cardRatings (documenti grezzi, quindi anche skillStars/weakFootStars) e simulationResults; reset admin ed elimina membro cancellano gli stessi documenti, stelle incluse. Regole Firestore da pubblicare
   prima del codice.
   `domain/balancedTeams.ts` propone squadre 5v5 equilibrate con
   ricerca esaustiva deterministica su ripartizioni e slot
@@ -270,8 +282,8 @@ finché l'utente sceglie preset/iniziale).
   Tutte le condivisioni foto WhatsApp inviano solo il file PNG, senza
   titolo/testo; fallback download + wa.me senza testo precompilato.
   `domain/shareMvpCard.ts` deriva la carta speciale oro MVP della serata
-  (uno o più MVP condivisi) da medie rivelate, gol, fantavoto e overall
-  corrente `cardRatings`; `features/matches/MvpSpecialCardSection.tsx`
+  (uno o più MVP condivisi) da medie rivelate, gol, fantavoto, overall
+  e stelle Skill Moves/Weak Foot correnti `cardRatings`; `features/matches/MvpSpecialCardSection.tsx`
   la mostra animata nel dettaglio partita con selettore e rispetto di
   `prefers-reduced-motion`, mentre
   `infrastructure/share/mvpCardImage.ts` genera il PNG WhatsApp
@@ -376,4 +388,4 @@ Firestore verificano ID dedupe, stato, attore e versione sorgente.
 - Partite simulate interattive (Beta 1.1): `domain/matchSimulator.ts` pianifica deterministicamente 4 momenti (2 per lato; attacco/difesa/portiere e, con probabilità 22%, un rigore raro da fallo in area), descrizioni concrete minuto/protagonista/situazione, scelte bilanciate senza percentuali né opzione etichettata corretta ed esiti probabilistici da parametri/intesa/contesto/avversario/portiere con roll hash seed+momento+scelta. `interactivePlaybackState` ferma il minuto nelle finestre popup da 30s per ogni decisione, rigore incluso; scelta anticipata lascia animazione e poi chiude il popup. UI condivisa `SimulationDecisionModal`/`InteractiveMomentCard`/`PenaltyGoal` in `SimulatorShared.tsx`: modal in sovraimpressione sopra la partita, descrizione sopra mini-scena campo, telecronaca sotto solo con gli esiti con avatar protagonista/compagni/avversari, pallone, frecce/zone cliccabili e animazione esito; rigore con porta frontale, portiere rivale, avatar tiratore, selettore Cambia tiratore 5 avatar+nome+TIR ed esattamente 6 zone alto/basso sinistra/centro/destra evidenziate con palla/tuffo animati. Solo decide i Bianchi e auto-risolve i Neri; online `simulationRooms.interactiveDecisions` è append-only in transazione, solo sfidante del lato in finestra, timeout auto da qualsiasi partecipante presente, finalizzazione ricalcolata da snapshot/seed/pick/scelte e risultato una sola volta con decisioni codificate in `simulationResults.interactiveDecisions`. Torneo eredita le stanze; pareggio resta live nel tabellone finché `penaltyShootoutDecisions` (tiri alternati, cambia tiratore, 6 zone, timer 30s, auto a scadenza) non produce `penaltyShootoutWinnerUid`/punteggio rigori, poi sync avanza nella stessa transazione. Rules validano campi/limiti/transizioni append-only/reset rivincita-riapertura e compatibilità legacy; backup admin include interi documenti stanza/risultato. **Regole da pubblicare prima o insieme al codice.**
 
 
-Beta 1.1 aggiornamento interattivo/reset: popup Solo/online/torneo con identità TU/AVVERSARIO/COMPAGNO e parametri specifici visibili (TIR/PAS/DRI protagonista, TIR destinatario concreto del passaggio, DIF/VEL avversario, RIF/POS/PRE portiere; difesa DIF/VEL/FIS vs DRI/TIR). Probabilità ribilanciate perché le scelte creino spesso vantaggio/occasione/gol o sventino il pericolo, con forte peso dei parametri specifici e nessuna garanzia/scelta dominante. Solo mostra popup in pausa anche per i momenti Neri; `source` distingue manual/timeout/opponent/skipped/automatic e solo timeout vero viene raccontato come tempo scaduto. Rigore: portiere centrato prima del tuffo, zona tuffo nascosta variabile ponderata RIF/POS/PRE e lettura deterministica del tiratore, animazione verso zona reale. Classifiche → Simulatore: tasto compatto **Reset** solo admin a destra di “Tocca un giocatore per lo storico simulato.”, conferma digitando RESET con conteggio partite simulate e promemoria backup; repository cancella in batch solo `simulationResults` del gruppo (delete Firestore solo admin), senza toccare partite reali/pagelle/carte/stanze/tornei; backup admin continua a includere `simulationResults` prima del reset.
+Beta 1.1 aggiornamento interattivo/reset: popup Solo/online/torneo con identità TU/AVVERSARIO/COMPAGNO e parametri specifici visibili (TIR/PAS/DRI protagonista, TIR destinatario concreto del passaggio, DIF/VEL avversario, RIF/POS/PRE portiere; difesa DIF/VEL/FIS vs DRI/TIR). Probabilità ribilanciate perché le scelte creino spesso vantaggio/occasione/gol o sventino il pericolo, con forte peso dei parametri specifici e nessuna garanzia/scelta dominante. Sequenza momenti corretta: ogni decisione propria nasce con popup e timer 30s reali interi, velocità 2x non consuma il timer, auto solo a scadenza vera e animazione esito separata; Solo mostra popup in pausa anche per i momenti Neri con attesa avversaria chiara, senza countdown breve né pulsanti scelta, online l’avversario ha i suoi 30s in attesa chiara e una registrazione tardiva ancora la finestra successiva a timer intero; `source` distingue manual/timeout/opponent/skipped/automatic e solo timeout vero viene raccontato come tempo scaduto. Rigore: portiere centrato prima del tuffo, zona tuffo nascosta variabile ponderata RIF/POS/PRE e lettura deterministica del tiratore, animazione verso zona reale. Classifiche → Simulatore: tasto compatto **Reset** solo admin a destra di “Tocca un giocatore per lo storico simulato.”, conferma digitando RESET con conteggio partite simulate e promemoria backup; repository cancella in batch solo `simulationResults` del gruppo (delete Firestore solo admin), senza toccare partite reali/pagelle/carte/stanze/tornei; backup admin continua a includere `simulationResults` prima del reset.

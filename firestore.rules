@@ -447,8 +447,11 @@ service cloud.firestore {
     }
 
     // Carte FIFA votate dai compagni: un documento per coppia
-    // votante-target. Lettura membri attivi solo per aggregare la
-    // media aritmetica lato app; l'interfaccia non espone i voti singoli.
+    // votante-target (6 parametri + Skill Moves/Weak Foot a stelle
+    // intere 0-5). Lettura membri attivi solo per aggregare le medie
+    // lato app; l'interfaccia non espone i voti singoli. Le legacy
+    // senza stelle restano valide finché il votante non le completa:
+    // le stelle o ci sono entrambe valide o non ci sono.
     match /cardRatings/{ratingId} {
       function profileData(uid) {
         return get(/databases/$(database)/documents/users/$(uid)).data;
@@ -491,10 +494,19 @@ service cloud.firestore {
               && validValue(request.resource.data.values.DIF)
               && validValue(request.resource.data.values.FIS));
       }
+      function validStar(value) {
+        return value is int && value >= 0 && value <= 5;
+      }
+      function validStars() {
+        return (!('skillStars' in request.resource.data)
+            && !('weakFootStars' in request.resource.data))
+          || (validStar(request.resource.data.get('skillStars', -1))
+            && validStar(request.resource.data.get('weakFootStars', -1)));
+      }
       function validCardRating() {
         return request.resource.data.keys().hasOnly([
             'groupId', 'voterUid', 'targetUid', 'kind', 'values',
-            'createdAt', 'updatedAt'
+            'skillStars', 'weakFootStars', 'createdAt', 'updatedAt'
           ])
           && request.resource.data.get('groupId', '') == 'brotherhood'
           && request.resource.data.get('voterUid', '') == request.auth.uid
@@ -504,7 +516,8 @@ service cloud.firestore {
           && activeProfile(request.auth.uid)
           && activeProfile(request.resource.data.targetUid)
           && (request.resource.data.get('kind', '') == 'goalkeeper') == targetIsGoalkeeper()
-          && validValues();
+          && validValues()
+          && validStars();
       }
 
       allow read: if isActive();

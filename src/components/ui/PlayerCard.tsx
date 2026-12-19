@@ -1,6 +1,8 @@
 import { computePlayerCard, type CardRating, type PlayerCardTier } from '../../domain/playerCard';
 import type { Role } from '../../domain/types';
 import { PlayerAvatar } from './PlayerAvatar';
+import { StarRating } from './StarRating';
+import { formatCardStars } from '../../domain/playerCard';
 
 const TIER_STYLES: Record<PlayerCardTier, { card: string; accent: string; line: string; glow: string }> = {
   oro: {
@@ -23,9 +25,10 @@ const TIER_STYLES: Record<PlayerCardTier, { card: string; accent: string; line: 
 
 /**
  * Carta riconoscibile stile FIFA, senza asset EA: overall/ruolo in
- * alto a sinistra, avatar grande, nome, divisore e sei parametri in
- * due colonne. Parametri votati dai compagni (media aritmetica), provvisori
- * da ruolo finché nessuno ha valutato.
+ * alto a sinistra, avatar grande, nome, divisore, sei parametri in
+ * due colonne e stelle Skill/Piede debole (media a 0,5). Parametri
+ * votati dai compagni (media aritmetica), provvisori da ruolo finché
+ * nessuno ha valutato; stelle in attesa finché nessuno le vota.
  */
 export function PlayerCard({
   name,
@@ -52,7 +55,7 @@ export function PlayerCard({
   return (
     <div
       className={`relative mx-auto w-full max-w-[340px] overflow-hidden rounded-[30px] border p-4 text-left shadow-[0_22px_55px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.28)] backdrop-blur-xl ${style.card}`}
-      aria-label={`Carta giocatore di ${name}: overall ${card.overall}, ${card.tierLabel}, ${card.provisional ? 'provvisoria' : `${card.voterCount} valutazioni dei compagni`}`}
+      aria-label={`Carta giocatore di ${name}: overall ${card.overall}, ${card.tierLabel}, ${card.provisional ? 'provvisoria' : `${card.voterCount} valutazioni dei compagni`}, Skill Moves ${card.skillStars === null ? 'non ancora votate' : `${formatCardStars(card.skillStars)} stelle`}, Weak Foot ${card.weakFootStars === null ? 'non ancora votato' : `${formatCardStars(card.weakFootStars)} stelle`}`}
     >
       <div className={`pointer-events-none absolute -right-12 -top-14 h-44 w-44 rounded-full blur-3xl ${style.glow}`} />
       <div className="pointer-events-none absolute -bottom-20 -left-12 h-44 w-44 rounded-full bg-cyan-400/20 blur-3xl" />
@@ -95,10 +98,25 @@ export function PlayerCard({
           </div>
         ))}
       </div>
+      <div className={`relative mx-auto my-3 h-px w-[86%] ${style.line}`} />
+      <div className="relative space-y-1.5 px-3">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-[13px] font-bold text-white">Skill Moves</p>
+          <StarRating value={card.skillStars} label="Skill Moves" starClassName="h-[18px] w-[18px]" />
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-[13px] font-bold text-white">Weak Foot</p>
+          <StarRating value={card.weakFootStars} label="Weak Foot (piede debole)" starClassName="h-[18px] w-[18px]" />
+        </div>
+      </div>
       <p className="relative mt-3 text-center text-[10px] font-medium text-white/55">
-        {card.provisional
+        {card.provisional && card.starsProvisional
           ? '* Provvisoria da ruolo · in attesa delle valutazioni dei compagni'
-          : `Media di ${card.voterCount} ${card.voterCount === 1 ? 'valutazione' : 'valutazioni'} dei compagni · voti singoli non mostrati`}
+          : card.provisional
+            ? '* Parametri provvisori da ruolo · stelle media dei compagni'
+            : card.starsProvisional
+              ? `Media di ${card.voterCount} ${card.voterCount === 1 ? 'valutazione' : 'valutazioni'} · stelle in attesa · voti singoli non mostrati`
+              : `Media di ${card.voterCount} ${card.voterCount === 1 ? 'valutazione' : 'valutazioni'} dei compagni · voti singoli non mostrati`}
       </p>
     </div>
   );
