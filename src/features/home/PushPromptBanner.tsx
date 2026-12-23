@@ -29,7 +29,7 @@ function readSnoozedUntil(uid: string): number | null {
  * su "Attiva notifiche". "Più tardi"/chiusura rimandano di 7 giorni.
  */
 export function PushPromptBanner() {
-  const { authUser, pushStatus, pushLoading, handleEnablePush } = useBrotherhood();
+  const { authUser, isTestAccountUser, pushStatus, pushLoading, handleEnablePush } = useBrotherhood();
   const uid = authUser?.uid ?? null;
   const [standalone, setStandalone] = useState(isStandalone);
   const [nowMs] = useState(() => Date.now());
@@ -46,7 +46,7 @@ export function PushPromptBanner() {
     return () => media.removeEventListener?.('change', update);
   }, []);
 
-  if (!uid || dismissed) return null;
+  if (!uid || isTestAccountUser || dismissed) return null;
 
   const kind = getPushPromptKind({
     status: pushStatus,

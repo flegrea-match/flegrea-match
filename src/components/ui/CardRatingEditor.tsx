@@ -14,6 +14,7 @@ import {
   type PlayerCardStatKey,
 } from '../../domain/playerCard';
 import type { Player } from '../../domain/types';
+import { isTestAccountProfile } from '../../domain/testAccount';
 
 /**
  * Valutazione carta di un compagno: sei slider FIFA 40-99 più Skill e
@@ -23,7 +24,7 @@ import type { Player } from '../../domain/types';
  * Le valutazioni legacy senza stelle vanno completate scegliendole.
  */
 export function CardRatingEditor({ target, compact = false }: { target: Player; compact?: boolean }) {
-  const { authUser, cardRatings, cardRatingSaving, handleSaveCardRating, handleDeleteOwnCardRating } = useBrotherhood();
+  const { authUser, isTestAccountUser, cardRatings, cardRatingSaving, handleSaveCardRating, handleDeleteOwnCardRating } = useBrotherhood();
   const kind = cardRatingKindForPlayer(target);
   const definitions = kind === 'goalkeeper' ? GOALKEEPER_CARD_STATS : OUTFIELD_CARD_STATS;
   const own = useMemo(
@@ -57,6 +58,20 @@ export function CardRatingEditor({ target, compact = false }: { target: Player; 
   const legacyWithoutStars = Boolean(own) && !hasCardStars(own as { skillStars?: number; weakFootStars?: number });
 
   if (!authUser || authUser.uid === target.id) return null;
+  if (isTestAccountUser || isTestAccountProfile(target)) {
+    return (
+      <section className="rounded-[24px] border border-cyan-300/25 bg-cyan-400/[0.07] p-3.5 text-left">
+        <p className="flex items-center gap-1.5 text-sm font-extrabold text-white">
+          <Star className="h-4 w-4 text-cyan-300" /> Carta in sola lettura
+        </p>
+        <p className="mt-1 text-[11px] leading-relaxed text-slate-300">
+          {isTestAccountProfile(target)
+            ? 'FlegreaTester è un account test e non è valutabile.'
+            : 'Account test in sola lettura: puoi vedere overall e parametri, ma non valutare le carte.'}
+        </p>
+      </section>
+    );
+  }
 
   const setValue = (key: PlayerCardStatKey, value: number) => {
     setDirty(true);

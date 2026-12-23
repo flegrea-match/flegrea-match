@@ -34,6 +34,7 @@ function PollCard({ poll }: { poll: MatchPoll }) {
     authUser,
     friends,
     isAdmin,
+    isTestAccountUser,
     pollSaving,
     handleVotePoll,
     handleClosePoll,
@@ -46,7 +47,7 @@ function PollCard({ poll }: { poll: MatchPoll }) {
   const totalVotes = results.reduce((sum, result) => sum + result.votes, 0);
   const myVote = authUser ? poll.votes[authUser.uid] : undefined;
   const nameById = new Map(friends.map((player) => [player.id, player.name]));
-  const canManagePoll = isAdmin || authUser?.uid === poll.createdBy;
+  const canManagePoll = !isTestAccountUser && (isAdmin || authUser?.uid === poll.createdBy);
 
   return (
     <article id={`poll-${poll.id}`} className="liquid-glass scroll-mt-4 rounded-[28px] p-4">
@@ -81,7 +82,7 @@ function PollCard({ poll }: { poll: MatchPoll }) {
             <button
               key={option.id}
               type="button"
-              disabled={poll.status !== 'open' || pollSaving}
+              disabled={isTestAccountUser || poll.status !== 'open' || pollSaving}
               aria-pressed={selected}
               onClick={() => void handleVotePoll(poll.id, option.id)}
               className={`relative w-full overflow-hidden rounded-2xl border p-3 text-left transition active:scale-[0.99] disabled:cursor-default ${
@@ -132,7 +133,9 @@ function PollCard({ poll }: { poll: MatchPoll }) {
 
       {poll.status === 'open' && (
         <p className="mt-2 text-[11px] text-slate-500">
-          Tocca un’opzione per votare; puoi cambiare voto finché il sondaggio è aperto.
+          {isTestAccountUser
+            ? 'Account test in sola lettura: risultati visibili, voto non consentito.'
+            : 'Tocca un’opzione per votare; puoi cambiare voto finché il sondaggio è aperto.'}
         </p>
       )}
       </>
@@ -196,6 +199,7 @@ export function PollSection() {
   const {
     polls,
     isAdmin,
+    isTestAccountUser,
     pollSaving,
     handleCreatePoll,
     handleDeleteDuplicatePolls,
@@ -329,7 +333,7 @@ export function PollSection() {
         </div>
       )}
 
-      {selectedPollKind === 'schedule' && !upcomingMatch && (!canonical.byKind.schedule || recreatingKind === 'schedule') && (
+      {!isTestAccountUser && selectedPollKind === 'schedule' && !upcomingMatch && (!canonical.byKind.schedule || recreatingKind === 'schedule') && (
         <div id="poll-accordion-panel" className="liquid-glass rounded-[28px] p-4">
           <label className="block text-[12px] font-semibold text-slate-300" htmlFor="poll-question">
             Domanda
@@ -419,7 +423,7 @@ export function PollSection() {
         </div>
       )}
 
-      {selectedPollKind && !(selectedPollKind === 'schedule' && !upcomingMatch && (!canonical.byKind.schedule || recreatingKind === 'schedule')) && (
+      {selectedPollKind && (isTestAccountUser || !(selectedPollKind === 'schedule' && !upcomingMatch && (!canonical.byKind.schedule || recreatingKind === 'schedule'))) && (
         <div id="poll-accordion-panel" className="space-y-3">
           {(() => {
             const existing = canonical.byKind[selectedPollKind];
@@ -438,7 +442,7 @@ export function PollSection() {
               return (
                 <>
                   <PollCard poll={existing} />
-                  {existing.status !== 'open' && !upcomingStarted && (
+                  {!isTestAccountUser && existing.status !== 'open' && !upcomingStarted && (
                     <button
                       type="button"
                       disabled={pollSaving}
@@ -451,7 +455,17 @@ export function PollSection() {
                 </>
               );
             }
-            if (selectedPollKind === 'schedule') return null;
+            if (selectedPollKind === 'schedule') {
+              return isTestAccountUser ? (
+                <div className="liquid-glass rounded-[28px] p-4">
+                  <h5 className="text-sm font-bold text-white">Sondaggio giorno/orario</h5>
+                  <p className="mt-1 text-[12px] leading-relaxed text-slate-400">
+                    Account test in sola lettura: puoi vedere il sondaggio quando
+                    verrà creato, ma non crearne uno.
+                  </p>
+                </div>
+              ) : null;
+            }
             const needsMatch = !upcomingMatch || upcomingStarted;
             return (
               <div className="liquid-glass rounded-[28px] p-4">
@@ -469,17 +483,19 @@ export function PollSection() {
                 </p>
                 <button
                   type="button"
-                  disabled={pollSaving || needsMatch}
+                  disabled={isTestAccountUser || pollSaving || needsMatch}
                   onClick={() =>
                     void (selectedPollKind === 'yesNo' ? createShowerPoll() : createCarpoolPoll())
                   }
                   className="liquid-btn-emerald mt-3 w-full rounded-2xl py-2.5 text-xs font-bold text-white disabled:opacity-50"
                 >
-                  {pollSaving
-                    ? 'Pubblicazione…'
-                    : selectedPollKind === 'yesNo'
-                      ? 'Crea sondaggio doccia'
-                      : 'Crea sondaggio auto'}
+                  {isTestAccountUser
+                    ? 'Account test: sola lettura'
+                    : pollSaving
+                      ? 'Pubblicazione…'
+                      : selectedPollKind === 'yesNo'
+                        ? 'Crea sondaggio doccia'
+                        : 'Crea sondaggio auto'}
                 </button>
               </div>
             );

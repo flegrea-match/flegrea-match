@@ -179,6 +179,12 @@ import {
 } from '../../domain/simulationTournaments';
 import { getCardRatingPromptState } from '../../domain/cardRatingPrompt';
 import {
+  TEST_ACCOUNT_READ_ONLY_MESSAGE,
+  isPlayableMember,
+  isTestAccountEmail,
+  isTestAccountProfile,
+} from '../../domain/testAccount';
+import {
   buildBackup,
   serializeBackupDocument,
   shouldIncludeMatchVotes,
@@ -307,11 +313,43 @@ function guestSlotRecord(
   );
 }
 
-async function currentActor(): Promise<{ uid: string; email: string }> {
+async function currentActor(
+  options: { allowTestAccount?: boolean } = {},
+): Promise<{ uid: string; email: string }> {
   const auth = await getFirebaseAuth();
   const user = auth.currentUser;
   if (!user) throw new Error('Sessione scaduta: accedi di nuovo.');
-  return { uid: user.uid, email: user.email ?? '' };
+  const email = user.email ?? '';
+  // FlegreaTester può solo navigare/vedere e registrare lastSeenAt:
+  // ogni altra azione repository partecipativa/admin è bloccata qui,
+  // oltre che in UI e nelle regole Firestore.
+  if (!options.allowTestAccount && isTestAccountEmail(email)) {
+    throw new Error(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+  }
+  return { uid: user.uid, email };
+}
+
+function isTestProfileData(data: DocumentData | undefined): boolean {
+  return Boolean(
+    data &&
+      (data.isTestAccount === true || isTestAccountEmail(stringValue(data.email))),
+  );
+}
+
+/** Blocca inserimento/voto/selezione dell'account test da parte di altri/admin. */
+async function assertNoTestAccountUids(
+  uids: Iterable<string>,
+  action = 'usare FlegreaTester come giocatore',
+): Promise<void> {
+  const unique = [...new Set([...uids].filter(Boolean))];
+  if (unique.length === 0) return;
+  const db = getFirebaseDb();
+  const snapshots = await Promise.all(
+    unique.map((uid) => getDoc(doc(db, 'users', uid))),
+  );
+  if (snapshots.some((snapshot) => snapshot.exists() && isTestProfileData(snapshot.data()))) {
+    throw new Error(`Account test in sola lettura: non puoi ${action}.`);
+  }
 }
 
 function matchManagerSource(data: DocumentData): { createdBy: string; status: MatchStatus } {
@@ -421,18 +459,22 @@ function mapProfile(uid: string, data: DocumentData): UserProfile {
   const favoriteRoles = stringArray(data.favoriteRoles).filter((role): role is Role =>
     (ROLES as readonly string[]).includes(role),
   );
+  const email = stringValue(data.email);
+  const isTestAccount = data.isTestAccount === true || isTestAccountEmail(email);
   return {
     uid,
     name: stringValue(data.name),
-    email: stringValue(data.email),
+    email,
     groupId: stringValue(data.groupId, 'brotherhood'),
     jerseyNumber: numberValue(data.jerseyNumber),
     favoriteRoles: favoriteRoles.length > 0 ? favoriteRoles : ['CEN'],
-    avatarUrl: stringValue(data.avatarUrl),
+    // Tester sempre avatar iniziale: nessun claim campione occupato.
+    avatarUrl: isTestAccount ? '' : stringValue(data.avatarUrl),
     avatarGradient: stringValue(data.avatarGradient, AVATAR_GRADIENTS[0]),
     isProfileCompleted: data.isProfileCompleted === true,
     suspended: data.suspended === true,
-    isFixedGoalkeeper: data.isFixedGoalkeeper === true,
+    isFixedGoalkeeper: isTestAccount ? false : data.isFixedGoalkeeper === true,
+    isTestAccount,
     lastSeenAtMs: timestampMs(data.lastSeenAt),
   };
 }
@@ -1029,7 +1071,10 @@ async function assertSimulationCardsComplete(uid: string): Promise<void> {
     return rating ? [rating] : [];
   });
   const actor = players.find((player) => player.id === uid);
-  if (!actor?.isProfileCompleted || actor.suspended) {
+  if (!actor || isTestAccountProfile(actor)) {
+    throw new Error(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+  }
+  if (!isPlayableMember(actor)) {
     throw new Error('Solo un membro attivo può usare le stanze online.');
   }
   if (getCardRatingPromptState(uid, players, ratings)) {
@@ -1353,7 +1398,9 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
       async saveProfile(profile) {
         const db = getFirebaseDb();
         const profileRef = doc(db, 'users', profile.uid);
-        const nextPreset = avatarPresetFromUrl(profile.avatarUrl);
+        const testAccount = isTestAccountProfile(profile);
+        const effectiveAvatarUrl = testAccount ? '' : profile.avatarUrl;
+        const nextPreset = avatarPresetFromUrl(effectiveAvatarUrl);
         const claimsRef = collection(db, 'avatarClaims');
         const nextClaimRef = nextPreset ? doc(claimsRef, nextPreset.id) : null;
 
@@ -1378,9 +1425,12 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
               avatarUrl: stringValue(snapshot.data().avatarUrl),
             }));
 
+          const existingTestAccount =
+            testAccount ||
+            (profileSnapshot.exists() && isTestProfileData(profileSnapshot.data()));
           const plan = planAvatarClaimChange({
             uid: profile.uid,
-            nextAvatarUrl: profile.avatarUrl,
+            nextAvatarUrl: existingTestAccount ? '' : effectiveAvatarUrl,
             claims: claimsForPlan,
           });
           if (!plan) {
@@ -1401,7 +1451,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
             if (releaseRef) transaction.delete(releaseRef);
           });
 
-          if (nextPreset && nextClaimRef) {
+          if (!existingTestAccount && nextPreset && nextClaimRef) {
             transaction.set(
               nextClaimRef,
               {
@@ -1424,13 +1474,16 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
               groupId: profile.groupId,
               jerseyNumber: profile.jerseyNumber,
               favoriteRoles: profile.favoriteRoles,
-              avatarUrl: profile.avatarUrl,
+              avatarUrl: existingTestAccount ? '' : profile.avatarUrl,
               avatarGradient: profile.avatarGradient,
               isProfileCompleted: profile.isProfileCompleted,
               suspended: profileSnapshot.exists() ? profileSnapshot.data().suspended === true : false,
-              isFixedGoalkeeper: profileSnapshot.exists()
-                ? profileSnapshot.data().isFixedGoalkeeper === true
-                : false,
+              isFixedGoalkeeper: existingTestAccount
+                ? false
+                : profileSnapshot.exists()
+                  ? profileSnapshot.data().isFixedGoalkeeper === true
+                  : false,
+              isTestAccount: existingTestAccount,
               ...(profileSnapshot.exists() && profileSnapshot.data().createdAt
                 ? {}
                 : { createdAt: serverTimestamp() }),
@@ -1447,6 +1500,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
       },
 
       async ensureAvatarClaim(profile) {
+        if (isTestAccountProfile(profile)) return 'not-preset';
         const preset = avatarPresetFromUrl(profile.avatarUrl);
         if (!preset || !profile.isProfileCompleted) return 'not-preset';
 
@@ -1500,7 +1554,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
       },
 
       async recordLastSeen(uid) {
-        const actor = await currentActor();
+        const actor = await currentActor({ allowTestAccount: true });
         if (actor.uid !== uid) {
           throw new Error('Puoi registrare solo il tuo ultimo accesso.');
         }
@@ -1591,6 +1645,9 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         await runTransaction(db, async (transaction) => {
           const snapshot = await transaction.get(ref);
           if (!snapshot.exists()) throw new Error('Profilo membro non trovato.');
+          if (enabled && isTestProfileData(snapshot.data())) {
+            throw new Error('FlegreaTester è un account test: non può essere portiere fisso.');
+          }
           if ((snapshot.data().isFixedGoalkeeper === true) !== enabled) {
             transaction.update(ref, {
               isFixedGoalkeeper: enabled,
@@ -2019,6 +2076,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
       async submitAwardVotes(matchId, voterId, choices) {
         const actor = await currentActor();
         if (actor.uid !== voterId) throw new Error('Puoi votare i premi solo a tuo nome.');
+        await assertNoTestAccountUids(Object.values(choices), 'votare FlegreaTester nei premi');
         const db = getFirebaseDb();
         const matchRef = doc(db, 'matches', matchId);
         await runTransaction(db, async (transaction) => {
@@ -2065,7 +2123,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           );
           const activePlayerIds = profiles.flatMap((snapshot, index) => {
             const data = snapshot.exists() ? snapshot.data() : null;
-            return data?.groupId === groupId && data?.isProfileCompleted === true && data?.suspended !== true
+            return data?.groupId === groupId && data?.isProfileCompleted === true && data?.suspended !== true && !isTestProfileData(data ?? undefined)
               ? [candidateIds[index]]
               : [];
           });
@@ -2186,6 +2244,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
 
       async setMatchSlot(matchId, playerId, slotId) {
         const actor = await currentActor();
+        await assertNoTestAccountUids([playerId], 'mettere FlegreaTester in formazione');
         const db = getFirebaseDb();
         const ref = doc(db, 'matches', matchId);
         await runTransaction(db, async (transaction) => {
@@ -2302,6 +2361,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
 
       async applyBalancedTeams(matchId, proposal: BalancedTeamsProposal) {
         const actor = await currentActor();
+        await assertNoTestAccountUids(Object.keys(proposal.slotOverrides), 'includere FlegreaTester nelle squadre equilibrate');
         const db = getFirebaseDb();
         const ref = doc(db, 'matches', matchId);
         await runTransaction(db, async (transaction) => {
@@ -2524,6 +2584,17 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         if (result.goalsByUser && !canCorrectAllGoals(actor.email)) {
           throw new Error('Solo l’admin Domenico può correggere i gol di tutti.');
         }
+        await assertNoTestAccountUids(
+          [
+            ...result.playedPlayerIds,
+            ...Object.keys(result.teamAssignments),
+            ...Object.keys(result.goalsByUser ?? {}),
+            ...Object.keys(result.ownGoalsByUser ?? {}),
+            ...Object.keys(result.savesByUser ?? {}),
+            ...Object.keys(result.penaltySavesByUser ?? {}),
+          ],
+          'includere FlegreaTester nel risultato/pagelle',
+        );
         const db = getFirebaseDb();
         const ref = doc(db, 'matches', matchId);
         await runTransaction(db, async (transaction) => {
@@ -2812,6 +2883,15 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         if (!canCorrectAllGoals(actor.email)) {
           throw new Error('Solo l’admin Domenico può correggere i gol di tutti.');
         }
+        await assertNoTestAccountUids(
+          [
+            ...Object.keys(goalsByUserInput),
+            ...Object.keys(ownGoalsInput),
+            ...Object.keys(goalkeeper?.savesByUser ?? {}),
+            ...Object.keys(goalkeeper?.penaltySavesByUser ?? {}),
+          ],
+          'correggere dati giocatore di FlegreaTester',
+        );
         const db = getFirebaseDb();
         const ref = doc(db, 'matches', matchId);
         await runTransaction(db, async (transaction) => {
@@ -3045,6 +3125,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         if (!isAdminEmail(actor.email)) {
           throw new Error('Solo l’admin Domenico può segnare forfait e presenze altrui.');
         }
+        await assertNoTestAccountUids([playerId], 'inserire FlegreaTester in partita');
         const db = getFirebaseDb();
         const ref = doc(db, 'matches', matchId);
         await runTransaction(db, async (transaction) => {
@@ -3186,6 +3267,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
       async submitVotes(matchId, voterId, votes) {
         const actor = await currentActor();
         if (actor.uid !== voterId) throw new Error('Puoi votare solo a tuo nome.');
+        await assertNoTestAccountUids(Object.keys(votes), 'votare FlegreaTester nelle pagelle');
         const db = getFirebaseDb();
         const matchRef = doc(db, 'matches', matchId);
         const votesRef = collection(db, 'matches', matchId, 'votes');
@@ -3452,6 +3534,18 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
       async adminCorrectMatch(matchId, input) {
         const actor = await currentActor();
         if (!isAdminEmail(actor.email)) throw new Error('Solo l’admin può correggere la partita.');
+        await assertNoTestAccountUids(
+          [
+            ...input.attendanceIn,
+            ...input.playedPlayerIds,
+            ...Object.keys(input.goalsByUser),
+            ...Object.keys(input.ownGoalsByUser ?? {}),
+            ...Object.keys(input.savesByUser ?? {}),
+            ...Object.keys(input.penaltySavesByUser ?? {}),
+            ...Object.keys(input.teamAssignments ?? {}),
+          ],
+          'includere FlegreaTester nella correzione partita',
+        );
         const db = getFirebaseDb();
         const ref = doc(db, 'matches', matchId);
         const votesSnapshot = await getDocs(collection(db, 'matches', matchId, 'votes'));
@@ -3960,6 +4054,9 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         if (actor.uid !== uid && !isAdminEmail(actor.email)) {
           throw new Error('Puoi gestire solo la tua disponibilità auto.');
         }
+        if (available) {
+          await assertNoTestAccountUids([uid], 'segnalare FlegreaTester come autista');
+        }
         if (available) await assertPollNotExpired(pollId);
         const db = getFirebaseDb();
         const pollRef = doc(db, 'polls', pollId);
@@ -4029,6 +4126,10 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         if (actor.uid !== passengerUid && !isAdminEmail(actor.email)) {
           throw new Error('Puoi richiedere un passaggio solo a tuo nome.');
         }
+        await assertNoTestAccountUids(
+          [passengerUid, driverUid],
+          'coinvolgere FlegreaTester nei passaggi',
+        );
         const db = getFirebaseDb();
         const pollRef = doc(db, 'polls', pollId);
         const driverRef = doc(db, 'polls', pollId, 'carDrivers', driverUid);
@@ -4106,6 +4207,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
 
       async respondRideRequest(pollId, passengerUid, accepted) {
         const actor = await currentActor();
+        await assertNoTestAccountUids([passengerUid], 'rispondere a FlegreaTester nei passaggi');
         await assertPollNotExpired(pollId);
         const db = getFirebaseDb();
         const pollRef = doc(db, 'polls', pollId);
@@ -4163,6 +4265,10 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         if (actor.uid !== passengerUid && !isAdminEmail(actor.email)) {
           throw new Error('Puoi richiedere un passaggio solo a tuo nome.');
         }
+        await assertNoTestAccountUids(
+          [passengerUid],
+          'coinvolgere FlegreaTester nei passaggi',
+        );
         const db = getFirebaseDb();
         const pollRef = doc(db, 'polls', pollId);
         const requestRef = doc(db, 'polls', pollId, 'rideRequests', passengerUid);
@@ -4213,6 +4319,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
 
       async respondRideBroadcast(pollId, passengerUid, accepted) {
         const actor = await currentActor();
+        await assertNoTestAccountUids([passengerUid], 'rispondere a FlegreaTester nei passaggi');
         await assertPollNotExpired(pollId);
         if (actor.uid === passengerUid) {
           throw new Error('Non puoi rispondere alla tua richiesta di passaggio.');
@@ -4282,6 +4389,10 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         if (actor.uid !== passengerUid && !isAdminEmail(actor.email)) {
           throw new Error('Solo il passeggero può scegliere chi gli dà il passaggio.');
         }
+        await assertNoTestAccountUids(
+          [passengerUid, driverUid],
+          'coinvolgere FlegreaTester nei passaggi',
+        );
         const db = getFirebaseDb();
         const pollRef = doc(db, 'polls', pollId);
         const requestRef = doc(db, 'polls', pollId, 'rideRequests', passengerUid);
@@ -4441,7 +4552,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
         if (
           profiles.some(
             (profile) =>
-              !profile?.isProfileCompleted || profile.suspended || profile.groupId !== input.groupId,
+              !profile || !isPlayableMember(profile) || profile.groupId !== input.groupId,
           )
         ) {
           throw new Error('Simulazione con membri non attivi: risultato non salvato.');
@@ -4559,7 +4670,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           profileSnapshots.some((snapshot) => {
             if (!snapshot.exists()) return true;
             const profile = mapProfile(snapshot.id, snapshot.data());
-            return !profile.isProfileCompleted || profile.suspended || profile.groupId !== 'brotherhood';
+            return !isPlayableMember(profile) || profile.groupId !== 'brotherhood';
           })
         ) {
           throw new Error('Pool con membri non attivi: stanza non creata.');
@@ -4734,6 +4845,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
       async pickSimulationRoomPlayer(roomId, uid, playerId) {
         const actor = await currentActor();
         if (actor.uid !== uid) throw new Error('Puoi scegliere solo nel tuo turno.');
+        await assertNoTestAccountUids([playerId], 'scegliere FlegreaTester nel draft');
         const db = getFirebaseDb();
         const roomRef = doc(db, 'simulationRooms', roomId);
         const nowMs = Date.now();
@@ -5495,7 +5607,7 @@ export function createFirebaseRepositories(): Omit<Repositories, 'push'> {
           profileSnapshots.some((snapshot) => {
             if (!snapshot.exists()) return true;
             const profile = mapProfile(snapshot.id, snapshot.data());
-            return !profile.isProfileCompleted || profile.suspended || profile.groupId !== 'brotherhood';
+            return !isPlayableMember(profile) || profile.groupId !== 'brotherhood';
           })
         ) {
           throw new Error('Pool con membri non attivi: torneo non creato.');

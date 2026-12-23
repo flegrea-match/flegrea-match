@@ -12,6 +12,7 @@ import { countPlayerMvps } from './playerInsights';
 import { getPlayedPlayerIds } from './selection';
 import { isEffectivelyCompleted } from './voting';
 import { computePlayerCard, groupCardRatingsByTarget, type CardRating } from './playerCard';
+import { isTestAccountProfile } from './testAccount';
 
 /**
  * Logica pura delle statistiche: nessuna dipendenza da React o Firebase.
@@ -87,6 +88,7 @@ export function rankPlayers(
 ): RankedPlayer[] {
   const ratingsByTarget = groupCardRatingsByTarget(cardRatings);
   return players
+    .filter((player) => !isTestAccountProfile(player))
     .map((player) => ({
       ...player,
       stats: computePlayerStats(player, matches, players),

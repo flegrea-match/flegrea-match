@@ -20,6 +20,11 @@ export const CHANGELOG: ChangelogEntry[] = [
     title: 'Partite simulate interattive, torneo da 8 e formazione alla creazione',
     items: [
       {
+        title: 'Account test invisibile',
+        description:
+          'FlegreaTester è un account tecnico in sola lettura per verificare l’app da non admin: resta visibile solo nel suo Profilo e nel Pannello admin/Ultimi accessi, ma non è un giocatore Brotherhood. Non compare in conteggi membri, carte da valutare, presenze/convocati/formazione, Classifiche reali o Simulatore, pool draft, stanze e torneo; non può votare carte, pagelle, premi o sondaggi, chiedere passaggi o partecipare alle partite simulate.',
+      },
+      {
         title: 'Moduli nelle partite reali',
         description:
           'Solo nelle partite reali, non nel simulatore: alla creazione scegli il modulo tra 1-1-2-1, 1-2-1, 1-2-2, 1-3-1 e 1-1-1-2 nel calcio a 5, oppure tra 1-3-2-2, 1-3-3-1, 1-2-3-2, 1-3-1-3 e 1-2-4-1 nel calcio a 8. Nel 5v5 Bianchi e Neri hanno moduli separati; dopo la creazione creatore e admin possono cambiarli separatamente dal dettaglio partita (nell’8v8 si cambia il modulo Brotherhood). Campo, ruoli, squadre equilibrate e foto formazione seguono il modulo scelto e i giocatori già posizionati restano nella stessa squadra.',

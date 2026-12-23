@@ -6,8 +6,9 @@ import {
   type CardRating,
 } from './playerCard.js';
 import type { Player } from './types.js';
+import { isPlayableMember, isTestAccountProfile } from './testAccount.js';
 
-export interface CardRatingPromptState<T extends Pick<Player, 'id' | 'name' | 'favoriteRoles' | 'isFixedGoalkeeper' | 'suspended' | 'isProfileCompleted'>> {
+export interface CardRatingPromptState<T extends Pick<Player, 'id' | 'name' | 'email' | 'isTestAccount' | 'favoriteRoles' | 'isFixedGoalkeeper' | 'suspended' | 'isProfileCompleted'>> {
   /** Carte complete (parametri + stelle): criterio sblocco simulatore. */
   ratedCount: number;
   /** Compagni con i 6 parametri già votati, anche senza stelle. */
@@ -24,7 +25,8 @@ export interface CardRatingPromptState<T extends Pick<Player, 'id' | 'name' | 'f
 
 /**
  * Progresso personale delle valutazioni carta per Home e vincolo simulatore.
- * Conta solo compagni attivi (profilo completato, non sospesi) diversi
+ * Conta solo compagni reali attivi (profilo completato, non sospesi,
+ * account test escluso) diversi
  * dall'utente e solo valutazioni complete per il tipo carta corrente
  * del compagno (6 parametri + Skill e Piede debole a stelle): se
  * ruolo/portiere fisso cambia, una vecchia valutazione di altro tipo
@@ -36,16 +38,18 @@ export interface CardRatingPromptState<T extends Pick<Player, 'id' | 'name' | 'f
  * o nessun compagno), così l'avviso sparisce senza occupare spazio.
  */
 export function getCardRatingPromptState<
-  T extends Pick<Player, 'id' | 'name' | 'favoriteRoles' | 'isFixedGoalkeeper' | 'suspended' | 'isProfileCompleted'>,
+  T extends Pick<Player, 'id' | 'name' | 'email' | 'isTestAccount' | 'favoriteRoles' | 'isFixedGoalkeeper' | 'suspended' | 'isProfileCompleted'>,
 >(
   voterUid: string | null | undefined,
   players: readonly T[],
   ratings: readonly CardRating[],
 ): CardRatingPromptState<T> | null {
   if (!voterUid) return null;
+  const voter = players.find((player) => player.id === voterUid);
+  if (!voter || isTestAccountProfile(voter)) return null;
 
   const teammates = players
-    .filter((player) => player.id !== voterUid && !player.suspended && player.isProfileCompleted)
+    .filter((player) => player.id !== voterUid && isPlayableMember(player))
     .sort((a, b) => a.name.localeCompare(b.name, 'it', { sensitivity: 'base' }));
   if (teammates.length === 0) return null;
 

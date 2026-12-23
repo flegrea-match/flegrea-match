@@ -66,6 +66,7 @@ export function HomeScreen() {
     authUser,
     profile,
     isAdmin,
+    isTestAccountUser,
     friends,
     upcomingMatch,
     sortedMatches,
@@ -100,9 +101,11 @@ export function HomeScreen() {
     ? gennaroWhatsappUrl(upcomingMatch, new Date(now))
     : null;
   const upcomingIsInnaro = upcomingMatch ? isInnaroLocation(upcomingMatch.location) : false;
-  const pendingResultMatches = sortedMatches.filter(
-    (match) =>
-      match.status === 'scheduled' &&
+  const pendingResultMatches = isTestAccountUser
+    ? []
+    : sortedMatches.filter(
+        (match) =>
+          match.status === 'scheduled' &&
       getDerivedMatchState(match, now).isEnded &&
       (isAdmin ||
         canEnterResult(match, authUser?.uid, authUser?.email) ||
@@ -134,11 +137,23 @@ export function HomeScreen() {
                 Admin
               </span>
             )}
+            {isTestAccountUser && (
+              <span className="ml-2 align-middle rounded-full border border-cyan-300/40 bg-cyan-400/15 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-cyan-200">
+                Account test
+              </span>
+            )}
           </h3>
         </div>
       </div>
 
       <PushPromptBanner key={authUser?.uid ?? 'anon'} />
+      {isTestAccountUser && (
+        <div className="rounded-2xl border border-cyan-300/30 bg-cyan-400/10 p-3 text-xs font-semibold leading-relaxed text-cyan-100">
+          Account test in sola lettura: puoi navigare e vedere i dati da non
+          admin, ma non sei un giocatore Brotherhood e non partecipi a
+          partite, carte, sondaggi, pagelle o simulatore.
+        </div>
+      )}
       <CardRatingPromptBanner />
 
       {dataError && (
@@ -250,7 +265,9 @@ export function HomeScreen() {
                 <div className="relative mt-3 space-y-2">
                   {!canVoteThisMatch ? (
                     <div className="rounded-2xl border border-white/15 bg-white/10 px-3 py-2.5 text-center text-xs font-semibold text-slate-200">
-                      Non hai giocato questa partita, quindi non puoi votare.
+                      {isTestAccountUser
+                        ? 'Account test in sola lettura: puoi vedere le pagelle, ma non votare.'
+                        : 'Non hai giocato questa partita, quindi non puoi votare.'}
                     </div>
                   ) : hasVotedThisMatch ? (
                     <>
@@ -287,15 +304,19 @@ export function HomeScreen() {
           <CalendarPlus className="w-9 h-9 text-emerald-300 mx-auto mb-3" />
           <h3 className="text-base font-bold text-white">Nessuna partita in programma</h3>
           <p className="text-xs text-slate-300/80 mt-1">
-            Crea la prima partita e invita il gruppo a segnare la presenza.
+            {isTestAccountUser
+              ? 'Account test in sola lettura: la prossima partita comparirà qui quando verrà creata.'
+              : 'Crea la prima partita e invita il gruppo a segnare la presenza.'}
           </p>
-          <button
-            type="button"
-            onClick={() => setScreenMode('createMatch')}
-            className="liquid-btn-emerald mt-4 px-4 py-2.5 rounded-2xl text-xs font-bold text-white"
-          >
-            Crea partita
-          </button>
+          {!isTestAccountUser && (
+            <button
+              type="button"
+              onClick={() => setScreenMode('createMatch')}
+              className="liquid-btn-emerald mt-4 px-4 py-2.5 rounded-2xl text-xs font-bold text-white"
+            >
+              Crea partita
+            </button>
+          )}
           {resultCandidate && (
             <button
               type="button"
@@ -340,7 +361,7 @@ export function HomeScreen() {
               <MapPin className="w-3.5 h-3.5 shrink-0 text-cyan-400" />
               <span className={upcomingIsInnaro ? 'whitespace-nowrap' : 'max-w-[5.5rem] truncate'}>{upcomingMatch.location}</span>
             </span>
-            {upcomingIsInnaro && gennaroUrl && (
+            {upcomingIsInnaro && gennaroUrl && !isTestAccountUser && (
               <a
                 href={gennaroUrl}
                 target="_blank"
@@ -365,11 +386,13 @@ export function HomeScreen() {
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <span className={`px-2.5 py-0.5 rounded-full border text-[12px] font-bold ${mySelectionStatus.kind === 'selected' ? 'bg-emerald-400/15 border-emerald-300/40 text-emerald-200' : mySelectionStatus.kind === 'waitlist' ? 'bg-amber-400/15 border-amber-300/40 text-amber-200' : 'bg-white/10 border-white/15 text-slate-300'}`}>
-              {mySelectionStatus.kind === 'selected'
-                ? 'Convocato'
-                : mySelectionStatus.kind === 'waitlist'
-                  ? `Lista d’attesa #${mySelectionStatus.position}`
-                  : 'Non confermato'}
+              {isTestAccountUser
+                ? 'Sola lettura'
+                : mySelectionStatus.kind === 'selected'
+                  ? 'Convocato'
+                  : mySelectionStatus.kind === 'waitlist'
+                    ? `Lista d’attesa #${mySelectionStatus.position}`
+                    : 'Non confermato'}
             </span>
             <span className="text-[12px] text-slate-400">
               {totalReadyMatch}/{maxPlayersMatch} in campo
@@ -398,6 +421,11 @@ export function HomeScreen() {
             </p>
           </div>
 
+          {isTestAccountUser ? (
+            <p className="mt-3 rounded-2xl border border-cyan-300/25 bg-cyan-400/10 px-3 py-2.5 text-center text-xs font-semibold text-cyan-100">
+              Account test: presenze e convocati sono in sola lettura.
+            </p>
+          ) : (
           <div className="mt-3">
             <p className="text-[12px] text-slate-400 mb-1.5 font-medium">La tua presenza:</p>
             <div className="grid grid-cols-3 gap-1.5">
@@ -424,6 +452,7 @@ export function HomeScreen() {
               </button>
             </div>
           </div>
+          )}
 
           {upcomingMatch.mode === '5v5' && (
             <div className="mt-3 p-2.5 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-between gap-2">
@@ -492,6 +521,7 @@ onClick={() => openMatchDetail(upcomingMatch.id)}
           <div className="mt-2 w-full">
             <MatchCountdown key={`${upcomingMatch.id}-${upcomingMatch.isoDate}-${upcomingMatch.time}`} match={upcomingMatch} />
           </div>
+          {!isTestAccountUser && (
           <div className="mt-2 flex justify-end">
             <AddToCalendarButtons
               compact
@@ -499,11 +529,13 @@ onClick={() => openMatchDetail(upcomingMatch.id)}
               confirmedNames={selectedPlayers.map((player) => player.name)}
             />
           </div>
+          )}
         </section>
       )}
 
       <PollSection />
 
+      {!isTestAccountUser && (
       <section>
         <div className="flex items-center justify-between mb-2.5 px-1">
           <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
@@ -538,6 +570,7 @@ onClick={() => openMatchDetail(upcomingMatch.id)}
           </p>
         )}
       </section>
+      )}
     </>
   );
 }

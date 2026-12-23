@@ -28,6 +28,7 @@ import { decryptPushSubscriptionCiphertext } from '../src/infrastructure/push/su
 const PROJECT_ID = process.env.VITE_FIREBASE_PROJECT_ID || 'flegrea-match-b66cb';
 const FIRESTORE_BASE = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
 const ADMIN_EMAIL = 'domenico.colandrea007@gmail.com';
+const TEST_ACCOUNT_EMAIL = 'flegreamatch@gmail.com';
 const googleJwks = createRemoteJWKSet(
   new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'),
 );
@@ -157,6 +158,10 @@ async function verifyCaller(
 
 function isAdmin(email: string): boolean {
   return email.trim().toLowerCase() === ADMIN_EMAIL;
+}
+
+function isTestAccountEmail(email: string): boolean {
+  return email.trim().toLowerCase() === TEST_ACCOUNT_EMAIL;
 }
 
 async function firestoreFetch(
@@ -361,11 +366,23 @@ function mapPoll(pollId: string, document: FirestoreDocument): PollData {
 }
 
 async function readSubscriptions(idToken: string): Promise<StoredSubscription[]> {
-  const documents = await listDocuments(idToken, '/pushSubscriptions');
+  const [documents, users] = await Promise.all([
+    listDocuments(idToken, '/pushSubscriptions'),
+    listDocuments(idToken, '/users'),
+  ]);
+  const testAccountUids = new Set(
+    users.flatMap((document) => {
+      const uid = document.name.split('/').pop() ?? '';
+      const isTest =
+        document.fields?.isTestAccount?.booleanValue === true ||
+        isTestAccountEmail(stringField(document.fields, 'email'));
+      return uid && isTest ? [uid] : [];
+    }),
+  );
   return documents.flatMap((document) => {
     const uid = stringField(document.fields, 'uid');
     const ciphertext = stringField(document.fields, 'ciphertext');
-    return uid && ciphertext ? [{ uid, ciphertext }] : [];
+    return uid && ciphertext && !testAccountUids.has(uid) ? [{ uid, ciphertext }] : [];
   });
 }
 
@@ -743,6 +760,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
     if (req.method !== 'POST') throw new HttpError(405, 'Metodo non consentito.');
     const event = parseEvent(req.body);
     const caller = await verifyCaller(req);
+    if (isTestAccountEmail(caller.email)) {
+      throw new HttpError(403, 'Account test in sola lettura: notifiche non consentite.');
+    }
     const subscriptions = await readSubscriptions(caller.idToken);
     const prepared =
       'matchId' in event

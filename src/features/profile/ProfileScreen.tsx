@@ -1,6 +1,7 @@
 import { Bell, BellOff, BellRing, ChevronRight, LogOut, Send, ShieldCheck } from 'lucide-react';
 import { useBrotherhood } from '../../app/useBrotherhood';
 import { AvatarPicker } from '../../components/ui/AvatarPicker';
+import { PlayerAvatar } from '../../components/ui/PlayerAvatar';
 import { PlayerInsightsCard } from '../../components/ui/PlayerInsightsCard';
 import { PlayerCard } from '../../components/ui/PlayerCard';
 import { GoalkeeperStatsCard, MuroBadge } from '../../components/ui/GoalkeeperStatsCard';
@@ -12,6 +13,7 @@ export function ProfileScreen() {
   const {
     authUser,
     isAdmin,
+    isTestAccountUser,
     profile,
     avatarPreview,
     avatarPresetId,
@@ -37,6 +39,26 @@ export function ProfileScreen() {
   return (
             <div className="space-y-4">
               <div className="liquid-glass rounded-[32px] p-4 text-center sm:p-5">
+                {isTestAccountUser ? (
+                  <div className="rounded-[28px] border border-cyan-300/30 bg-cyan-400/[0.08] p-5 text-center">
+                    <PlayerAvatar
+                      name={profile?.name || 'FlegreaTester'}
+                      color={avatarGradient}
+                      className="mx-auto h-20 w-20 text-2xl shadow-xl ring-2 ring-cyan-300/40"
+                    />
+                    <h3 className="mt-3 text-lg font-extrabold text-white">
+                      #{profile?.jerseyNumber ?? 99} {profile?.name || 'FlegreaTester'}
+                    </h3>
+                    <p className="mt-1 text-xs font-bold text-cyan-200">
+                      {(profile?.favoriteRoles ?? ['CEN']).join(' • ')} · Account test
+                    </p>
+                    <p className="mx-auto mt-2 max-w-sm text-[12px] leading-relaxed text-slate-300">
+                      Profilo tecnico in sola lettura: esiste solo per accedere
+                      e vedere l’app da non admin. Niente carta FIFA, overall,
+                      statistiche o partecipazione come giocatore.
+                    </p>
+                  </div>
+                ) : (
                 <div className="text-left">
                   <PlayerCard
                     name={profile?.name || 'Membro Brotherhood'}
@@ -49,6 +71,7 @@ export function ProfileScreen() {
                     targetUid={authUser?.uid}
                   />
                 </div>
+                )}
                 <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5">
                   <span className="min-w-0 break-all text-[12px] text-slate-400">{authUser?.email}</span>
                   {isAdmin && (
@@ -56,11 +79,18 @@ export function ProfileScreen() {
                       <ShieldCheck className="h-3 w-3" /> Admin dell’app
                     </span>
                   )}
+                  {isTestAccountUser && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-cyan-300/50 bg-cyan-400/15 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wide text-cyan-200">
+                      Account test · sola lettura
+                    </span>
+                  )}
                   {profile?.isFixedGoalkeeper && (
                     <MuroBadge count={myStats.goalkeeper?.muroCount} />
                   )}
                 </div>
 
+                {!isTestAccountUser && (
+                <>
                 <div className="mt-4 grid grid-cols-3 gap-2 rounded-3xl bg-black/25 border border-white/10 p-4">
                   <div>
                     <span className="block text-xl font-extrabold text-white">{myStats.presenze}</span>
@@ -100,6 +130,8 @@ export function ProfileScreen() {
                     <GoalkeeperStatsCard stats={myStats.goalkeeper} playerName={profile.name} />
                   </div>
                 )}
+                </>
+                )}
 
                 <div className="flex items-center justify-center gap-2 mt-4">
                   {AVATAR_GRADIENTS.map((gradient) => (
@@ -113,6 +145,7 @@ export function ProfileScreen() {
                   ))}
                 </div>
 
+                {!isTestAccountUser && (
                 <div className="mt-5 text-left">
                   <AvatarPicker
                     selectedPresetId={avatarPresetId}
@@ -127,6 +160,7 @@ export function ProfileScreen() {
                     </p>
                   )}
                 </div>
+                )}
 
                 <button
                   onClick={openProfileEditor}
@@ -147,6 +181,7 @@ export function ProfileScreen() {
                   </button>
                 )}
 
+                {!isTestAccountUser && (
                 <div className="mt-4 rounded-3xl bg-black/25 border border-white/10 p-4 text-left">
                   <div className="flex items-start gap-3">
                     <span className="liquid-glass-subtle w-10 h-10 rounded-2xl flex items-center justify-center shrink-0">
@@ -209,6 +244,7 @@ export function ProfileScreen() {
                     </button>
                   )}
                 </div>
+                )}
 
                 <button
                   onClick={() => void handleSignOut()}

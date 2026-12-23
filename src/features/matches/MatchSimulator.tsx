@@ -55,6 +55,7 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
     sortedMatches,
     now,
     authUser,
+    isTestAccountUser,
     simulationRooms,
     simulatorLaunchMode,
     handleSaveSimulationResult,
@@ -62,7 +63,7 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
     setSelectedPlayerId,
   } = useBrotherhood();
   const activePlayers = useMemo(
-    () => friends.filter((player) => !player.suspended && player.isProfileCompleted),
+    () => friends.filter((player) => !player.suspended && player.isProfileCompleted && !player.isTestAccount),
     [friends],
   );
   const ratingGate = useMemo(
@@ -385,6 +386,34 @@ export function MatchSimulator({ onBack }: { onBack: () => void }) {
       </span>
     </header>
   );
+
+  if (isTestAccountUser) {
+    return (
+      <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Simulatore draft account test">
+        {shellHeader}
+        <main className="min-h-0 flex-1 overflow-y-auto px-3 pb-[calc(env(safe-area-inset-bottom)+12px)] pt-1 no-scrollbar">
+          <section className="liquid-glass relative overflow-hidden rounded-[26px] border border-cyan-300/25 p-5 text-center">
+            <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-cyan-300/35 bg-cyan-400/15 text-cyan-200">
+              <Lock className="h-6 w-6" />
+            </span>
+            <h3 className="mt-3 text-base font-black text-white">Simulatore in sola lettura</h3>
+            <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-slate-300">
+              FlegreaTester esiste solo per vedere l’app da non admin: non è
+              nel pool draft, non può creare o unirsi a stanze/torneo e non
+              rientra nella Classifica Simulatore.
+            </p>
+            <button
+              type="button"
+              onClick={onBack}
+              className="mt-4 w-full rounded-2xl border border-white/10 bg-white/[0.05] py-2.5 text-xs font-bold text-slate-200"
+            >
+              Torna alle partite
+            </button>
+          </section>
+        </main>
+      </div>
+    );
+  }
 
   if (ratingGate) {
     const progressPercent = Math.round((ratingGate.parameterRatedCount / ratingGate.totalCount) * 100);

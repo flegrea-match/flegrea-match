@@ -17,6 +17,7 @@ import { isActiveSimulationTournament, isSimulationTournamentExpired } from '../
 export function CardRatingPromptBanner() {
   const {
     authUser,
+    isTestAccountUser,
     friends,
     cardRatings,
     setActiveTab,
@@ -33,6 +34,38 @@ export function CardRatingPromptBanner() {
   );
 
   if (!authUser) return null;
+
+  if (isTestAccountUser) {
+    return (
+      <section
+        aria-label="Simulatore draft account test"
+        className="liquid-glass relative flex h-[116px] w-full min-w-0 items-center overflow-hidden rounded-[20px] border border-cyan-300/25 p-2.5"
+      >
+        <div className="pointer-events-none absolute -left-8 -top-10 h-24 w-24 rounded-full bg-cyan-400/20 blur-2xl" />
+        <div className="relative flex min-w-0 flex-1 items-center gap-2.5">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-cyan-300/35 bg-cyan-400/15 text-cyan-200">
+            <Lock className="h-4.5 w-4.5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h3 className="text-[16px] font-extrabold leading-tight text-white">
+              Simulatore draft
+            </h3>
+            <p className="mt-1 text-[12px] font-bold leading-snug text-cyan-200">
+              Account test in sola lettura: niente carte, draft, stanze o torneo.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => openSimulator('solo')}
+            className="inline-flex shrink-0 items-center justify-center gap-1 rounded-full border border-cyan-300/35 bg-cyan-400/15 px-3.5 py-2.5 text-[12px] font-extrabold text-cyan-100 active:scale-[0.98]"
+            aria-label="Apri il Simulatore draft in sola lettura account test"
+          >
+            Apri <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+          </button>
+        </div>
+      </section>
+    );
+  }
 
   const cardsComplete = !prompt;
   const rowHeightClass = 'h-[116px]';

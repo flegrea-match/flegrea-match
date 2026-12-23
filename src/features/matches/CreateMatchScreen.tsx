@@ -48,7 +48,7 @@ export function CreateMatchScreen() {
 
   const creatorId = profile?.uid ?? '';
   const activePlayers = useMemo(
-    () => friends.filter((player) => player.isProfileCompleted && !player.suspended),
+    () => friends.filter((player) => player.isProfileCompleted && !player.suspended && !player.isTestAccount),
     [friends],
   );
   const activePlayerIds = useMemo(() => activePlayers.map((player) => player.id), [activePlayers]);

@@ -20,6 +20,24 @@ import { canEnterResult, formatMatchDateLabel, isAdminEmail } from '../domain/ma
 import { canEditYoutubeLinks } from '../domain/youtubeLinks';
 import { shouldRecordLastSeen } from '../domain/lastSeen';
 import {
+  TEST_ACCOUNT_READ_ONLY_MESSAGE,
+  isTestAccountEmail,
+  isTestAccountProfile,
+  testAccountUids,
+} from '../domain/testAccount';
+import {
+  sanitizeAvatarClaimsForTestAccounts,
+  sanitizeAwardVotesForTestAccounts,
+  sanitizeCardRatingsForTestAccounts,
+  sanitizeCarpoolForTestAccounts,
+  sanitizeMatchForTestAccounts,
+  sanitizeMatchVotesForTestAccounts,
+  sanitizePollForTestAccounts,
+  sanitizeSimulationResultsForTestAccounts,
+  sanitizeSimulationRoomsForTestAccounts,
+  sanitizeSimulationTournamentsForTestAccounts,
+} from '../domain/testAccountData';
+import {
   canVoteInMatch,
   getDerivedMatchState,
   getVotingTargets,
@@ -130,13 +148,13 @@ export function useBrotherhoodState() {
   const lastSeenAttemptByUid = useRef<Record<string, number>>({});
 
   const [rawPlayers, setRawPlayers] = useState<Player[]>([]);
-  const [avatarClaims, setAvatarClaims] = useState<AvatarClaim[]>([]);
+  const [rawAvatarClaims, setRawAvatarClaims] = useState<AvatarClaim[]>([]);
   const [avatarClaimWarning, setAvatarClaimWarning] = useState<string | null>(null);
   const ensuredAvatarClaimKey = useRef<string | null>(null);
-  const [matches, setMatches] = useState<MatchRecord[]>([]);
+  const [rawMatches, setRawMatches] = useState<MatchRecord[]>([]);
   const [matchesLoaded, setMatchesLoaded] = useState(false);
-  const [polls, setPolls] = useState<MatchPoll[]>([]);
-  const [carpoolByPollId, setCarpoolByPollId] = useState<Record<string, CarpoolState>>({});
+  const [rawPolls, setRawPolls] = useState<MatchPoll[]>([]);
+  const [rawCarpoolByPollId, setRawCarpoolByPollId] = useState<Record<string, CarpoolState>>({});
   const [pollSaving, setPollSaving] = useState(false);
   const [allProfiles, setAllProfiles] = useState<UserProfile[]>([]);
   const [adminSaving, setAdminSaving] = useState(false);
@@ -151,19 +169,88 @@ export function useBrotherhoodState() {
       : new URLSearchParams(window.location.search).get('matchId'),
   );
   const deepLinkHandled = useRef(false);
-  const [votesByMatchId, setVotesByMatchId] = useState<Record<string, MatchVote[]>>({});
-  const [awardVotesByMatchId, setAwardVotesByMatchId] = useState<Record<string, MatchAwardVote[]>>({});
+  const [rawVotesByMatchId, setRawVotesByMatchId] = useState<Record<string, MatchVote[]>>({});
+  const [rawAwardVotesByMatchId, setRawAwardVotesByMatchId] = useState<Record<string, MatchAwardVote[]>>({});
   const [draftAwardChoices, setDraftAwardChoices] = useState<{ matchId: string; choices: AwardChoices } | null>(null);
-  const [cardRatings, setCardRatings] = useState<CardRating[]>([]);
+  const [rawCardRatings, setRawCardRatings] = useState<CardRating[]>([]);
   const [cardRatingsLoaded, setCardRatingsLoaded] = useState(false);
   const [cardRatingsError, setCardRatingsError] = useState<string | null>(null);
   const [cardRatingsRetryKey, setCardRatingsRetryKey] = useState(0);
   const [cardRatingSaving, setCardRatingSaving] = useState(false);
   const cardRatingSaveInFlight = useRef<Set<string>>(new Set());
-  const [simulationResults, setSimulationResults] = useState<StoredSimulationResult[]>([]);
-  const [simulationRooms, setSimulationRooms] = useState<SimulationRoom[]>([]);
-  const [simulationTournaments, setSimulationTournaments] = useState<SimulationTournament[]>([]);
+  const [rawSimulationResults, setRawSimulationResults] = useState<StoredSimulationResult[]>([]);
+  const [rawSimulationRooms, setRawSimulationRooms] = useState<SimulationRoom[]>([]);
+  const [rawSimulationTournaments, setRawSimulationTournaments] = useState<SimulationTournament[]>([]);
   const [simulatorLaunchMode, setSimulatorLaunchMode] = useState<'solo' | 'online' | 'tournament'>('solo');
+
+  // FlegreaTester: riconosciuto da email/flag, mai giocatore. I dati
+  // grezzi restano solo per nomi avatar/admin; tutta la UI usa le
+  // versioni ripulite qui sotto (anche per eventuali dati legacy).
+  const isTestAccountUser =
+    isTestAccountProfile(profile) || isTestAccountEmail(authUser?.email);
+  const testAccountIds = useMemo(() => {
+    const ids = testAccountUids(rawPlayers);
+    if (isTestAccountUser && authUid) ids.add(authUid);
+    return ids;
+  }, [authUid, isTestAccountUser, rawPlayers]);
+  const avatarClaims = useMemo(
+    () => sanitizeAvatarClaimsForTestAccounts(rawAvatarClaims, testAccountIds),
+    [rawAvatarClaims, testAccountIds],
+  );
+  const matches = useMemo(
+    () => rawMatches.map((match) => sanitizeMatchForTestAccounts(match, testAccountIds)),
+    [rawMatches, testAccountIds],
+  );
+  const polls = useMemo(
+    () => rawPolls.map((poll) => sanitizePollForTestAccounts(poll, testAccountIds)),
+    [rawPolls, testAccountIds],
+  );
+  const carpoolByPollId = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(rawCarpoolByPollId).map(([pollId, state]) => [
+          pollId,
+          sanitizeCarpoolForTestAccounts(state, testAccountIds),
+        ]),
+      ) as Record<string, CarpoolState>,
+    [rawCarpoolByPollId, testAccountIds],
+  );
+  const votesByMatchId = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(rawVotesByMatchId).map(([matchId, votes]) => [
+          matchId,
+          sanitizeMatchVotesForTestAccounts(votes, testAccountIds),
+        ]),
+      ) as Record<string, MatchVote[]>,
+    [rawVotesByMatchId, testAccountIds],
+  );
+  const awardVotesByMatchId = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(rawAwardVotesByMatchId).map(([matchId, votes]) => [
+          matchId,
+          sanitizeAwardVotesForTestAccounts(votes, testAccountIds),
+        ]),
+      ) as Record<string, MatchAwardVote[]>,
+    [rawAwardVotesByMatchId, testAccountIds],
+  );
+  const cardRatings = useMemo(
+    () => sanitizeCardRatingsForTestAccounts(rawCardRatings, testAccountIds),
+    [rawCardRatings, testAccountIds],
+  );
+  const simulationResults = useMemo(
+    () => sanitizeSimulationResultsForTestAccounts(rawSimulationResults, testAccountIds),
+    [rawSimulationResults, testAccountIds],
+  );
+  const simulationRooms = useMemo(
+    () => sanitizeSimulationRoomsForTestAccounts(rawSimulationRooms, testAccountIds),
+    [rawSimulationRooms, testAccountIds],
+  );
+  const simulationTournaments = useMemo(
+    () => sanitizeSimulationTournamentsForTestAccounts(rawSimulationTournaments, testAccountIds),
+    [rawSimulationTournaments, testAccountIds],
+  );
 
   const [newMatchMode, setNewMatchMode] = useState<MatchMode>('5v5');
   const [newMatchDate, setNewMatchDate] = useState(todayIso());
@@ -215,22 +302,22 @@ export function useBrotherhoodState() {
           if (!user) {
             setProfileSnapshot(null);
             setRawPlayers([]);
-            setAvatarClaims([]);
+            setRawAvatarClaims([]);
             setAvatarClaimWarning(null);
             ensuredAvatarClaimKey.current = null;
-            setMatches([]);
+            setRawMatches([]);
             setMatchesLoaded(false);
-            setPolls([]);
-            setCarpoolByPollId({});
+            setRawPolls([]);
+            setRawCarpoolByPollId({});
             setAllProfiles([]);
             setPushStatus('unsupported');
-            setVotesByMatchId({});
-            setAwardVotesByMatchId({});
+            setRawVotesByMatchId({});
+            setRawAwardVotesByMatchId({});
             setDraftAwardChoices(null);
-            setCardRatings([]);
-            setSimulationResults([]);
-            setSimulationRooms([]);
-            setSimulationTournaments([]);
+            setRawCardRatings([]);
+            setRawSimulationResults([]);
+            setRawSimulationRooms([]);
+            setRawSimulationTournaments([]);
             setDraftVoteOverrides(null);
             setIsEditingProfile(false);
             hydratedProfileUid.current = null;
@@ -306,7 +393,7 @@ export function useBrotherhoodState() {
       (error) => setDataError(`Giocatori: ${error.message}`),
     );
     const unsubscribeAvatarClaims = repositories.profiles.observeAvatarClaims(
-      (claims) => { setAvatarClaims(claims); },
+      (claims) => { setRawAvatarClaims(claims); },
       (error) => setDataError(`Avatar: ${error.message}`),
     );
     return () => {
@@ -320,7 +407,7 @@ export function useBrotherhoodState() {
     return repositories.matches.observeGroupMatches(
       ACTIVE_GROUP_ID,
       (nextMatches) => {
-        setMatches(nextMatches);
+        setRawMatches(nextMatches);
         setMatchesLoaded(true);
       },
       (error) => setDataError(`Partite: ${error.message}`),
@@ -332,7 +419,7 @@ export function useBrotherhoodState() {
     return repositories.cardRatings.observeGroupCardRatings(
       ACTIVE_GROUP_ID,
       (ratings) => {
-        setCardRatings(ratings);
+        setRawCardRatings(ratings);
         setCardRatingsLoaded(true);
         setCardRatingsError(null);
       },
@@ -349,7 +436,7 @@ export function useBrotherhoodState() {
     if (!authUid || !profile?.isProfileCompleted || isSuspended) return undefined;
     return repositories.simulations.observeGroupSimulationResults(
       ACTIVE_GROUP_ID,
-      setSimulationResults,
+      setRawSimulationResults,
       (error) => setDataError(`Classifica Simulatore: ${error.message}`),
     );
   }, [authUid, isSuspended, profile?.isProfileCompleted]);
@@ -358,7 +445,7 @@ export function useBrotherhoodState() {
     if (!authUid || !profile?.isProfileCompleted || isSuspended) return undefined;
     return repositories.simulations.observeGroupSimulationRooms(
       ACTIVE_GROUP_ID,
-      setSimulationRooms,
+      setRawSimulationRooms,
       (error) => setDataError(`Stanze online: ${error.message}`),
     );
   }, [authUid, isSuspended, profile?.isProfileCompleted]);
@@ -367,7 +454,7 @@ export function useBrotherhoodState() {
     if (!authUid || !profile?.isProfileCompleted || isSuspended) return undefined;
     return repositories.simulations.observeGroupSimulationTournaments(
       ACTIVE_GROUP_ID,
-      setSimulationTournaments,
+      setRawSimulationTournaments,
       (error) => setDataError(`Torneo online: ${error.message}`),
     );
   }, [authUid, isSuspended, profile?.isProfileCompleted]);
@@ -403,7 +490,7 @@ export function useBrotherhoodState() {
     if (!authUid || !profile?.isProfileCompleted || isSuspended) return undefined;
     return repositories.polls.observeGroupPolls(
       ACTIVE_GROUP_ID,
-      (nextPolls) => setPolls(nextPolls),
+      (nextPolls) => setRawPolls(nextPolls),
       (error) => setDataError(`Sondaggi: ${error.message}`),
     );
   }, [authUid, isSuspended, profile?.isProfileCompleted]);
@@ -420,7 +507,7 @@ export function useBrotherhoodState() {
       repositories.polls.observeCarpool(
         pollId,
         (state) =>
-          setCarpoolByPollId((current) => ({ ...current, [pollId]: state })),
+          setRawCarpoolByPollId((current) => ({ ...current, [pollId]: state })),
         (error) => setDataError(`Auto: ${error.message}`),
       ),
     );
@@ -453,9 +540,12 @@ export function useBrotherhoodState() {
     setPlayerName(nextProfile?.name ?? '');
     setJerseyNumber(nextProfile?.jerseyNumber ? String(nextProfile.jerseyNumber) : '');
     setFavoriteRoles(nextProfile?.favoriteRoles ?? []);
-    setAvatarPreview(nextProfile?.avatarUrl || null);
+    const testAccount = isTestAccountProfile(nextProfile) || isTestAccountEmail(accountEmail);
+    setAvatarPreview(testAccount ? null : nextProfile?.avatarUrl || null);
     setAvatarPresetId(
-      AVATAR_PRESETS.find((preset) => preset.src === nextProfile?.avatarUrl)?.id ?? null,
+      testAccount
+        ? null
+        : AVATAR_PRESETS.find((preset) => preset.src === nextProfile?.avatarUrl)?.id ?? null,
     );
     setAvatarGradient(nextProfile?.avatarGradient || AVATAR_GRADIENTS[0]);
     if (accountEmail) setEmail(accountEmail);
@@ -481,7 +571,7 @@ export function useBrotherhoodState() {
   }, [avatarClaims, profile, rawPlayers]);
 
   useEffect(() => {
-    if (!authUser || !profile?.isProfileCompleted) return;
+    if (!authUser || !profile?.isProfileCompleted || isTestAccountUser) return;
     const preset = avatarPresetFromUrl(profile.avatarUrl);
     if (!preset) return;
     const key = `${profile.uid}:${preset.id}`;
@@ -510,7 +600,7 @@ export function useBrotherhoodState() {
       });
     // ensuredAvatarClaimKey evita nuovi tentativi a ogni aggiornamento
     // realtime: migrazione una volta per utente/avatar.
-  }, [authUser, avatarClaimOwnerNames, profile, triggerToast]);
+  }, [authUser, avatarClaimOwnerNames, isTestAccountUser, profile, triggerToast]);
 
   const screenMode: ScreenMode =
     !authReady || !authUser
@@ -521,11 +611,18 @@ export function useBrotherhoodState() {
         ? 'onboarding'
         : requestedScreenMode === 'auth' ||
             requestedScreenMode === 'onboarding' ||
+            (requestedScreenMode === 'createMatch' && isTestAccountUser) ||
             (requestedScreenMode === 'admin' && !isAdminUser)
           ? 'app'
           : requestedScreenMode;
 
-  const friends = useMemo(() => withPlayerHistories(rawPlayers, matches), [matches, rawPlayers]);
+  const friends = useMemo(
+    () =>
+      withPlayerHistories(rawPlayers, matches).filter(
+        (player) => !isTestAccountProfile(player),
+      ),
+    [matches, rawPlayers],
+  );
   const currentPlayer = useMemo(
     () => friends.find((player) => player.id === authUser?.uid) ?? null,
     [authUser?.uid, friends],
@@ -644,13 +741,13 @@ export function useBrotherhoodState() {
     const unsubscribes = matchIds.flatMap((matchId) => [
       repositories.matches.observeMatchVotes(
         matchId,
-        (votes) => setVotesByMatchId((current) => ({ ...current, [matchId]: votes })),
+        (votes) => setRawVotesByMatchId((current) => ({ ...current, [matchId]: votes })),
         (error) => setDataError(error.message),
       ),
       repositories.matches.observeMatchAwardVotes(
         matchId,
         matchId === selectedMatch?.id && selectedMatchAwardReveal,
-        (votes) => setAwardVotesByMatchId((current) => ({ ...current, [matchId]: votes })),
+        (votes) => setRawAwardVotesByMatchId((current) => ({ ...current, [matchId]: votes })),
         (error) => setDataError(error.message),
       ),
     ]);
@@ -675,7 +772,9 @@ export function useBrotherhoodState() {
     () => (votingMatch ? getPlayedPlayerIds(votingMatch) : []),
     [votingMatch],
   );
-  const canVote = canVoteInMatch(votingMatch ?? { attendance: { in: [], maybe: [], out: [] } }, authUser?.uid);
+  const canVote =
+    !isTestAccountUser &&
+    canVoteInMatch(votingMatch ?? { attendance: { in: [], maybe: [], out: [] } }, authUser?.uid);
   const votingTargets = useMemo(
     () => (votingMatch ? getVotingTargets(votingMatch, friends, authUser?.uid) : []),
     [authUser?.uid, friends, votingMatch],
@@ -686,7 +785,10 @@ export function useBrotherhoodState() {
     [selectedMatch],
   );
   const selectedMatchCanVote = Boolean(
-    selectedMatch && isVotingOpen(selectedMatch, now) && canVoteInMatch(selectedMatch, authUser?.uid),
+    selectedMatch &&
+      !isTestAccountUser &&
+      isVotingOpen(selectedMatch, now) &&
+      canVoteInMatch(selectedMatch, authUser?.uid),
   );
   const selectedMatchVotingTargets = useMemo(
     () =>
@@ -848,6 +950,9 @@ export function useBrotherhoodState() {
         avatarGradient,
         isProfileCompleted: true,
         ...overrides,
+        ...(isTestAccountEmail(authUser.email)
+          ? { avatarUrl: '', isFixedGoalkeeper: false, isTestAccount: true }
+          : {}),
       };
     },
     [authUser, avatarGradient, avatarPreview, favoriteRoles, jerseyNumber, playerName],
@@ -883,6 +988,10 @@ export function useBrotherhoodState() {
   };
 
   const handleSelectAvatarPreset = (preset: AvatarPreset) => {
+    if (isTestAccountUser) {
+      triggerToast('Account test: resta con avatar iniziale, senza avatar campione.');
+      return;
+    }
     if (
       authUser &&
       getAvatarClaimStatus(avatarClaims, preset.id, authUser.uid).kind === 'occupied'
@@ -981,6 +1090,10 @@ export function useBrotherhoodState() {
   };
 
   const handleEnablePush = async () => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return;
+    }
     if (!authUser) return;
     setPushLoading(true);
     try {
@@ -1020,6 +1133,10 @@ export function useBrotherhoodState() {
   };
 
   const handleTestPush = async () => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return;
+    }
     setPushLoading(true);
     try {
       await repositories.push.sendTest();
@@ -1044,7 +1161,7 @@ export function useBrotherhoodState() {
   // persiste la chiusura e invia push dedupe ai giocanti.
   const finalizingExpiredRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (!authUid || !profile?.isProfileCompleted || isSuspended) return;
+    if (!authUid || !profile?.isProfileCompleted || isSuspended || isTestAccountUser) return;
     const pending = matches.filter((match) => match.votingFinalizationPending);
     for (const match of pending) {
       if (finalizingExpiredRef.current.has(match.id)) continue;
@@ -1063,13 +1180,13 @@ export function useBrotherhoodState() {
     }
     // notifyPushBestEffort è stabile nel comportamento (best effort).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authUid, isSuspended, matches, profile?.isProfileCompleted, triggerToast]);
+  }, [authUid, isSuspended, isTestAccountUser, matches, profile?.isProfileCompleted, triggerToast]);
 
   // Tabellino diventato pronto per scadenza 12h senza nuove azioni:
   // primo client non admin avvisa l'admin (dedupe server per versione).
   const tabellinoNotifiedRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (!authUid || isAdminUser || !profile?.isProfileCompleted || isSuspended) return;
+    if (!authUid || isAdminUser || !profile?.isProfileCompleted || isSuspended || isTestAccountUser) return;
     for (const match of matches) {
       if (match.status !== 'scheduled' || !match.resultEntered) continue;
       if (tabellinoNotifiedRef.current.has(match.id)) continue;
@@ -1079,9 +1196,13 @@ export function useBrotherhoodState() {
       void notifyPushBestEffort({ type: 'tabellinoReady', matchId: match.id });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authUid, friends, isAdminUser, isSuspended, matches, now, profile?.isProfileCompleted]);
+  }, [authUid, friends, isAdminUser, isSuspended, isTestAccountUser, matches, now, profile?.isProfileCompleted]);
 
   const handleRsvpChange = async (status: RsvpStatus) => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return;
+    }
     if (!upcomingMatch || !authUser) return;
     try {
       await repositories.matches.setRsvp(upcomingMatch.id, authUser.uid, status);
@@ -1103,6 +1224,10 @@ export function useBrotherhoodState() {
     slotLabel: string,
     playerName?: string,
   ): Promise<boolean> => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return false;
+    }
     if (!authUser) return false;
     setSlotSavingMatchId(matchId);
     try {
@@ -1136,6 +1261,10 @@ export function useBrotherhoodState() {
     slotId: string,
     slotLabel: string,
   ): Promise<boolean> => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return false;
+    }
     if (!authUser) return false;
     setSlotSavingMatchId(matchId);
     try {
@@ -1162,6 +1291,10 @@ export function useBrotherhoodState() {
     matchId: string,
     proposal: BalancedTeamsProposal,
   ): Promise<boolean> => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return false;
+    }
     if (!authUser) return false;
     setSlotSavingMatchId(matchId);
     try {
@@ -1185,6 +1318,10 @@ export function useBrotherhoodState() {
     team: PitchTeam,
     formation: MatchFormation,
   ): Promise<boolean> => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return false;
+    }
     if (!authUser) return false;
     setSlotSavingMatchId(matchId);
     try {
@@ -1209,6 +1346,10 @@ export function useBrotherhoodState() {
   };
 
   const handleGuestCountChange = async (matchId: string, nextCount: number) => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return;
+    }
     try {
       await repositories.matches.setGuestCount(matchId, nextCount);
     } catch (error) {
@@ -1224,6 +1365,10 @@ export function useBrotherhoodState() {
     matchId: string,
     input: EditMatchInput,
   ): Promise<boolean> => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return false;
+    }
     const previous = matches.find((match) => match.id === matchId);
     const detailsChanged = Boolean(
       previous &&
@@ -1252,6 +1397,10 @@ export function useBrotherhoodState() {
   };
 
   const handleDeleteMatch = async (matchId: string): Promise<boolean> => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return false;
+    }
     if (!isAdminUser) {
       triggerToast('Solo l’admin Domenico può eliminare una partita.');
       return false;
@@ -1281,6 +1430,10 @@ export function useBrotherhoodState() {
     matchId: string,
     links: string[],
   ): Promise<boolean> => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return false;
+    }
     setMatchSaving(true);
     try {
       await repositories.matches.setYoutubeLinks(matchId, links);
@@ -1320,6 +1473,10 @@ export function useBrotherhoodState() {
   }, []);
 
   const handleConfirmAllRatings = async (matchId?: string) => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return;
+    }
     const match = matchId
       ? matches.find((item) => item.id === matchId) ?? null
       : votingMatch;
@@ -1366,6 +1523,10 @@ export function useBrotherhoodState() {
 
 
   const handleSaveAwardVotes = async (matchId: string) => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return;
+    }
     if (!authUser) return;
     setMatchSaving(true);
     try {
@@ -1379,6 +1540,10 @@ export function useBrotherhoodState() {
   };
 
   const handleCloseVoting = async (matchId?: string) => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return;
+    }
     const match = matchId
       ? matches.find((item) => item.id === matchId) ?? null
       : votingMatch;
@@ -1412,6 +1577,11 @@ export function useBrotherhoodState() {
   };
 
   const handleCreateMatchSubmit = async (event: FormEvent, initialSetup?: InitialMatchSetup) => {
+    if (isTestAccountUser) {
+      event.preventDefault();
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return;
+    }
     event.preventDefault();
     if (!authUser || !profile) return;
     if (!newMatchDate || !newMatchTime || !newMatchLocation.trim()) {
@@ -1466,6 +1636,10 @@ export function useBrotherhoodState() {
   };
 
   const openResultEntry = (matchId?: string) => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return;
+    }
     const targetId = matchId ?? resultCandidate?.id ?? null;
     const target = matches.find((match) => match.id === targetId) ?? resultCandidate;
     if (!target || !canEnterResult(target, authUser?.uid, authUser?.email)) {
@@ -1489,6 +1663,10 @@ export function useBrotherhoodState() {
   };
 
   const handleSaveResult = async (result: MatchResultInput): Promise<boolean> => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return false;
+    }
     if (!resultMatch) return false;
     setMatchSaving(true);
     try {
@@ -1526,6 +1704,10 @@ export function useBrotherhoodState() {
     ownGoals: number,
     goalkeeper?: { saves: number; penaltySaves: number },
   ): Promise<boolean> => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return false;
+    }
     if (!authUser) return false;
     setMatchSaving(true);
     try {
@@ -1558,6 +1740,10 @@ export function useBrotherhoodState() {
       penaltySavesByUser: Record<string, number>;
     },
   ): Promise<boolean> => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return false;
+    }
     setMatchSaving(true);
     try {
       if (!isAdmin) {
@@ -1591,6 +1777,10 @@ export function useBrotherhoodState() {
     ownGoalsByUser: Record<string, number>,
     guestOwnGoalsByGuest: Record<string, number>,
   ): Promise<boolean> => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return false;
+    }
     setMatchSaving(true);
     try {
       await repositories.matches.correctOwnGoals(matchId, ownGoalsByUser, guestOwnGoalsByGuest);
@@ -1613,6 +1803,10 @@ export function useBrotherhoodState() {
     votingDurationHours: number,
     goalsOverrideReason?: string,
   ): Promise<boolean> => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return false;
+    }
     if (!isAdmin) {
       triggerToast('Solo l’admin Domenico può aprire le pagelle.');
       return false;
@@ -1647,8 +1841,16 @@ export function useBrotherhoodState() {
     playerId: string,
     status: RsvpStatus | 'none',
   ): Promise<boolean> => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return false;
+    }
     if (!isAdmin) {
       triggerToast('Solo l’admin Domenico può segnare forfait e presenze altrui.');
+      return false;
+    }
+    if (testAccountIds.has(playerId)) {
+      triggerToast('FlegreaTester è un account test: non può essere inserito in partita.');
       return false;
     }
     setMatchSaving(true);
@@ -1678,6 +1880,10 @@ export function useBrotherhoodState() {
   };
 
   const handleAdminAddGuestSubstitute = async (matchId: string): Promise<boolean> => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return false;
+    }
     const match = matches.find((item) => item.id === matchId);
     if (!isAdmin || !match) {
       triggerToast('Solo l’admin Domenico può aggiungere un esterno sostituto.');
@@ -1709,6 +1915,10 @@ export function useBrotherhoodState() {
     matchId: string,
     extraHours: number,
   ): Promise<boolean> => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return false;
+    }
     if (!isAdmin) {
       triggerToast('Solo l’admin Domenico può prorogare le pagelle.');
       return false;
@@ -1735,6 +1945,10 @@ export function useBrotherhoodState() {
     matchId: string,
     voterUid: string,
   ): Promise<boolean> => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return false;
+    }
     if (!isAdmin) {
       triggerToast('Solo l’admin Domenico può azzerare i voti di un giocatore.');
       return false;
@@ -1763,6 +1977,10 @@ export function useBrotherhoodState() {
     kind: PollKind = 'schedule',
     linkedMatchId?: string,
   ): Promise<boolean> => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return false;
+    }
     if (!authUser || !profile) return false;
     // Schedule separato: solo senza prossima partita. Doccia/auto
     // collegati alla prossima e scadono al calcio d'inizio.
@@ -1802,6 +2020,10 @@ export function useBrotherhoodState() {
   };
 
   const handleVotePoll = async (pollId: string, optionId: string) => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return;
+    }
     if (!authUser) return;
     setPollSaving(true);
     try {
@@ -1819,6 +2041,10 @@ export function useBrotherhoodState() {
   };
 
   const handleClosePoll = async (pollId: string) => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return;
+    }
     setPollSaving(true);
     try {
       const closedNow = await repositories.polls.closePoll(pollId);
@@ -1836,6 +2062,10 @@ export function useBrotherhoodState() {
   };
 
   const handleDeletePoll = async (pollId: string) => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return;
+    }
     setPollSaving(true);
     try {
       await repositories.polls.deletePoll(pollId);
@@ -1852,6 +2082,10 @@ export function useBrotherhoodState() {
   };
 
   const handleDeleteDuplicatePolls = async (duplicateIds: string[]) => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return;
+    }
     if (!isAdmin || duplicateIds.length === 0) return;
     setPollSaving(true);
     try {
@@ -1891,6 +2125,10 @@ export function useBrotherhoodState() {
   };
 
   const handleSetCarDriver = async (pollId: string, uid: string, available: boolean) => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return;
+    }
     await runCarpoolAction(
       () => repositories.polls.setCarDriver(pollId, uid, available),
       available ? 'Hai segnalato che prendi la macchina.' : 'Disponibilità auto rimossa.',
@@ -1898,6 +2136,10 @@ export function useBrotherhoodState() {
   };
 
   const handleRequestRide = async (pollId: string, driverUid: string) => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return;
+    }
     if (!authUser) return;
     await runCarpoolAction(async () => {
       const change = await repositories.polls.requestRide(pollId, authUser.uid, driverUid);
@@ -1912,6 +2154,10 @@ export function useBrotherhoodState() {
   };
 
   const handleCancelRideRequest = async (pollId: string, passengerUid: string) => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return;
+    }
     await runCarpoolAction(
       () => repositories.polls.cancelRideRequest(pollId, passengerUid),
       'Richiesta di passaggio annullata.',
@@ -1923,6 +2169,10 @@ export function useBrotherhoodState() {
     passengerUid: string,
     accepted: boolean,
   ) => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return;
+    }
     await runCarpoolAction(async () => {
       const change = await repositories.polls.respondRideRequest(
         pollId,
@@ -1940,6 +2190,10 @@ export function useBrotherhoodState() {
   };
 
   const handleRequestRideBroadcast = async (pollId: string) => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return;
+    }
     if (!authUser) return;
     await runCarpoolAction(async () => {
       const change = await repositories.polls.requestRideBroadcast(pollId, authUser.uid);
@@ -1958,6 +2212,10 @@ export function useBrotherhoodState() {
     passengerUid: string,
     accepted: boolean,
   ) => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return;
+    }
     await runCarpoolAction(async () => {
       const change = await repositories.polls.respondRideBroadcast(
         pollId,
@@ -1975,6 +2233,10 @@ export function useBrotherhoodState() {
   };
 
   const handleChooseBroadcastDriver = async (pollId: string, driverUid: string) => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return;
+    }
     if (!authUser) return;
     await runCarpoolAction(async () => {
       const change = await repositories.polls.chooseBroadcastDriver(
@@ -1997,6 +2259,10 @@ export function useBrotherhoodState() {
     time: string;
     location: string;
   }) => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return;
+    }
     setNewMatchDate(option.isoDate);
     setNewMatchTime(option.time);
     const location = option.location.trim() || DEFAULT_MATCH_LOCATION;
@@ -2020,6 +2286,14 @@ export function useBrotherhoodState() {
     values: CardRatingValues,
     stars: CardRatingStars,
   ): Promise<boolean> => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return false;
+    }
+    if (testAccountIds.has(targetUid)) {
+      triggerToast('FlegreaTester è un account test e non è valutabile.');
+      return false;
+    }
     if (!authUser || cardRatingSaveInFlight.current.has(targetUid)) return false;
     const ratingId = cardRatingId(authUser.uid, targetUid);
     const previous = cardRatings.find((rating) => rating.id === ratingId);
@@ -2041,7 +2315,7 @@ export function useBrotherhoodState() {
     };
     cardRatingSaveInFlight.current.add(targetUid);
     setCardRatingSaving(true);
-    setCardRatings((current) => upsertCardRating(current, optimistic));
+    setRawCardRatings((current) => upsertCardRating(current, optimistic));
     try {
       await repositories.cardRatings.saveCardRating({
         groupId: ACTIVE_GROUP_ID,
@@ -2055,7 +2329,7 @@ export function useBrotherhoodState() {
       triggerToast('Valutazione carta salvata. Solo la media dei compagni è visibile.');
       return true;
     } catch (error) {
-      setCardRatings((current) => {
+      setRawCardRatings((current) => {
         const currentOwn = current.find((rating) => rating.id === ratingId);
         // Rollback solo se nel frattempo non è arrivato un valore
         // realtime più recente da un altro dispositivo.
@@ -2070,19 +2344,23 @@ export function useBrotherhoodState() {
     }
   };
   const handleDeleteOwnCardRating = async (targetUid: string): Promise<boolean> => {
+    if (isTestAccountUser) {
+      triggerToast(TEST_ACCOUNT_READ_ONLY_MESSAGE);
+      return false;
+    }
     if (!authUser || cardRatingSaveInFlight.current.has(targetUid)) return false;
     const ratingId = cardRatingId(authUser.uid, targetUid);
     const previous = cardRatings.find((rating) => rating.id === ratingId);
     cardRatingSaveInFlight.current.add(targetUid);
     setCardRatingSaving(true);
-    if (previous) setCardRatings((current) => removeCardRating(current, ratingId));
+    if (previous) setRawCardRatings((current) => removeCardRating(current, ratingId));
     try {
       await repositories.cardRatings.deleteOwnCardRating(authUser.uid, targetUid);
       triggerToast('La tua valutazione carta è stata eliminata.');
       return true;
     } catch (error) {
       if (previous) {
-        setCardRatings((current) => (
+        setRawCardRatings((current) => (
           current.some((rating) => rating.id === ratingId) ? current : upsertCardRating(current, previous)
         ));
       }
@@ -2181,17 +2459,19 @@ export function useBrotherhoodState() {
     [],
   );
   const handleResetSimulationStats = useCallback(async () => {
+      if (isTestAccountUser) throw new Error(TEST_ACCOUNT_READ_ONLY_MESSAGE);
     if (!isAdminUser) {
       throw new Error('Solo Domenico admin può resettare le statistiche simulatore.');
     }
     return repositories.simulations.resetSimulationStats(ACTIVE_GROUP_ID);
-  }, [isAdminUser]);
+  }, [isAdminUser, isTestAccountUser]);
   const openSimulator = useCallback((mode: 'solo' | 'online' | 'tournament' = 'solo') => {
     setSimulatorLaunchMode(mode);
     setScreenMode('simulator');
   }, []);
   const handleCreateSimulationRoom = useCallback(
     async (poolPlayers: SimulatorPlayer[]) => {
+      if (isTestAccountUser) throw new Error(TEST_ACCOUNT_READ_ONLY_MESSAGE);
       if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
       return repositories.simulations.createSimulationRoom({
         groupId: ACTIVE_GROUP_ID,
@@ -2199,66 +2479,74 @@ export function useBrotherhoodState() {
         poolPlayers,
       });
     },
-    [authUid],
+    [authUid, isTestAccountUser],
   );
   const handleJoinSimulationRoom = useCallback(
     async (roomId: string) => {
+      if (isTestAccountUser) throw new Error(TEST_ACCOUNT_READ_ONLY_MESSAGE);
       if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
       return repositories.simulations.joinSimulationRoom(roomId, authUid);
     },
-    [authUid],
+    [authUid, isTestAccountUser],
   );
   const handleSetSimulationRoomReady = useCallback(
     async (roomId: string, ready: boolean) => {
+      if (isTestAccountUser) throw new Error(TEST_ACCOUNT_READ_ONLY_MESSAGE);
       if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
       return repositories.simulations.setSimulationRoomReady(roomId, authUid, ready);
     },
-    [authUid],
+    [authUid, isTestAccountUser],
   );
   const handlePickSimulationRoomPlayer = useCallback(
     async (roomId: string, playerId: string) => {
+      if (isTestAccountUser) throw new Error(TEST_ACCOUNT_READ_ONLY_MESSAGE);
       if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
       return repositories.simulations.pickSimulationRoomPlayer(roomId, authUid, playerId);
     },
-    [authUid],
+    [authUid, isTestAccountUser],
   );
   const handleAutoPickSimulationRoomPlayer = useCallback(
     async (roomId: string) => {
+      if (isTestAccountUser) throw new Error(TEST_ACCOUNT_READ_ONLY_MESSAGE);
       if (!authUid) return false;
       return repositories.simulations.autoPickSimulationRoomPlayer(roomId, authUid);
     },
-    [authUid],
+    [authUid, isTestAccountUser],
   );
   const handleLeaveSimulationRoom = useCallback(
     async (roomId: string) => {
+      if (isTestAccountUser) throw new Error(TEST_ACCOUNT_READ_ONLY_MESSAGE);
       if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
       return repositories.simulations.leaveSimulationRoom(roomId, authUid);
     },
-    [authUid],
+    [authUid, isTestAccountUser],
   );
   const handleExpireSimulationRoom = useCallback(
     async (roomId: string) => {
+      if (isTestAccountUser) throw new Error(TEST_ACCOUNT_READ_ONLY_MESSAGE);
       if (!authUid) return false;
       return repositories.simulations.expireSimulationRoom(roomId, authUid);
     },
-    [authUid],
+    [authUid, isTestAccountUser],
   );
   const handleClaimDisconnectedSimulationRoom = useCallback(
     async (roomId: string) => {
+      if (isTestAccountUser) throw new Error(TEST_ACCOUNT_READ_ONLY_MESSAGE);
       if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
       return repositories.simulations.claimDisconnectedSimulationRoom(roomId, authUid);
     },
-    [authUid],
+    [authUid, isTestAccountUser],
   );
   const handleSubmitSimulationRoomDecision = useCallback(
     async (
       roomId: string,
       input: { momentId: string; choiceId: InteractiveChoiceId; playerId?: string; auto?: boolean },
     ) => {
+      if (isTestAccountUser) throw new Error(TEST_ACCOUNT_READ_ONLY_MESSAGE);
       if (!authUid) return false;
       return repositories.simulations.submitSimulationRoomDecision(roomId, authUid, input);
     },
-    [authUid],
+    [authUid, isTestAccountUser],
   );
   const handleSubmitPenaltyShootoutDecision = useCallback(
     async (
@@ -2270,27 +2558,31 @@ export function useBrotherhoodState() {
         role?: 'shooter' | 'keeper';
       },
     ) => {
+      if (isTestAccountUser) throw new Error(TEST_ACCOUNT_READ_ONLY_MESSAGE);
       if (!authUid) return false;
       return repositories.simulations.submitPenaltyShootoutDecision(roomId, authUid, input);
     },
-    [authUid],
+    [authUid, isTestAccountUser],
   );
   const handleFinalizeSimulationRoom = useCallback(
     async (roomId: string, result: Omit<StoredSimulationResult, 'id' | 'createdAtMs'>) => {
+      if (isTestAccountUser) throw new Error(TEST_ACCOUNT_READ_ONLY_MESSAGE);
       if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
       return repositories.simulations.finalizeSimulationRoom(roomId, authUid, result);
     },
-    [authUid],
+    [authUid, isTestAccountUser],
   );
   const handleRequestSimulationRoomRematch = useCallback(
     async (roomId: string) => {
+      if (isTestAccountUser) throw new Error(TEST_ACCOUNT_READ_ONLY_MESSAGE);
       if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
       return repositories.simulations.requestSimulationRoomRematch(roomId, authUid);
     },
-    [authUid],
+    [authUid, isTestAccountUser],
   );
   const handleCreateSimulationTournament = useCallback(
     async (poolPlayers: SimulatorPlayer[]) => {
+      if (isTestAccountUser) throw new Error(TEST_ACCOUNT_READ_ONLY_MESSAGE);
       if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
       return repositories.simulations.createSimulationTournament({
         groupId: ACTIVE_GROUP_ID,
@@ -2298,31 +2590,35 @@ export function useBrotherhoodState() {
         poolPlayers,
       });
     },
-    [authUid],
+    [authUid, isTestAccountUser],
   );
   const handleJoinSimulationTournament = useCallback(
     async (tournamentId: string) => {
+      if (isTestAccountUser) throw new Error(TEST_ACCOUNT_READ_ONLY_MESSAGE);
       if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
       return repositories.simulations.joinSimulationTournament(tournamentId, authUid);
     },
-    [authUid],
+    [authUid, isTestAccountUser],
   );
   const handleLeaveSimulationTournament = useCallback(
     async (tournamentId: string) => {
+      if (isTestAccountUser) throw new Error(TEST_ACCOUNT_READ_ONLY_MESSAGE);
       if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
       return repositories.simulations.leaveSimulationTournament(tournamentId, authUid);
     },
-    [authUid],
+    [authUid, isTestAccountUser],
   );
   const handleStartSimulationTournament = useCallback(
     async (tournamentId: string) => {
+      if (isTestAccountUser) throw new Error(TEST_ACCOUNT_READ_ONLY_MESSAGE);
       if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
       return repositories.simulations.startSimulationTournament(tournamentId, authUid);
     },
-    [authUid],
+    [authUid, isTestAccountUser],
   );
   const handleOpenSimulationTournamentMatch = useCallback(
     async (tournamentId: string, matchId: string) => {
+      if (isTestAccountUser) throw new Error(TEST_ACCOUNT_READ_ONLY_MESSAGE);
       if (!authUid) throw new Error('Sessione scaduta: accedi di nuovo.');
       return repositories.simulations.openSimulationTournamentMatch(
         tournamentId,
@@ -2330,10 +2626,11 @@ export function useBrotherhoodState() {
         authUid,
       );
     },
-    [authUid],
+    [authUid, isTestAccountUser],
   );
   const handleSyncSimulationTournamentMatch = useCallback(
     async (tournamentId: string, matchId: string) => {
+      if (isTestAccountUser) throw new Error(TEST_ACCOUNT_READ_ONLY_MESSAGE);
       if (!authUid) return false;
       return repositories.simulations.syncSimulationTournamentMatch(
         tournamentId,
@@ -2341,14 +2638,15 @@ export function useBrotherhoodState() {
         authUid,
       );
     },
-    [authUid],
+    [authUid, isTestAccountUser],
   );
   const handleExpireSimulationTournament = useCallback(
     async (tournamentId: string) => {
+      if (isTestAccountUser) throw new Error(TEST_ACCOUNT_READ_ONLY_MESSAGE);
       if (!authUid) return false;
       return repositories.simulations.expireSimulationTournament(tournamentId, authUid);
     },
-    [authUid],
+    [authUid, isTestAccountUser],
   );
   const handleAdminExportBackup = async () => {
     if (!isAdmin) {
@@ -2405,6 +2703,7 @@ export function useBrotherhoodState() {
     profile,
     currentPlayer,
     isAdmin,
+    isTestAccountUser,
     isSuspended,
     allProfiles,
     adminSaving,

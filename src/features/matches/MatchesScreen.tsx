@@ -109,7 +109,7 @@ function MatchListCard({ match, now }: { match: MatchRecord; now: number }) {
 }
 
 export function MatchesScreen() {
-  const { setScreenMode, openSimulator, simulationRooms, simulationTournaments, authUser, sortedMatches, now } = useBrotherhood();
+  const { setScreenMode, openSimulator, simulationRooms, simulationTournaments, authUser, isTestAccountUser, sortedMatches, now } = useBrotherhood();
   const hasActiveRoom = simulationRooms.some((room) => authUser && room.participantIds.includes(authUser.uid) && ['open','ready','draft','live'].includes(room.status));
   const hasActiveTournament = simulationTournaments.some(
     (tournament) =>
@@ -152,29 +152,35 @@ export function MatchesScreen() {
         </button>
       </div>
 
-      <button
-        type="button"
-        onClick={() => setScreenMode('createMatch')}
-        className="liquid-btn-emerald flex w-full items-center justify-center gap-2 rounded-2xl py-3 text-xs font-bold text-white transition-transform active:scale-[0.98]"
-      >
-        <Plus className="h-4 w-4" />
-        <span>Crea Nuova Partita</span>
-      </button>
+      {!isTestAccountUser && (
+        <button
+          type="button"
+          onClick={() => setScreenMode('createMatch')}
+          className="liquid-btn-emerald flex w-full items-center justify-center gap-2 rounded-2xl py-3 text-xs font-bold text-white transition-transform active:scale-[0.98]"
+        >
+          <Plus className="h-4 w-4" />
+          <span>Crea Nuova Partita</span>
+        </button>
+      )}
 
       {sortedMatches.length === 0 ? (
         <section className="liquid-glass rounded-[30px] p-6 text-center">
           <CalendarDays className="mx-auto mb-3 h-9 w-9 text-emerald-300" />
           <h3 className="text-base font-bold text-white">Nessuna partita ancora</h3>
           <p className="mt-1 text-xs text-slate-300/80">
-            Crea la prima partita: comparirà qui in cima e potrai aprire formazione e pagelle.
+            {isTestAccountUser
+              ? 'Account test in sola lettura: le partite compariranno qui quando verranno create.'
+              : 'Crea la prima partita: comparirà qui in cima e potrai aprire formazione e pagelle.'}
           </p>
-          <button
-            type="button"
-            onClick={() => setScreenMode('createMatch')}
-            className="liquid-btn-emerald mt-4 rounded-2xl px-4 py-2.5 text-xs font-bold text-white"
-          >
-            Crea partita
-          </button>
+          {!isTestAccountUser && (
+            <button
+              type="button"
+              onClick={() => setScreenMode('createMatch')}
+              className="liquid-btn-emerald mt-4 rounded-2xl px-4 py-2.5 text-xs font-bold text-white"
+            >
+              Crea partita
+            </button>
+          )}
         </section>
       ) : (
         <div className="space-y-3">

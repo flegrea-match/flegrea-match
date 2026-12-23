@@ -9,6 +9,9 @@ export const ADMIN_EMAIL = 'domenico.colandrea007@gmail.com';
 
 /** Solo Antonio può aggiungere/modificare i video YouTube delle partite. */
 export const VIDEO_EDITOR_EMAIL = 'antoniopalumb34@gmail.com';
+
+/** Account tecnico invisibile: solo accesso/visione da non admin, mai giocatore. */
+export const TEST_ACCOUNT_EMAIL = 'flegreamatch@gmail.com';
 export const MAX_YOUTUBE_LINKS = 10;
 
 /**

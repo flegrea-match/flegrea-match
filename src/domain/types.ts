@@ -41,6 +41,8 @@ export interface UserProfile {
    * dichiarazione parate/rigori e badge Muro visibili a tutti.
    */
   isFixedGoalkeeper?: boolean;
+  /** Account tecnico FlegreaTester: visibile solo a sé/admin, mai giocatore. */
+  isTestAccount?: boolean;
   /**
    * Ultimo accesso all'app (Firestore `lastSeenAt`), aggiornato dal
    * proprietario con throttle e mostrato nel Pannello admin.

@@ -102,6 +102,7 @@ function VoteSliderRow({
 export function MatchVotingSection({ match }: { match: MatchRecord }) {
   const {
     authUser,
+    isTestAccountUser,
     friends,
     now,
     matchSaving,
@@ -205,7 +206,7 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
         <div className="liquid-glass rounded-[24px] p-5 text-center">
           <h4 className="text-sm font-bold text-white">Pagelle non disponibili per te</h4>
           <p className="mt-1 text-xs text-slate-300">
-            Non hai giocato questa partita, quindi non puoi votare.
+            {isTestAccountUser ? 'Account test in sola lettura: puoi vedere progresso e risultati, ma non votare pagelle o premi.' : 'Non hai giocato questa partita, quindi non puoi votare.'}
           </p>
         </div>
       )}
@@ -335,8 +336,12 @@ export function MatchVotingSection({ match }: { match: MatchRecord }) {
             (bonus gol max +3,00) + MVP +0,50 + parate clamorose dei
             portiere fisso +0,25 ciascuna − autogol 0,50 ciascuno.
           </p>
-          <SharePagelleButton match={match} players={friends} />
-          <ShareFunnyPagelleButton match={match} players={friends} awardVotes={selectedMatchAwardVotes} />
+          {!isTestAccountUser && (
+            <>
+              <SharePagelleButton match={match} players={friends} />
+              <ShareFunnyPagelleButton match={match} players={friends} awardVotes={selectedMatchAwardVotes} />
+            </>
+          )}
 
           {awardResults.length > 0 && (
             <div className="liquid-glass rounded-[24px] p-4">

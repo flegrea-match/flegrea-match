@@ -24,7 +24,7 @@ export function BalancedTeamsButton({
   players: Player[];
   disabled?: boolean;
 }) {
-  const { cardRatings, handleApplyBalancedTeams, slotSavingMatchId } =
+  const { cardRatings, isTestAccountUser, handleApplyBalancedTeams, slotSavingMatchId } =
     useBrotherhood();
   const [proposal, setProposal] = useState<BalancedTeamsProposal | null>(null);
   const saving = slotSavingMatchId === match.id;
@@ -47,7 +47,7 @@ export function BalancedTeamsButton({
     [players, cardRatings, match.guestCount],
   );
 
-  if (match.mode !== '5v5' || occupants.length < 2) return null;
+  if (isTestAccountUser || match.mode !== '5v5' || occupants.length < 2) return null;
 
   const generate = () => setProposal(proposeBalancedTeams(occupants, match));
   const apply = async () => {

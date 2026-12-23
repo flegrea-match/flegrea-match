@@ -36,6 +36,7 @@ import {
   sortProfilesByLastSeen,
 } from '../../domain/lastSeen';
 import type { MatchRecord, Player, Role, UserProfile } from '../../domain/types';
+import { isTestAccountProfile } from '../../domain/testAccount';
 import { PollSection } from '../polls/PollSection';
 import { ResultGoalsSection } from '../matches/ResultGoalsSection';
 
@@ -67,6 +68,7 @@ function MemberCard({ profile }: { profile: UserProfile }) {
   const [confirm, setConfirm] = useState<string | null>(null);
   const [deleteConfirmation, setDeleteConfirmation] = useState('');
   const isSelf = authUser?.uid === profile.uid;
+  const isTestAccount = isTestAccountProfile(profile);
   const deleteConfirmationTarget = profile.email || profile.name;
   const canConfirmDelete =
     deleteConfirmation.trim().toLowerCase() ===
@@ -82,10 +84,10 @@ function MemberCard({ profile }: { profile: UserProfile }) {
       <div className="flex items-center gap-3">
         <PlayerAvatar name={profile.name || '?'} color={profile.avatarGradient} avatarUrl={profile.avatarUrl || undefined} className="h-11 w-11 text-sm" />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-bold text-white">{profile.name || 'Profilo incompleto'} {isSelf && <span className="text-amber-300">(tu, admin)</span>}</p>
+          <p className="truncate text-sm font-bold text-white">{profile.name || 'Profilo incompleto'} {isSelf && <span className="text-amber-300">(tu, admin)</span>} {isTestAccount && <span className="ml-1 rounded-full border border-cyan-300/40 bg-cyan-400/15 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-cyan-200">Account test</span>}</p>
           <p className="truncate text-[12px] text-slate-400">{profile.email}</p>
           <p className="text-[11px] font-semibold text-slate-400">
-            {profile.isProfileCompleted ? 'Profilo completato' : 'Onboarding da completare'}
+            {isTestAccount ? 'Account test · sola lettura · non giocatore' : profile.isProfileCompleted ? 'Profilo completato' : 'Onboarding da completare'}
             {profile.suspended ? ' • SOSPESO' : ' • attivo'}
             {profile.avatarUrl ? ' • avatar campione' : ' • iniziale'}
             {profile.isFixedGoalkeeper ? ' • PORTIERE FISSO' : ''}
@@ -112,12 +114,12 @@ function MemberCard({ profile }: { profile: UserProfile }) {
       <button type="button" disabled={adminSaving} onClick={() => void handleAdminUpdateProfile(profile.uid, { name, jerseyNumber: Number(jerseyNumber), favoriteRoles: roles })} className="liquid-btn-emerald w-full rounded-2xl py-2.5 text-xs font-bold text-white disabled:opacity-50">Salva nome, numero e ruoli</button>
       <button
         type="button"
-        disabled={adminSaving || !profile.isProfileCompleted}
+        disabled={adminSaving || !profile.isProfileCompleted || isTestAccount}
         aria-pressed={Boolean(profile.isFixedGoalkeeper)}
         onClick={() => setConfirm(profile.isFixedGoalkeeper ? 'removeGoalkeeper' : 'setGoalkeeper')}
         className={`w-full rounded-2xl border py-2.5 text-xs font-extrabold disabled:opacity-40 ${profile.isFixedGoalkeeper ? 'border-cyan-300/60 bg-cyan-400/20 text-cyan-100' : 'border-white/15 bg-white/10 text-white'}`}
       >
-        {profile.isFixedGoalkeeper ? 'Portiere fisso attivo · rimuovi' : 'Imposta come portiere fisso'}
+        {isTestAccount ? 'Account test: non può essere portiere fisso' : profile.isFixedGoalkeeper ? 'Portiere fisso attivo · rimuovi' : 'Imposta come portiere fisso'}
       </button>
       <p className="text-[11px] leading-relaxed text-slate-400">
         Puoi designare più portieri fissi: ciascuno dichiara le proprie parate
@@ -279,6 +281,9 @@ function LastAccessList({ profiles, now }: { profiles: UserProfile[]; now: numbe
               <div className="min-w-0 flex-1">
                 <p className="truncate text-xs font-extrabold text-white">
                   {profile.name || 'Profilo incompleto'}
+                  {isTestAccountProfile(profile) ? (
+                    <span className="ml-1.5 rounded-full border border-cyan-300/40 bg-cyan-400/15 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-cyan-200">Account test</span>
+                  ) : null}
                   {profile.suspended ? (
                     <span className="ml-1.5 text-[10px] font-extrabold text-rose-300">SOSPESO</span>
                   ) : null}
@@ -348,7 +353,10 @@ function MatchAdminCard({ match }: { match: MatchRecord }) {
   const phase = getMatchPhase(match, friends, { isAdmin: true }, now);
   const effectivelyCompleted = isEffectivelyCompleted(match, now);
   const votingOpen = isVotingOpen(match, now);
-  const members = useMemo(() => allProfiles.filter((profile) => profile.isProfileCompleted), [allProfiles]);
+  const members = useMemo(
+    () => allProfiles.filter((profile) => profile.isProfileCompleted && !isTestAccountProfile(profile)),
+    [allProfiles],
+  );
   const busy = adminSaving || matchSaving;
   const fixedGoalkeepersInGoal = friends.filter(
     (player) => playedIds.includes(player.id) && isFixedGoalkeeperInGoal(match, player, friends),
@@ -771,8 +779,10 @@ export function AdminSection() {
   const votingExpired = sortedMatches.filter((match) => isVotingExpired(match, now));
   const canonicalPolls = selectCanonicalPolls(polls, upcomingMatch?.id, upcomingMatch, now);
   const activePolls = canonicalPolls.polls.filter((poll) => poll.status === 'open');
-  const suspended = allProfiles.filter((profile) => profile.suspended);
-  const incomplete = allProfiles.filter((profile) => !profile.isProfileCompleted);
+  const realProfiles = allProfiles.filter((profile) => !isTestAccountProfile(profile));
+  const testAccounts = allProfiles.filter((profile) => isTestAccountProfile(profile));
+  const suspended = realProfiles.filter((profile) => profile.suspended);
+  const incomplete = realProfiles.filter((profile) => !profile.isProfileCompleted);
   const upcoming = sortedMatches
     .filter(
       (match) => match.status === 'scheduled' && !getDerivedMatchState(match, now).isEnded,
@@ -796,7 +806,7 @@ export function AdminSection() {
       String(profile.jerseyNumber).includes(query);
     const matchesFilter =
       memberFilter === 'all' ||
-      (memberFilter === 'active' && !profile.suspended && profile.isProfileCompleted) ||
+      (memberFilter === 'active' && !isTestAccountProfile(profile) && !profile.suspended && profile.isProfileCompleted) ||
       (memberFilter === 'suspended' && profile.suspended) ||
       (memberFilter === 'incomplete' && !profile.isProfileCompleted);
     return matchesQuery && matchesFilter;
@@ -856,7 +866,7 @@ export function AdminSection() {
     link.click();
     URL.revokeObjectURL(url);
     triggerToast(
-      `Backup scaricato: ${payload.counts.users} membri, ${payload.counts.matches} partite, ${payload.counts.matchVotes} voti pagelle, ${payload.counts.polls} sondaggi. Conservalo in un posto sicuro.`,
+      `Backup scaricato: ${payload.counts.users} profili (account test incluso), ${payload.counts.matches} partite, ${payload.counts.matchVotes} voti pagelle, ${payload.counts.polls} sondaggi. Conservalo in un posto sicuro.`,
     );
   };
 
@@ -916,11 +926,12 @@ export function AdminSection() {
             <StatCard label="Pagelle da aprire" value={readyToOpen.length} tone="text-emerald-300" onClick={() => setTab('pagelle')} />
             <StatCard label="Pagelle aperte" value={votingOpen.length} tone="text-amber-200" onClick={() => setTab('pagelle')} />
             <StatCard label="Sondaggi attivi" value={activePolls.length} onClick={() => setTab('polls')} />
-            <StatCard label="Membri / sospesi" value={allProfiles.length} onClick={() => setTab('members')} />
+            <StatCard label="Membri reali" value={realProfiles.length} onClick={() => setTab('members')} />
           </div>
           <p className="-mt-2 text-[11px] text-slate-400">
             Sospesi: {suspended.length} • profili incompleti: {incomplete.length} •
-            pagelle scadute finalizzate automaticamente: {votingExpired.length}
+            account test non conteggiati: {testAccounts.length} • pagelle scadute
+            finalizzate automaticamente: {votingExpired.length}
           </p>
 
           <button
@@ -1035,7 +1046,7 @@ export function AdminSection() {
             ))}
           </div>
           <p className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
-            <Users className="h-3.5 w-3.5" /> {filteredMembers.length} membri mostrati
+            <Users className="h-3.5 w-3.5" /> {filteredMembers.length} profili mostrati
           </p>
           {filteredMembers.length === 0 && (
             <p className="text-xs text-slate-300">Nessun membro con questi filtri.</p>

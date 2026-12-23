@@ -41,6 +41,7 @@ export function MatchDetailScreen() {
     selectedMatch: match,
     closeMatchDetail,
     isAdmin,
+    isTestAccountUser,
     handleMatchSlotChange,
     handleGuestSlotChange,
     handleMatchFormationChange,
@@ -86,6 +87,7 @@ export function MatchDetailScreen() {
     ? getSelectionStatus(match, authUser.uid)
     : { kind: 'not-confirmed' as const };
   const canChangeFormation =
+    !isTestAccountUser &&
     match.status === 'scheduled' &&
     (!state.isEnded || isAdmin) &&
     (isAdmin || match.createdBy === authUser?.uid);
@@ -169,7 +171,7 @@ export function MatchDetailScreen() {
             </div>
           )}
 
-          {match.status === 'scheduled' && (
+          {match.status === 'scheduled' && !isTestAccountUser && (
             <AddToCalendarButtons
               match={match}
               confirmedNames={listedPlayers.map((player) => player.name)}
@@ -237,7 +239,7 @@ export function MatchDetailScreen() {
             match={match}
             players={pitchPlayers}
             currentUserId={authUser?.uid}
-            canManageFormation
+            canManageFormation={!isTestAccountUser}
             editable={match.status === 'scheduled' && (!state.isEnded || isAdmin)}
             slotSaving={slotSavingMatchId === match.id}
             onMovePlayer={(playerId, playerName, slotId, slotLabel) =>
@@ -248,7 +250,7 @@ export function MatchDetailScreen() {
             }
           />
 
-          {match.mode === '5v5' && match.status === 'scheduled' && (!state.isEnded || isAdmin) && (
+          {!isTestAccountUser && match.mode === '5v5' && match.status === 'scheduled' && (!state.isEnded || isAdmin) && (
             <div className="mt-3">
               <BalancedTeamsButton
                 match={match}
@@ -257,9 +259,16 @@ export function MatchDetailScreen() {
               />
             </div>
           )}
-          <div className="mt-3">
-            <ShareFormationButton match={match} players={pitchPlayers} />
-          </div>
+          {!isTestAccountUser && (
+            <div className="mt-3">
+              <ShareFormationButton match={match} players={pitchPlayers} />
+            </div>
+          )}
+          {isTestAccountUser && (
+            <p className="mt-3 rounded-2xl border border-cyan-300/25 bg-cyan-400/10 px-3 py-2.5 text-center text-xs font-semibold text-cyan-100">
+              Account test in sola lettura: formazione visibile, nessuna modifica.
+            </p>
+          )}
         </section>
 
         {match.status === 'scheduled' && waitlist.length > 0 && (

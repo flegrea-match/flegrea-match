@@ -5,6 +5,7 @@ import type {
   SimulationSlot,
 } from './matchSimulator.js';
 import type { Player } from './types.js';
+import { isPlayableMember } from './testAccount.js';
 
 /**
  * Classifica Simulatore: storico separato dalle partite reali.
@@ -321,7 +322,7 @@ export function rankSimulationPlayers(
   sortBy: SimulationSortKey,
 ): RankedSimulationPlayer[] {
   return players
-    .filter((player) => !player.suspended && player.isProfileCompleted)
+    .filter((player) => isPlayableMember(player))
     .map((player) => ({ player, stats: computeSimulationPlayerStats(player.id, results) }))
     .sort((a, b) => {
       const primary = b.stats[sortBy] - a.stats[sortBy];

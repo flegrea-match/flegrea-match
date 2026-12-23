@@ -25,6 +25,7 @@ export function CarpoolCard({ poll }: { poll: MatchPoll }) {
     authUser,
     friends,
     isAdmin,
+    isTestAccountUser,
     pollSaving,
     carpoolByPollId,
     handleSetCarDriver,
@@ -43,14 +44,16 @@ export function CarpoolCard({ poll }: { poll: MatchPoll }) {
   const myBroadcast =
     myRequest && isBroadcastRideRequest(myRequest) ? myRequest : null;
   const broadcastRequests = getBroadcastRequests(state.requests);
-  const open = poll.status === 'open';
+  const open = poll.status === 'open' && !isTestAccountUser;
   const nameOf = (uid: string) => playerById.get(uid)?.name ?? 'Membro Brotherhood';
 
   return (
     <div className="mt-3 space-y-3">
       {!open && (
         <p className="rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-xs font-semibold text-slate-300">
-          Sondaggio auto chiuso/scaduto: passaggi in sola lettura.
+          {isTestAccountUser
+            ? 'Account test in sola lettura: autisti e richieste visibili, nessuna partecipazione ai passaggi.'
+            : 'Sondaggio auto chiuso/scaduto: passaggi in sola lettura.'}
         </p>
       )}
       {myRequest && !myBroadcast && (

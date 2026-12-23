@@ -1,5 +1,6 @@
 import { deleteDoc, doc, runTransaction, serverTimestamp } from 'firebase/firestore';
 import type { PushStatus } from '../../domain/push';
+import { TEST_ACCOUNT_READ_ONLY_MESSAGE, isTestAccountEmail } from '../../domain/testAccount';
 import { getFirebaseAuth, getFirebaseDb } from '../firebase/client';
 import type { PushNotifyResult, PushRepository } from '../repositories/ports';
 import { encryptPushSubscriptionJson } from './subscriptionEncryption';
@@ -74,7 +75,13 @@ async function getCurrentSubscription(): Promise<PushSubscription | null> {
   return registration ? registration.pushManager.getSubscription() : null;
 }
 
+async function currentUserIsTestAccount(): Promise<boolean> {
+  const auth = await getFirebaseAuth();
+  return isTestAccountEmail(auth.currentUser?.email);
+}
+
 async function saveSubscription(uid: string, subscription: PushSubscription): Promise<void> {
+  if (await currentUserIsTestAccount()) throw new Error(TEST_ACCOUNT_READ_ONLY_MESSAGE);
   const [documentId, ciphertext] = await Promise.all([
     sha256Hex(subscription.endpoint),
     encryptSubscription(subscription),
@@ -110,13 +117,17 @@ export function createPushRepository(): PushRepository {
       const subscription = await getCurrentSubscription().catch(() => null);
       if (subscription) {
         // Mantiene allineato il proprietario se sullo stesso device cambia account.
-        if (uid) await saveSubscription(uid, subscription).catch(() => undefined);
+        // Account test: non intestare mai la subscription a FlegreaTester.
+        if (uid && !(await currentUserIsTestAccount())) {
+          await saveSubscription(uid, subscription).catch(() => undefined);
+        }
         return 'subscribed';
       }
       return Notification.permission === 'granted' ? 'granted-unsubscribed' : 'default';
     },
 
     async enable(uid) {
+      if (await currentUserIsTestAccount()) throw new Error(TEST_ACCOUNT_READ_ONLY_MESSAGE);
       if (isIos() && !isStandalone()) return 'needs-install';
       if (!hasPushApis() || !vapidPublicKey || !encryptionPublicKey) return 'unsupported';
       const permission = await Notification.requestPermission();
@@ -151,6 +162,7 @@ export function createPushRepository(): PushRepository {
     },
 
     async sendTest() {
+      if (await currentUserIsTestAccount()) throw new Error(TEST_ACCOUNT_READ_ONLY_MESSAGE);
       if (!hasPushApis() || Notification.permission !== 'granted') {
         throw new Error('Attiva prima le notifiche.');
       }
@@ -169,6 +181,7 @@ export function createPushRepository(): PushRepository {
       const auth = await getFirebaseAuth();
       const user = auth.currentUser;
       if (!user) throw new Error('Sessione scaduta.');
+      if (isTestAccountEmail(user.email)) throw new Error(TEST_ACCOUNT_READ_ONLY_MESSAGE);
       const idToken = await user.getIdToken();
       const response = await fetch('/api/send-push', {
         method: 'POST',

@@ -12,6 +12,7 @@ import { AVATAR_GRADIENTS } from '../../domain/constants';
 export function OnboardingScreen() {
   const {
     authUser,
+    isTestAccountUser,
     playerName,
     setPlayerName,
     jerseyNumber,
@@ -92,6 +93,12 @@ export function OnboardingScreen() {
               ))}
             </div>
 
+            {isTestAccountUser ? (
+              <p className="mt-4 w-full rounded-2xl border border-cyan-300/30 bg-cyan-400/10 px-3 py-2.5 text-center text-[12px] font-semibold leading-relaxed text-cyan-100">
+                Account test in sola lettura: avatar iniziale, senza avatar
+                campione e senza partecipazione come giocatore.
+              </p>
+            ) : (
             <div className="w-full mt-4">
               <AvatarPicker
                 selectedPresetId={avatarPresetId}
@@ -106,6 +113,7 @@ export function OnboardingScreen() {
                 </p>
               )}
             </div>
+            )}
           </div>
 
           {/* Nome e Numero di Maglia */}
