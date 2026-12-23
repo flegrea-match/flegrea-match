@@ -5,6 +5,8 @@ rules_version = '2';
 // identità, admin, campi sensibili e proprietà dei dati personali.
 // Admin: domenico.colandrea007@gmail.com
 // Video YouTube: antoniopalumb34@gmail.com
+// Account test invisibile: flegreamatch@gmail.com (sola lettura,
+// mai giocatore: niente carte/partite/sondaggi/pagelle/simulatore).
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -40,6 +42,43 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == uid;
     }
 
+    function isTestAccountEmail() {
+      return email() == 'flegreamatch@gmail.com';
+    }
+
+    function profileData(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data;
+    }
+
+    function isTestProfileData(data) {
+      return data.get('isTestAccount', false) == true
+        || data.get('email', '') == 'flegreamatch@gmail.com';
+    }
+
+    // Riconosciuto da email anche prima che il profilo esistente
+    // venga risalvato con isTestAccount=true: nessuna migrazione.
+    function isTestAccount() {
+      return isTestAccountEmail()
+        || (signedIn()
+          && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          && isTestProfileData(profileData(request.auth.uid)));
+    }
+
+    // Lettura dati: isActive() (tester incluso). Scritture da
+    // giocatore/partecipante: solo membri reali, mai account test.
+    function isPlayableActor() {
+      return isActive() && !isTestAccount();
+    }
+
+    function isPlayableProfile(uid) {
+      return uid is string
+        && exists(/databases/$(database)/documents/users/$(uid))
+        && profileData(uid).get('groupId', '') == 'brotherhood'
+        && profileData(uid).get('isProfileCompleted', false) == true
+        && profileData(uid).get('suspended', false) == false
+        && !isTestProfileData(profileData(uid));
+    }
+
     function changed() {
       return request.resource.data.diff(resource.data).affectedKeys();
     }
@@ -71,7 +110,7 @@ service cloud.firestore {
     // membro attivo quando ricrea un sondaggio già chiuso.
     function canCleanPoll(pollId) {
       return isAdmin()
-        || (isActive()
+        || (isPlayableActor()
           && pollId is string
           && exists(/databases/$(database)/documents/polls/$(pollId))
           && (pollData(pollId).get('createdBy', '') == request.auth.uid
@@ -103,9 +142,38 @@ service cloud.firestore {
         && request.resource.data.get('email', '') == email()
         && request.resource.data.get('groupId', '') == 'brotherhood'
         && request.resource.data.get('suspended', false) == false
-        && request.resource.data.get('isFixedGoalkeeper', false) == false;
+        && request.resource.data.get('isFixedGoalkeeper', false) == false
+        && request.resource.data.get('isTestAccount', false)
+          == isTestAccountEmail()
+        && (!isTestAccountEmail()
+          || request.resource.data.get('avatarUrl', '') == '');
 
       allow update: if validLastSeenAtUpdate()
+        // Flag test coerente: il tester esistente lo acquisisce al
+        // primo salvataggio; un membro reale non può auto-marcarsi.
+        // Tester sempre avatar iniziale e mai portiere fisso.
+        && (isTestProfileData(resource.data)
+          ? (request.resource.data.get('isTestAccount', false) == true
+              || onlyChanged(['lastSeenAt'])
+              || (isAdmin()
+                && onlyChanged([
+                  'name', 'jerseyNumber', 'favoriteRoles', 'avatarUrl',
+                  'isFixedGoalkeeper', 'updatedAt'
+                ])))
+            && (request.resource.data.get('avatarUrl', '') == ''
+              || onlyChanged(['lastSeenAt'])
+              || (isAdmin()
+                && onlyChanged([
+                  'name', 'jerseyNumber', 'favoriteRoles', 'avatarUrl',
+                  'isFixedGoalkeeper', 'updatedAt'
+                ])))
+            && (request.resource.data.get('isFixedGoalkeeper', false) == false
+              || onlyChanged(['lastSeenAt'])
+              || (isAdmin()
+                && onlyChanged([
+                  'name', 'jerseyNumber', 'favoriteRoles', 'avatarUrl', 'updatedAt'
+                ])))
+          : request.resource.data.get('isTestAccount', false) == false)
         && (isAdmin()
           || (isSelf(uid)
             && isActive()
@@ -113,8 +181,11 @@ service cloud.firestore {
             && sameField('groupId')
             && request.resource.data.get('suspended', false)
               == resource.data.get('suspended', false)
-            && request.resource.data.get('isFixedGoalkeeper', false)
-              == resource.data.get('isFixedGoalkeeper', false))
+            && (request.resource.data.get('isFixedGoalkeeper', false)
+                == resource.data.get('isFixedGoalkeeper', false)
+              || (isTestProfileData(resource.data)
+                && request.resource.data.get('isFixedGoalkeeper', false)
+                  == false)))
           // Anche un membro sospeso può registrare il tentativo di
           // accesso, ma toccando esclusivamente lastSeenAt.
           || (isSelf(uid) && onlyChanged(['lastSeenAt'])));
@@ -131,15 +202,16 @@ service cloud.firestore {
     match /avatarClaims/{presetId} {
       allow read: if isActive();
 
-      allow create: if isActive()
+      allow create: if isPlayableActor()
         && (isAdmin() || request.resource.data.get('uid', '') == request.auth.uid)
-        && request.resource.data.get('uid', '') is string
+        && isPlayableProfile(request.resource.data.get('uid', ''))
         && request.resource.data.get('avatarUrl', '') is string;
 
-      allow update: if isActive()
+      allow update: if isPlayableActor()
         && (isAdmin()
           || (resource.data.get('uid', '') == request.auth.uid
             && request.resource.data.get('uid', '') == request.auth.uid))
+        && isPlayableProfile(request.resource.data.get('uid', ''))
         && request.resource.data.get('avatarUrl', '') is string;
 
       allow delete: if isAdmin()
@@ -352,7 +424,7 @@ service cloud.firestore {
           && validInitialSetup();
       }
 
-      allow create: if isActive()
+      allow create: if isPlayableActor()
         && request.resource.data.get('createdBy', '') == request.auth.uid
         && request.resource.data.get('groupId', '') == 'brotherhood'
         && request.resource.data.get('status', '') == 'scheduled'
@@ -360,12 +432,12 @@ service cloud.firestore {
 
       allow update: if isAdmin()
         // Antonio: solo link YouTube.
-        || (isActive()
+        || (isPlayableActor()
           && isVideoEditor()
           && onlyChanged(['youtubeLinks', 'updatedAt']))
         // Creatore: dettagli, esterni e tabellino, ma non stato
         // pagelle, scadenza, formato, autore o video.
-        || (isActive()
+        || (isPlayableActor()
           && isCreator()
           && validFormationFields(request.resource.data)
           && onlyChanged([
@@ -383,14 +455,14 @@ service cloud.firestore {
             'notificationVersion', 'updatedAt'
           ]))
         // Membri: RSVP e formazione/slot.
-        || (isActive()
+        || (isPlayableActor()
           && onlyChanged([
             'attendance', 'selectedPlayerIds', 'slotOverrides',
             'roleOverrides', 'guestSlotOverrides', 'teamAssignments',
             'goalsOverrideReason', 'notificationVersion', 'updatedAt'
           ]))
         // Giocatore: solo proprie chiavi gol/autogol/parate.
-        || (isActive()
+        || (isPlayableActor()
           && onlyChanged([
             'goalsByUser', 'ownGoalsByUser', 'savesByUser',
             'penaltySavesByUser', 'goalDeclarationPlayerIds',
@@ -402,7 +474,7 @@ service cloud.firestore {
           && ownMapKeyOnly('penaltySavesByUser')
           && ownDeclarationOnly())
         // Progresso votazione senza cambiare stato.
-        || (isActive()
+        || (isPlayableActor()
           && resource.data.get('status', '') == 'voting'
           && request.resource.data.get('status', '') == 'voting'
           && request.resource.data.get('votingAutoClosed', false) == false
@@ -411,9 +483,9 @@ service cloud.firestore {
             'votingAutoClosed', 'updatedAt'
           ]))
         // Ultimo votante: chiusura automatica completa.
-        || (isActive() && autoClose())
+        || (isPlayableActor() && autoClose())
         // Scadenza: finalizzazione automatica dal primo client.
-        || (isActive() && expiredFinalize());
+        || (isPlayableActor() && expiredFinalize());
 
       allow delete: if isAdmin();
 
@@ -454,7 +526,7 @@ service cloud.firestore {
             || ('votingDeadlineAt' in parent()
               && parent().votingDeadlineAt <= request.time));
 
-        allow create, update: if isActive() && validVote();
+        allow create, update: if isPlayableActor() && validVote();
         allow delete: if isAdmin();
       }
 
@@ -501,9 +573,9 @@ service cloud.firestore {
             || parent().get('status', '') == 'completed'
             || ('votingDeadlineAt' in parent()
               && parent().votingDeadlineAt <= request.time));
-        allow create, update: if isActive() && validAwardVote();
+        allow create, update: if isPlayableActor() && validAwardVote();
         allow delete: if isAdmin()
-          || (isActive()
+          || (isPlayableActor()
             && isSelf(voterUid)
             && parent().get('status', '') == 'voting'
             && (!('votingDeadlineAt' in parent())
@@ -518,15 +590,6 @@ service cloud.firestore {
     // senza stelle restano valide finché il votante non le completa:
     // le stelle o ci sono entrambe valide o non ci sono.
     match /cardRatings/{ratingId} {
-      function profileData(uid) {
-        return get(/databases/$(database)/documents/users/$(uid)).data;
-      }
-      function activeProfile(uid) {
-        return exists(/databases/$(database)/documents/users/$(uid))
-          && profileData(uid).get('groupId', '') == 'brotherhood'
-          && profileData(uid).get('isProfileCompleted', false) == true
-          && profileData(uid).get('suspended', false) == false;
-      }
       function targetIsGoalkeeper() {
         return profileData(request.resource.data.targetUid)
             .get('isFixedGoalkeeper', false) == true
@@ -578,15 +641,17 @@ service cloud.firestore {
           && request.resource.data.get('targetUid', '') is string
           && request.resource.data.targetUid != request.auth.uid
           && ratingId == request.auth.uid + '_' + request.resource.data.targetUid
-          && activeProfile(request.auth.uid)
-          && activeProfile(request.resource.data.targetUid)
+          && isPlayableProfile(request.auth.uid)
+          && isPlayableProfile(request.resource.data.targetUid)
           && (request.resource.data.get('kind', '') == 'goalkeeper') == targetIsGoalkeeper()
           && validValues()
           && validStars();
       }
 
+      // Lettura a TUTTI i membri attivi, non solo admin: serve per
+      // overall/parametri in Classifiche e carte compagni.
       allow read: if isActive();
-      allow create, update: if isActive() && validCardRating();
+      allow create, update: if isPlayableActor() && validCardRating();
       allow delete: if isAdmin()
         || (isActive() && resource.data.get('voterUid', '') == request.auth.uid);
     }
@@ -601,12 +666,6 @@ service cloud.firestore {
       // verificata dal repository prima della transazione. Qui
       // evitiamo hasOnly/hasAll ripetuti su liste da 10 elementi,
       // che rendevano la regola pesante e fragile da valutare.
-      function activeProfile(uid) {
-        let profile = get(/databases/$(database)/documents/users/$(uid)).data;
-        return profile.get('groupId', '') == 'brotherhood'
-          && profile.get('isProfileCompleted', false) == true
-          && profile.get('suspended', false) == false;
-      }
       function playerMap(map) {
         return map is map && map.size() == 10;
       }
@@ -626,7 +685,10 @@ service cloud.firestore {
           ])
           && data.get('groupId', '') == 'brotherhood'
           && data.get('creatorUid', '') is string
-          && activeProfile(request.auth.uid)
+          && isPlayableProfile(request.auth.uid)
+          && isPlayableProfile(data.get('hostUid', ''))
+          && (data.get('guestUid', '') == ''
+            || isPlayableProfile(data.get('guestUid', '')))
           && data.get('runId', '') is string
           && data.runId.size() >= 8
           && data.runId.size() <= 80
@@ -703,7 +765,7 @@ service cloud.firestore {
       }
 
       allow read: if isActive();
-      allow create: if isActive() && validSimulationResult();
+      allow create: if isPlayableActor() && validSimulationResult();
       // Reset statistiche simulatore: delete solo Domenico admin.
       allow update, delete: if isAdmin();
     }
@@ -713,12 +775,6 @@ service cloud.firestore {
     // aperta) possono aggiornare; pool/host/gruppo immutabili, pick
     // solo in appendice o reset rivincita, transizioni di stato chiuse.
     match /simulationRooms/{roomId} {
-      function activeProfile(uid) {
-        let profile = get(/databases/$(database)/documents/users/$(uid)).data;
-        return profile.get('groupId', '') == 'brotherhood'
-          && profile.get('isProfileCompleted', false) == true
-          && profile.get('suspended', false) == false;
-      }
       function roomFields() {
         return [
           'groupId', 'hostUid', 'guestUid', 'participantIds', 'status',
@@ -901,8 +957,11 @@ service cloud.firestore {
       }
 
       allow read: if isActive();
-      allow create: if isActive()
-        && activeProfile(request.auth.uid)
+      allow create: if isPlayableActor()
+        && isPlayableProfile(request.auth.uid)
+        && isPlayableProfile(request.resource.data.get('hostUid', ''))
+        && (request.resource.data.get('guestUid', '') == ''
+          || isPlayableProfile(request.resource.data.get('guestUid', '')))
         && validRoomShape(request.resource.data)
         && request.auth.uid in request.resource.data.participantIds
         && request.resource.data.picks.size() == 0
@@ -939,7 +998,7 @@ service cloud.firestore {
             && request.resource.data.guestUid in get(/databases/$(database)/documents/simulationTournaments/$(request.resource.data.tournamentId)).data.get('participantIds', [])
             && request.resource.data.poolPlayerIds == get(/databases/$(database)/documents/simulationTournaments/$(request.resource.data.tournamentId)).data.get('poolPlayerIds', [])
             && request.resource.data.poolPlayers == get(/databases/$(database)/documents/simulationTournaments/$(request.resource.data.tournamentId)).data.get('poolPlayers', [])));
-      allow update: if isActive() && validRoomTransition();
+      allow update: if isPlayableActor() && validRoomTransition();
       allow delete: if isAdmin();
     }
 
@@ -953,7 +1012,7 @@ service cloud.firestore {
       function canManagePointer() {
         return isAdmin()
           || isSelf(uid)
-          || (isActive()
+          || (isPlayableActor()
             && exists(/databases/$(database)/documents/simulationRooms/$(resource.data.get('roomId', '')))
             && (request.auth.uid in pointerRoom().get('participantIds', [])
               || ((pointerRoom().get('status', '') == 'open'
@@ -961,7 +1020,8 @@ service cloud.firestore {
                 && pointerRoom().get('expiresAt', request.time) <= request.time)));
       }
       allow read: if isActive();
-      allow create, update: if isActive()
+      allow create, update: if isPlayableActor()
+        && isPlayableProfile(uid)
         && request.resource.data.keys().hasOnly(['uid', 'roomId', 'groupId', 'updatedAt'])
         && request.resource.data.get('uid', '') == uid
         && request.resource.data.get('groupId', '') == 'brotherhood'
@@ -977,12 +1037,6 @@ service cloud.firestore {
     // campione. Le sfide sono normali simulationRooms collegate;
     // qui proteggiamo forma, partecipanti e transizioni principali.
     match /simulationTournaments/{tournamentId} {
-      function activeProfile(uid) {
-        let profile = get(/databases/$(database)/documents/users/$(uid)).data;
-        return profile.get('groupId', '') == 'brotherhood'
-          && profile.get('isProfileCompleted', false) == true
-          && profile.get('suspended', false) == false;
-      }
       function tournamentFields() {
         return [
           'groupId', 'hostUid', 'participantIds', 'withdrawnIds',
@@ -1083,8 +1137,9 @@ service cloud.firestore {
       }
 
       allow read: if isActive();
-      allow create: if isActive()
-        && activeProfile(request.auth.uid)
+      allow create: if isPlayableActor()
+        && isPlayableProfile(request.auth.uid)
+        && isPlayableProfile(request.resource.data.get('hostUid', ''))
         && validTournamentShape(request.resource.data)
         && request.resource.data.hostUid == request.auth.uid
         && request.resource.data.participantIds.size() == 1
@@ -1097,7 +1152,7 @@ service cloud.firestore {
         && request.resource.data.expiresAt
           <= request.time + duration.value(31, 'm')
         && request.resource.data.createdAt == request.time;
-      allow update: if isActive() && validTournamentTransition();
+      allow update: if isPlayableActor() && validTournamentTransition();
       allow delete: if isAdmin();
     }
 
@@ -1111,14 +1166,15 @@ service cloud.firestore {
       function canManageTournamentPointer() {
         return isAdmin()
           || isSelf(uid)
-          || (isActive()
+          || (isPlayableActor()
             && exists(/databases/$(database)/documents/simulationTournaments/$(resource.data.get('tournamentId', '')))
             && (request.auth.uid in pointerTournament().get('participantIds', [])
               || (pointerTournament().get('status', '') in ['lobby', 'active']
                 && pointerTournament().get('expiresAt', request.time) <= request.time)));
       }
       allow read: if isActive();
-      allow create, update: if isActive()
+      allow create, update: if isPlayableActor()
+        && isPlayableProfile(uid)
         && request.resource.data.keys().hasOnly([
           'uid', 'tournamentId', 'groupId', 'updatedAt'
         ])
@@ -1136,7 +1192,7 @@ service cloud.firestore {
     match /polls/{pollId} {
       allow read: if isActive();
 
-      allow create: if isActive()
+      allow create: if isPlayableActor()
         && request.resource.data.get('createdBy', '') == request.auth.uid
         && request.resource.data.get('groupId', '') == 'brotherhood'
         && request.resource.data.get('status', '') == 'open'
@@ -1147,12 +1203,12 @@ service cloud.firestore {
 
       allow update: if isAdmin()
         // Voto personale.
-        || (isActive()
+        || (isPlayableActor()
           && resource.data.get('status', '') == 'open'
           && onlyChanged(['votes', 'updatedAt'])
           && ownMapKeyOnly('votes'))
         // Chiusura da parte del creatore.
-        || (isActive()
+        || (isPlayableActor()
           && resource.data.get('createdBy', '') == request.auth.uid
           && resource.data.get('status', '') == 'open'
           && request.resource.data.get('status', '') == 'closed'
@@ -1161,7 +1217,7 @@ service cloud.firestore {
           ]))
         // Ricreazione di un sondaggio chiuso da un membro attivo:
         // stesso tipo/partita, nuovo creatore = chiamante, voti azzerati.
-        || (isActive()
+        || (isPlayableActor()
           && resource.data.get('status', '') == 'closed'
           && request.resource.data.get('status', '') == 'open'
           && request.resource.data.get('createdBy', '') == request.auth.uid
@@ -1174,31 +1230,31 @@ service cloud.firestore {
           && request.resource.data.get('notificationVersion', -1) == 0);
 
       allow delete: if isAdmin()
-        || (isActive()
+        || (isPlayableActor()
           && resource.data.get('createdBy', '') == request.auth.uid);
 
       match /carDrivers/{uid} {
         allow read: if isActive();
         allow create, update: if isAdmin()
-          || (isActive()
+          || (isPlayableActor()
             && isSelf(uid)
             && request.resource.data.get('uid', '') == uid);
         allow delete: if canCleanPoll(pollId)
-          || (isActive() && isSelf(uid));
+          || (isPlayableActor() && isSelf(uid));
       }
 
       match /rideRequests/{passengerUid} {
         allow read: if isActive();
 
         allow create: if isAdmin()
-          || (isActive()
+          || (isPlayableActor()
             && isSelf(passengerUid)
             && request.resource.data.get('passengerUid', '') == passengerUid);
 
         allow update: if isAdmin()
           // Passeggero: crea/cambia/annulla la propria richiesta e
           // sceglie l'autista tra chi si è offerto.
-          || (isActive()
+          || (isPlayableActor()
             && isSelf(passengerUid)
             && request.resource.data.get('passengerUid', '') == passengerUid
             && onlyChanged([
@@ -1206,17 +1262,17 @@ service cloud.firestore {
               'responses', 'version', 'createdAt', 'updatedAt'
             ]))
           // Autista diretto: accetta o rifiuta.
-          || (isActive()
+          || (isPlayableActor()
             && resource.data.get('driverUid', '') == request.auth.uid
             && onlyChanged(['status', 'version', 'updatedAt']))
           // Broadcast: ognuno scrive solo la propria risposta.
-          || (isActive()
+          || (isPlayableActor()
             && request.auth.uid != passengerUid
             && onlyChanged(['responses', 'version', 'updatedAt'])
             && ownMapKeyOnly('responses'))
           // Autista scelto che si ritira: rimuove la propria risposta
           // e riapre la richiesta broadcast.
-          || (isActive()
+          || (isPlayableActor()
             && resource.data.get('driverUid', '') == request.auth.uid
             && onlyChanged([
               'driverUid', 'status', 'responses', 'version', 'updatedAt'
@@ -1224,7 +1280,7 @@ service cloud.firestore {
             && ownMapKeyOnly('responses'));
 
         allow delete: if canCleanPoll(pollId)
-          || (isActive()
+          || (isPlayableActor()
             && (isSelf(passengerUid)
               || resource.data.get('driverUid', '') == request.auth.uid));
       }
@@ -1235,7 +1291,7 @@ service cloud.firestore {
     match /pushSubscriptions/{subscriptionId} {
       allow read: if isActive();
       allow create, update: if isAdmin()
-        || (isActive()
+        || (isPlayableActor()
           && request.resource.data.get('uid', '') == request.auth.uid
           && request.resource.data.get('ciphertext', '') is string);
       allow delete: if isAdmin()
@@ -1248,7 +1304,7 @@ service cloud.firestore {
     match /notificationEvents/{eventId} {
       allow read, delete: if isAdmin()
         || canCleanPoll(resource.data.get('pollId', ''));
-      allow create: if isActive()
+      allow create: if isPlayableActor()
         && request.resource.data.get('uid', '') == request.auth.uid;
       allow update: if false;
     }
