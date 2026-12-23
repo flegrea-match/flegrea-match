@@ -363,32 +363,47 @@ service cloud.firestore {
           && roleOverrides.keys() == slotOverrides.keys()
           && roleOverrides.values().hasOnly(
             ['POR', 'DIF', 'EST', 'CEN', 'ATT'])
-          && (slotOverrides.values() + guestSlotOverrides.values())
-            .toSet().size()
-            == slotOverrides.size() + guestSlotOverrides.size()
+          && !slotOverrides.values().hasAny(guestSlotOverrides.values())
           // Id slot canonici per modulo: legacy solo col modulo storico,
           // generici team-N solo con gli altri moduli (niente duplicati
           // dello stesso indice con due id diversi).
           && (data.get('whiteFormation', '1-1-2-1') == '1-1-2-1'
-            ? !(slotOverrides.values() + guestSlotOverrides.values()).hasAny(
+            ? !slotOverrides.values().hasAny(
                 ['white-1', 'white-2', 'white-3', 'white-4', 'white-5'])
-            : !(slotOverrides.values() + guestSlotOverrides.values()).hasAny(
+              && !guestSlotOverrides.values().hasAny(
+                ['white-1', 'white-2', 'white-3', 'white-4', 'white-5'])
+            : !slotOverrides.values().hasAny(
+                ['white-por', 'white-dc', 'white-es', 'white-ed', 'white-att'])
+              && !guestSlotOverrides.values().hasAny(
                 ['white-por', 'white-dc', 'white-es', 'white-ed', 'white-att']))
           && (data.get('blackFormation', '1-1-2-1') == '1-1-2-1'
-            ? !(slotOverrides.values() + guestSlotOverrides.values()).hasAny(
+            ? !slotOverrides.values().hasAny(
                 ['black-1', 'black-2', 'black-3', 'black-4', 'black-5'])
-            : !(slotOverrides.values() + guestSlotOverrides.values()).hasAny(
+              && !guestSlotOverrides.values().hasAny(
+                ['black-1', 'black-2', 'black-3', 'black-4', 'black-5'])
+            : !slotOverrides.values().hasAny(
+                ['black-por', 'black-dc', 'black-es', 'black-ed', 'black-att'])
+              && !guestSlotOverrides.values().hasAny(
                 ['black-por', 'black-dc', 'black-es', 'black-ed', 'black-att']))
           && (data.get('brotherhoodFormation', '1-3-2-2') == '1-3-2-2'
-            ? !(slotOverrides.values() + guestSlotOverrides.values()).hasAny(
+            ? !slotOverrides.values().hasAny(
                 ['brotherhood-1', 'brotherhood-2', 'brotherhood-3',
                  'brotherhood-4', 'brotherhood-5', 'brotherhood-6',
                  'brotherhood-7', 'brotherhood-8'])
-            : !(slotOverrides.values() + guestSlotOverrides.values()).hasAny(
+              && !guestSlotOverrides.values().hasAny(
+                ['brotherhood-1', 'brotherhood-2', 'brotherhood-3',
+                 'brotherhood-4', 'brotherhood-5', 'brotherhood-6',
+                 'brotherhood-7', 'brotherhood-8'])
+            : !slotOverrides.values().hasAny(
                 ['brotherhood-por', 'brotherhood-ts', 'brotherhood-dc',
                  'brotherhood-td', 'brotherhood-cen-left',
                  'brotherhood-cen-right', 'brotherhood-att-left',
-                 'brotherhood-att-right']));
+                 'brotherhood-att-right'])
+              && !guestSlotOverrides.values().hasAny(
+                ['brotherhood-por', 'brotherhood-ts', 'brotherhood-dc',
+                 'brotherhood-td', 'brotherhood-cen-left',
+                 'brotherhood-cen-right', 'brotherhood-att-left',
+                 'brotherhood-att-right'])));
       }
 
       function validNewMatch() {
